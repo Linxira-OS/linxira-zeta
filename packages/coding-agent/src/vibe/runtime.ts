@@ -84,6 +84,7 @@ import {
 } from "../task/task-details";
 import { teamWriteLaunchGuard } from "../team/entry";
 import { resolveTeamPersonaForRole } from "../team/personas";
+import { presetForTeamRole } from "../team/role-presets";
 import { findCatalogRole, readTeamCatalogSync, type TeamRole, type TeamUpgradeWorker } from "../team/catalog";
 import { appendTeamAudit } from "../team/audit";
 import {
@@ -137,6 +138,20 @@ export const VIBE_CLI_AGENT: Record<VibeCli, string> = {
 	fast: "sonic",
 	good: "task",
 };
+
+/**
+ * Thinking level for a worker when no explicit selector applies. A role preset
+ * that declares its own `thinking-level` wins; otherwise the CLI tier's level
+ * still applies, so an opt-in preset does not silently drop `sonic`'s effort.
+ */
+function workerDefaultThinkingLevel(
+	agent: { readonly name: string; readonly thinkingLevel?: ConfiguredThinkingLevel },
+	cli: VibeCli,
+): ConfiguredThinkingLevel | undefined {
+	if (agent.thinkingLevel !== undefined) return agent.thinkingLevel;
+	const tier = getBundledAgent(VIBE_CLI_AGENT[cli]);
+	return tier && tier.name !== agent.name ? tier.thinkingLevel : undefined;
+}
 
 /** Validate an explicit worker model selector; empty/absent stays undefined. */
 function workerModelSelector(value: unknown): string | undefined {
@@ -1215,15 +1230,29 @@ export class VibeSessionRegistry {
 		model?: string,
 		options: {
 			role?: string;
+			/** Catalog role id when this spawn came from a Team catalog (ADR-0128/0147). */
+			catalogRole?: string;
 			identity?: TaskAgentIdentity;
 			identityThinkingLevel?: ConfiguredThinkingLevel;
 		} = {},
 	): ResolvedVibeWorker {
-		const agentName = VIBE_CLI_AGENT[cli];
-		const agent = getBundledAgent(agentName);
-		if (!agent) {
-			throw new ToolError(`Bundled agent "${agentName}" for vibe cli "${cli}" is unavailable.`);
+		const cliAgentName = VIBE_CLI_AGENT[cli];
+		const cliAgent = getBundledAgent(cliAgentName);
+		if (!cliAgent) {
+			throw new ToolError(`Bundled agent "${cliAgentName}" for vibe cli "${cli}" is unavailable.`);
 		}
+		// ADR-0147: a Team catalog role that names a bundled capability preset
+		// runs that preset's task contract, tools, spawn policy, and host-grant
+		// declarations instead of the generic CLI tier. Plain-Vibe roles keep the
+		// CLI tier behavior. Catalog scope/write authority is unaffected; the
+		// lease guard still enforces the role.
+		const presetAgent = options.catalogRole ? presetForTeamRole(options.catalogRole) : undefined;
+		const agent = presetAgent ?? cliAgent;
+		const agentName = agent.name;
+		// Model/effort still inherits from the CLI tier unless the preset
+		// deliberately pins a model, so an opt-in role does not silently move a
+		// worker onto the session's strongest model.
+		const modelSourceAgent = presetAgent?.model === undefined ? cliAgent : presetAgent;
 		if (model?.trim()) {
 			if (options.identity === undefined) return { agent, modelOverride: model.trim(), modelRole: "persona" };
 			const identity = options.identity;
@@ -1245,7 +1274,7 @@ export class VibeSessionRegistry {
 		const settingsOverride = identity?.model ?? identity?.legacyModel ?? model?.trim();
 		const { patterns, role } = resolveAgentModelSelection({
 			settingsOverride,
-			agentModel: agent.model,
+			agentModel: modelSourceAgent.model,
 			settings: session.settings,
 			activeModelPattern: session.getActiveModelString?.(),
 			fallbackModelPattern: session.getModelString?.(),
@@ -1579,7 +1608,8 @@ export class VibeSessionRegistry {
 				turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
 				currentTool: record.live?.currentTool,
 				model: record.resolvedModel ?? record.modelSelector ?? modelSelectorFromOverride(record.modelOverride),
-				thinking: record.thinking ?? record.resolvedThinking ?? record.agent.thinkingLevel,
+				thinking:
+					record.thinking ?? record.resolvedThinking ?? workerDefaultThinkingLevel(record.agent, record.cli),
 				turns: record.turnCount,
 				queued: record.queue.length,
 				...(record.teamScope
@@ -1685,7 +1715,11 @@ export class VibeSessionRegistry {
 		spawn: VibeSpawnLifecycleEvent,
 		options?: { requireAgentMatch?: boolean },
 	): Promise<string | undefined> {
-		if (options?.requireAgentMatch !== false && spawn.agent !== VIBE_CLI_AGENT[spawn.cli]) return undefined;
+		if (options?.requireAgentMatch !== false && spawn.agent !== VIBE_CLI_AGENT[spawn.cli]) {
+			// ADR-0147: a Team catalog role served by a bundled preset journals that
+			// preset as the spawn agent; accept it alongside the CLI tier agent.
+			if (presetForTeamRole(spawn.team?.roleId)?.name !== spawn.agent) return undefined;
+		}
 		if (!/^[A-Za-z0-9_-]+$/.test(spawn.id) || spawn.childSessionFile !== `${spawn.id}.jsonl`) return undefined;
 		const artifactsDir = path.resolve(parentSessionFile.slice(0, -6));
 		const childSessionFile = path.resolve(artifactsDir, spawn.childSessionFile);
@@ -1810,6 +1844,7 @@ export class VibeSessionRegistry {
 				: undefined;
 		const resolvedWorker = this.#resolveWorker(session, spawn.cli, restoredModel, {
 			...(role === undefined ? {} : { role }),
+			...(spawn.team ? { catalogRole: spawn.team.roleId } : {}),
 			...(restoredIdentity === undefined
 				? {}
 				: {
@@ -2232,7 +2267,10 @@ export class VibeSessionRegistry {
 		if (args.model !== undefined) {
 			record.modelSelector = nextModel;
 			record.resolvedModel = undefined;
-			const resolvedWorker = this.#resolveWorker(session, record.cli, nextModel);
+			const resolvedWorker = this.#resolveWorker(session, record.cli, nextModel, {
+				role: record.identity.role,
+				...(record.teamScope ? { catalogRole: record.teamScope.roleId } : {}),
+			});
 			record.modelOverride = resolvedWorker.modelOverride;
 			record.modelRole = resolvedWorker.modelRole;
 			record.modelFallbackChain = undefined;
@@ -2562,6 +2600,7 @@ export class VibeSessionRegistry {
 			modelSelector,
 			{
 				role,
+				...(catalog && catalogRole ? { catalogRole: catalogRole.id } : {}),
 				...(workerIdentity === undefined
 					? {}
 					: {
@@ -3534,6 +3573,11 @@ export class VibeSessionRegistry {
 			id: record.id,
 			taskDepth: session.taskDepth ?? 0,
 			...(teamPersona ? { teamPersona } : {}),
+			// ADR-0147: a preset may declare which Host grants it may use, but only
+			// the parent session can supply them. Forwarding the parent's explicit
+			// grants lets a granted `release.*`/`external.*` capability reach a
+			// preset-backed worker; an ungranted parent still forwards nothing.
+			...(session.hostGrants === undefined ? {} : { hostGrants: session.hostGrants }),
 			detached: true,
 			modelOverride: record.modelOverride,
 			modelRole: record.modelRole,
@@ -3541,7 +3585,7 @@ export class VibeSessionRegistry {
 			...(record.identityThinkingLevel === undefined ? {} : { identityThinkingLevel: record.identityThinkingLevel }),
 			agentMode: "vibe",
 			parentActiveModelPattern: parent.getActiveModelString?.(),
-			thinkingLevel: record.thinking ?? record.agent.thinkingLevel,
+			thinkingLevel: record.thinking ?? workerDefaultThinkingLevel(record.agent, record.cli),
 			...(schema === undefined
 				? {}
 				: {

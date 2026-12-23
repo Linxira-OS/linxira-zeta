@@ -8,6 +8,7 @@ import { AgentRegistry } from "../../src/registry/agent-registry";
 import * as executorModule from "../../src/task/executor";
 import type { ExecutorOptions } from "../../src/task/executor";
 import type { SingleResult } from "../../src/task/task-details";
+import { getBundledAgent } from "../../src/task/agents";
 import type { ToolSession } from "../../src/tools";
 import { VibeSessionRegistry } from "../../src/vibe/runtime";
 import { writeTeamMarkerFileAtomic, type TeamCatalogMarker } from "../../src/team/catalog";
@@ -289,6 +290,132 @@ describe("Team catalog runtime spawn", () => {
 		).rejects.toThrow(/live turn/);
 		gate.resolve();
 		const job = manager.getJob(first.jobId);
+		if (!job) throw new Error("missing job");
+		await job.promise;
+	});
+
+	test("a catalog role matching a bundled preset spawns with that preset's contract and declared grants", async () => {
+		await docsFixture(
+			docsCatalog({
+				roles: [
+					{
+						id: "release-manager",
+						purpose: "release readiness checks",
+						lifecycle: "ephemeral",
+						scopes: [{ projectId: "handbook", modules: ["adr"] }],
+						write: false,
+					},
+				],
+			}),
+		);
+		const captured = Promise.withResolvers<ExecutorOptions>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			captured.resolve(options);
+			return resultFor(options, "ready");
+		});
+
+		const registry = VibeSessionRegistry.global();
+		const spawned = await registry.spawn(parent, { cli: "fast", role: "release-manager", prompt: "check release" });
+		const options = await captured.promise;
+
+		// ADR-0147: the role runs the release-manager contract, not the generic
+		// `sonic` tier its `cli: "fast"` would otherwise select.
+		expect(options.agent.name).toBe("release-manager");
+		expect(options.agent.requiredHostGrants).toEqual(["release.push", "release.tag", "release.publish"]);
+		expect(options.agent.tools).not.toContain("github");
+		expect(options.agent.tools).not.toContain("channel_send");
+		// ADR-0128 keeps write authority: read-only role, read-only lease scope.
+		expect(options.teamWriteScope).toMatchObject({ roleId: "release-manager", write: false });
+		// The parent forwarded no Host grants, so nothing is granted implicitly.
+		expect(options.hostGrants).toBeUndefined();
+
+		const job = manager.getJob(spawned.jobId);
+		if (!job) throw new Error("missing job");
+		await job.promise;
+	});
+
+	test("a preset-backed role inherits the parent's explicit Host grants only", async () => {
+		await docsFixture(
+			docsCatalog({
+				roles: [
+					{
+						id: "external-liaison",
+						purpose: "external intake",
+						lifecycle: "ephemeral",
+						scopes: [{ projectId: "handbook", modules: ["adr"] }],
+						write: false,
+					},
+				],
+			}),
+		);
+		const captured = Promise.withResolvers<ExecutorOptions>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			captured.resolve(options);
+			return resultFor(options, "triage");
+		});
+
+		const granted: ToolSession = {
+			...parent,
+			hostGrants: ["external.listen"],
+		} as ToolSession;
+		const registry = VibeSessionRegistry.global();
+		const spawned = await registry.spawn(granted, { cli: "fast", role: "external-liaison", prompt: "listen" });
+		const options = await captured.promise;
+
+		expect(options.agent.name).toBe("external-liaison");
+		// Only the listen grant was supplied; send stays ungranted.
+		expect(options.hostGrants).toEqual(["external.listen"]);
+		expect(options.agent.requiredHostGrants).toEqual(["external.listen", "external.send"]);
+
+		const job = manager.getJob(spawned.jobId);
+		if (!job) throw new Error("missing job");
+		await job.promise;
+	});
+
+	test("a project-defined role keeps the CLI tier agent", async () => {
+		await docsFixture();
+		const captured = Promise.withResolvers<ExecutorOptions>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			captured.resolve(options);
+			return resultFor(options, "ok");
+		});
+		const registry = VibeSessionRegistry.global();
+		const spawned = await registry.spawn(parent, { cli: "fast", role: "editor", prompt: "work" });
+		const options = await captured.promise;
+		// No bundled preset named `editor`: the fast tier (`sonic`) still applies.
+		expect(options.agent.name).toBe("sonic");
+		const job = manager.getJob(spawned.jobId);
+		if (!job) throw new Error("missing job");
+		await job.promise;
+	});
+
+	test("a preset without its own thinking level still inherits the CLI tier effort", async () => {
+		await docsFixture(
+			docsCatalog({
+				roles: [
+					{
+						id: "architect",
+						purpose: "architecture review",
+						lifecycle: "ephemeral",
+						scopes: [{ projectId: "handbook", modules: ["adr"] }],
+						write: false,
+					},
+				],
+			}),
+		);
+		const captured = Promise.withResolvers<ExecutorOptions>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			captured.resolve(options);
+			return resultFor(options, "plan");
+		});
+		const registry = VibeSessionRegistry.global();
+		const spawned = await registry.spawn(parent, { cli: "fast", role: "architect", prompt: "review" });
+		const options = await captured.promise;
+		expect(options.agent.name).toBe("architect");
+		// architect declares no thinking-level, so `sonic`'s effort still applies.
+		expect(options.agent.thinkingLevel).toBeUndefined();
+		expect(options.thinkingLevel).toBe(getBundledAgent("sonic")?.thinkingLevel);
+		const job = manager.getJob(spawned.jobId);
 		if (!job) throw new Error("missing job");
 		await job.promise;
 	});

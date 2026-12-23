@@ -50,6 +50,18 @@ validate the whole marker and replace it atomically; retiring a role via
 transcripts stay addressable. A v1 marker remains readable but spawns are
 refused until `team.upgrade`.
 
+A role id that matches a bundled capability preset slug (`release-manager`,
+`external-liaison`, `engineer`, `architect`, …) runs that preset's task
+contract, tool allowlist, spawn list, and TODO ownership; `role.list` shows the
+binding as `preset=<slug>` plus the preset's declared `grants=…`. The catalog
+still owns `write` and project/module scope, so a `write: false` role stays
+read-only even when its preset lists `edit`/`write`. Declared grants are only a
+declaration: the host must supply the concrete `release.*`/`external.*` grant,
+and without it a `release-manager` cannot push/tag/publish and an
+`external-liaison` stays listen-only. Roles without a matching preset keep the
+generic worker tier. There is no built-in `coordinator` role: per-group
+functional coordination waits on the ADR-0091/0112 TeamPlan confirmation flow.
+
 `/team status` reports unbound workers, out-of-scope shell changes, stale
 module leases, held leases, and resident-cap pressure (`residents/maxResidents`).
 The same project/module/lease/lifecycle/generation/last-summary facts appear in
