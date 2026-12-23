@@ -27,6 +27,9 @@ func (rc *renderContext) colView(n *Node, depth int) {
 	if asBoolOr(props["wrap"], false) {
 		base = s.Of(base, s.Wrap(true))
 	}
+	if composer := composerFrameStyle(asString(props["role"])); composer != (s.Attr{}) {
+		base = s.Of(base, composer)
+	}
 	el := ui.Column().Style(styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
@@ -36,6 +39,22 @@ func (rc *renderContext) colView(n *Node, depth int) {
 		}
 		rc.children(n, depth)
 	})
+}
+
+// composerFrameStyle is the visible frame of a composer column (`zeta.editor`,
+// `zeta.editor.<shell>`): the input card reads as an input, with a border and
+// a raised surface instead of blending into the page. It returns an empty
+// Attr for every other role.
+func composerFrameStyle(role string) s.Attr {
+	if role != "zeta.editor" && !strings.HasPrefix(role, "zeta.editor.") {
+		return s.Attr{}
+	}
+	return s.Of(
+		s.Width(s.Fill), s.Padding(spaceXS, spaceSM),
+		s.Background(theme.InsetBg),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(radiusMD),
+	)
 }
 
 func asBoolOr(v any, def bool) bool {
@@ -595,11 +614,22 @@ func (rc *renderContext) overlayView(n *Node, depth int) {
 		})
 		return
 	}
-	// Non-modal anchored panels render inline as a clean native card; the
-	// shell owns absolute placement when it needs to pin the node.
-	panel := ui.Column()
-	panel.Children(func() {
-		buildContent(panel)
+	// A non-modal overlay outside a region layer still floats over the
+	// surface, centred like the layer children: an inline child would push
+	// the page down and park the panel at the window's bottom edge.
+	ui.Overlay(func() {
+		ui.Column().Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(spaceLG),
+		).Children(func() {
+			panel := ui.Column().Style(s.Of(
+				s.MaxHeight(s.Percent(90)), s.MinWidth(s.Px(280)),
+				s.Shadow(theme.OverlayShadow),
+			))
+			panel.Children(func() {
+				buildContent(panel)
+			})
+		})
 	})
 }
 
