@@ -49,6 +49,26 @@ func TestOSCNotifyScannerOSC9ProgressPasses(t *testing.T) {
 	}
 }
 
+func TestOSCNotifyScannerOSC9ConEmuCwdIgnored(t *testing.T) {
+	var got []Notification
+	s := NewOSCNotifyScanner()
+	s.OnNotify = func(n Notification) { got = append(got, n) }
+	out := s.Feed([]byte("\x1b]9;9;C:\\Users\\Zeta Work\x1b\\"))
+	if len(out) != 0 {
+		t.Fatalf("cwd metadata passed to terminal: %q", out)
+	}
+	if len(got) != 0 {
+		t.Fatalf("cwd metadata emitted a notification: %#v", got)
+	}
+	out = s.Feed([]byte("\x1b]9;9;/home/zeta\x07"))
+	if len(out) != 0 {
+		t.Fatalf("cwd metadata passed to terminal: %q", out)
+	}
+	if len(got) != 0 {
+		t.Fatalf("cwd metadata emitted a notification: %#v", got)
+	}
+}
+
 func TestOSCNotifyScannerOSC99TitleBody(t *testing.T) {
 	var got []Notification
 	s := NewOSCNotifyScanner()

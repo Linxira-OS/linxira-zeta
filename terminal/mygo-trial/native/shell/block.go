@@ -956,6 +956,50 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 	return tb, host, sig, nil
 }
 
+// terminalNotifyDedupeWindow is how long a repeated notification keeps quiet.
+// Shells that report the same thing on every prompt (a working directory, a
+// reused title) must not turn that into a balloon per command line.
+const terminalNotifyDedupeWindow = 2 * time.Second
+
+// terminalNotifyGate collapses a notification whose title and body repeat
+// within terminalNotifyDedupeWindow. It is owned by the main thread, like the
+// rest of the terminal notification path.
+type terminalNotifyGate struct {
+	title string
+	body  string
+	at    time.Time
+}
+
+// allow records the notification and reports whether it should be shown.
+func (g *terminalNotifyGate) allow(title, body string, now time.Time) bool {
+	if title == g.title && body == g.body && now.Sub(g.at) < terminalNotifyDedupeWindow {
+		return false
+	}
+	g.title, g.body, g.at = title, body, now
+	return true
+}
+
+// resolveTerminalNotification normalizes a terminal notification and decides
+// whether it is worth showing. An explicit ID keeps its identity, so the
+// platform replaces the notification it already shows instead of stacking a
+// new one; notifications without an ID are the ones a shell repeats, so a
+// repeat of the previous title and body is dropped.
+func (a *App) resolveTerminalNotification(n term.Notification) (id, title, body string, show bool) {
+	title = strings.TrimSpace(n.Title)
+	body = strings.TrimSpace(n.Body)
+	if title == "" {
+		title = "Zetacode"
+	}
+	id = strings.TrimSpace(n.ID)
+	if id == "" {
+		if !a.notifyGate.allow(title, body, time.Now()) {
+			return "", "", "", false
+		}
+		id = fmt.Sprintf("notice-%d", time.Now().UnixNano())
+	}
+	return id, title, body, true
+}
+
 func (a *App) showTerminalNotification(block *wavesrv.Block, n term.Notification) {
 	if block == nil || !mygo.NotificationsSupported() {
 		return
@@ -964,14 +1008,9 @@ func (a *App) showTerminalNotification(block *wavesrv.Block, n term.Notification
 	if !boolSettingString(settings["term:desktopnotifications"], true) {
 		return
 	}
-	title := strings.TrimSpace(n.Title)
-	body := strings.TrimSpace(n.Body)
-	if title == "" {
-		title = "Zetacode"
-	}
-	id := strings.TrimSpace(n.ID)
-	if id == "" {
-		id = fmt.Sprintf("notice-%d", time.Now().UnixNano())
+	id, title, body, show := a.resolveTerminalNotification(n)
+	if !show {
+		return
 	}
 	err := mygo.NewNotification(mygo.NotificationOptions{
 		ID:     "zeta-terminal:" + block.OID + ":" + id,

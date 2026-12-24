@@ -28,10 +28,13 @@ zeta-add-wsh-path
 if (($zeta_nu_info.major > 0) or ($zeta_nu_info.minor >= 100)) {
     try {
         # Let Nu emit its own OSC 133 A/B/C/D and OSC 7 metadata.
+        # OSC 9;9 is Nu's ConEmu-style working-directory report: it is shell
+        # metadata Zeta would otherwise read as a desktop notification.
         $env.config = (
             $env.config
             | upsert shell_integration.osc7 true
             | upsert shell_integration.osc133 true
+            | upsert shell_integration.osc9_9 false
         )
 
         $env.ZETA_NU_SI_VERSION = $zeta_nu_version
