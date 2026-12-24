@@ -540,6 +540,28 @@ func waitForShellTest(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// waitForShellRPCIdle waits for a quiet window with no new fake RPCs, so a
+// delayed mount-time controllerresync cannot be mistaken for a later action's
+// call ordering.
+func waitForShellRPCIdle(t *testing.T, fake *shellRPCFake) {
+	t.Helper()
+	last := -1
+	stable := time.Now()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		n := len(fake.callCommands())
+		if n == last && time.Since(stable) >= 150*time.Millisecond {
+			return
+		}
+		if n != last {
+			last = n
+			stable = time.Now()
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("RPC calls never went idle (%d calls)", last)
+}
+
 func waitForShellTestUI(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

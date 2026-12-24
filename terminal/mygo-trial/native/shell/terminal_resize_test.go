@@ -67,6 +67,25 @@ func waitTerminalTermsizesSettled(t *testing.T, fake *shellRPCFake, what string)
 	}
 }
 
+// settleTerminalGrid frames until the grid size stops changing across two
+// frames with no new termsize RPC between them. The first mount can report a
+// provisional row count before the tester's layout settles; measuring from
+// the provisional grid would read the one-time settle as a key-driven resize.
+func settleTerminalGrid(t *testing.T, tt *ui.Tester, tb *term.Block, fake *shellRPCFake) {
+	t.Helper()
+	lastCols, lastRows := -1, -1
+	for range 12 {
+		tt.Frame()
+		waitTerminalTermsizesSettled(t, fake, "grid settle")
+		cols, rows := tb.Terminal().Size()
+		if cols == lastCols && rows == lastRows {
+			return
+		}
+		lastCols, lastRows = cols, rows
+	}
+	t.Fatalf("terminal grid never settled (last %dx%d)", lastCols, lastRows)
+}
+
 // promptPosition returns the row of text holding marker and how many rows
 // hold it.
 func promptPosition(text, marker string) (row, count int) {
@@ -116,6 +135,12 @@ func newTerminalResizeTest(t *testing.T) (*App, *shellRPCFake, *ui.Tester, *term
 	if err := tt.Focus("Terminal"); err != nil {
 		t.Fatalf("focus terminal: %v", err)
 	}
+	settleTerminalGrid(t, tt, tb, fake)
+	// The first real key can still settle one dock/status row that the
+	// synthetic first frame did not; absorb that one-time change before any
+	// test takes its baseline, so the assertions measure key repetition.
+	tt.Key(0, ui.KeyEscape)
+	settleTerminalGrid(t, tt, tb, fake)
 	return app, fake, tt, tb
 }
 

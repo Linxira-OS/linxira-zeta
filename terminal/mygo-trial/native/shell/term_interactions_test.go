@@ -238,6 +238,8 @@ func TestTerminalConnectionSelectorAndStatus(t *testing.T) {
 	if !tt.HasText("Local") || !tt.HasText("Standard session") {
 		t.Fatalf("local terminal status missing: %v", tt.Texts())
 	}
+	waitForShellRPCIdle(t, fake)
+	resyncBefore := len(fake.callsOf("controllerresync"))
 
 	tt.Key(ui.Cmd, ui.KeyG)
 	tt.Frame()
@@ -256,7 +258,7 @@ func TestTerminalConnectionSelectorAndStatus(t *testing.T) {
 	waitForShellTest(t, "connection restart RPCs", func() bool {
 		return len(fake.callsOf("setmeta")) > 0 &&
 			len(fake.callsOf("controllerdestroy")) > 0 &&
-			len(fake.callsOf("controllerresync")) > 0
+			len(fake.callsOf("controllerresync")) > resyncBefore
 	})
 	oref, meta := decodeSetMetaPayload(t, fake)
 	if oref != "block:block-1" || meta["connection"] != "ssh://box" {
@@ -336,6 +338,8 @@ func TestTerminalDurableToggleAndActionsMenu(t *testing.T) {
 	if !tt.HasText("Terminal actions") {
 		t.Fatalf("terminal actions button missing: %v", tt.Texts())
 	}
+	waitForShellRPCIdle(t, fake)
+	resyncBefore := len(fake.callsOf("controllerresync"))
 
 	if err := tt.RightClick("Standard session"); err != nil {
 		t.Fatalf("right-click terminal status: %v", err)
@@ -359,7 +363,7 @@ func TestTerminalDurableToggleAndActionsMenu(t *testing.T) {
 	waitForShellTest(t, "durable restart RPCs", func() bool {
 		return len(fake.callsOf("setmeta")) > 0 &&
 			len(fake.callsOf("controllerdestroy")) > 0 &&
-			len(fake.callsOf("controllerresync")) > 0
+			len(fake.callsOf("controllerresync")) > resyncBefore
 	})
 	oref, meta := decodeSetMetaPayload(t, fake)
 	if oref != "block:block-1" || meta["term:durable"] != true {
