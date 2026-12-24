@@ -322,6 +322,24 @@ func (sc *ShellController) writeMutedMessageToTerminal(msg string) {
 	}
 }
 
+// appendTermBlockFile appends terminal output. It is a variable so controller
+// tests can observe process-exit markers without a live filestore.
+var appendTermBlockFile = HandleAppendBlockFile
+
+// writeProcessExitMarker appends the process-termination line for cmd blocks
+// and interactive shells. Without it an interactive shell keeps a dead prompt
+// that still looks live after the process exits.
+func (sc *ShellController) writeProcessExitMarker(exitCode int) {
+	if sc.ControllerType != BlockController_Cmd && sc.ControllerType != BlockController_Shell {
+		return
+	}
+	termMsg := fmt.Sprintf("\r\nprocess finished with exit code = %d\r\n\r\n", exitCode)
+	err := appendTermBlockFile(sc.BlockId, wavebase.BlockFile_Term, []byte(termMsg))
+	if err != nil {
+		log.Printf("error appending process exit marker (blockid=%s): %v", sc.BlockId, err)
+	}
+}
+
 // [All the other existing private methods remain exactly the same - I'm not including them all here for brevity, but they would all be copied over with sc. replacing bc. throughout]
 
 func (sc *ShellController) DoRunShellCommand(logCtx context.Context, rc *RunShellOpts, blockMeta waveobj.MetaMapType) error {
@@ -693,11 +711,7 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 			})
 			shellProc.Cmd.Wait()
 			exitCode := shellProc.Cmd.ExitCode()
-			blockData := bc.getBlockData_noErr()
-			if blockData != nil && blockData.Meta.GetString(waveobj.MetaKey_Controller, "") == BlockController_Cmd {
-				termMsg := fmt.Sprintf("\r\nprocess finished with exit code = %d\r\n\r\n", exitCode)
-				HandleAppendBlockFile(bc.BlockId, wavebase.BlockFile_Term, []byte(termMsg))
-			}
+			bc.writeProcessExitMarker(exitCode)
 			// to stop the inputCh loop
 			time.Sleep(100 * time.Millisecond)
 			close(shellInputCh) // don't use bc.ShellInputCh (it's nil)
@@ -726,12 +740,17 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 		defer func() {
 			panichandler.PanicHandler("blockcontroller:shellproc-input-loop", recover())
 		}()
+		sizeState := &termSizeState{}
+		sizeUpdater := newTermSizeUpdater(termSizeCoalesceWindow, func(termSize waveobj.TermSize) {
+			updateTermSize(shellProc, bc.BlockId, sizeState, termSize)
+		})
+		defer sizeUpdater.Stop()
 		for ic := range shellInputCh {
 			if len(ic.InputData) > 0 {
 				shellProc.Cmd.Write(ic.InputData)
 			}
 			if ic.TermSize != nil {
-				updateTermSize(shellProc, bc.BlockId, *ic.TermSize)
+				sizeUpdater.Submit(*ic.TermSize)
 			}
 		}
 	}()
@@ -969,17 +988,6 @@ func createCmdStrAndOpts(blockId string, blockMeta waveobj.MetaMapType, connName
 	return cmdStr, &cmdOpts, nil
 }
 
-func (bc *ShellController) getBlockData_noErr() *waveobj.Block {
-	ctx, cancelFn := context.WithTimeout(context.Background(), DefaultTimeout)
-	defer cancelFn()
-	blockData, err := wstore.DBGet[*waveobj.Block](ctx, bc.BlockId)
-	if err != nil {
-		log.Printf("error getting block data (getBlockData_noErr): %v\n", err)
-		return nil
-	}
-	return blockData
-}
-
 func resolveEnvMap(blockId string, blockMeta waveobj.MetaMapType, connName string) (map[string]string, error) {
 	rtn := make(map[string]string)
 	config := wconfig.GetWatcher().GetFullConfig()
@@ -1103,14 +1111,153 @@ func getCustomInitScriptValue(meta waveobj.MetaMapType, connName string, shellTy
 	return "", ""
 }
 
-func updateTermSize(shellProc *shellexec.ShellProc, blockId string, termSize waveobj.TermSize) {
-	err := setTermSizeInDB(blockId, termSize)
-	if err != nil {
-		log.Printf("error setting pty size: %v\n", err)
+// termSizeCoalesceWindow bounds how long resize bursts (divider drags, font
+// zooms) are folded into a single trailing update.
+const termSizeCoalesceWindow = 75 * time.Millisecond
+
+// termSizeState remembers the last size written to a shell's pty so identical
+// updates (duplicate RPCs, unchanged views) do not re-ioctl the pty or rewrite
+// the block. It is only touched by the shell's input loop and updater goroutine.
+type termSizeState struct {
+	lock       sync.Mutex
+	applied    waveobj.TermSize
+	hasApplied bool
+}
+
+func (s *termSizeState) alreadyApplied(termSize waveobj.TermSize) bool {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	return s.hasApplied && s.applied.Rows == termSize.Rows && s.applied.Cols == termSize.Cols
+}
+
+func (s *termSizeState) markApplied(termSize waveobj.TermSize) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	s.applied = termSize
+	s.hasApplied = true
+}
+
+// termSizeUpdater applies the first size of a burst immediately, folds the
+// following sizes of that burst into the latest one, and applies the latest
+// once the burst has been quiet for the window. Stop flushes a pending size so
+// the final size is never dropped.
+type termSizeUpdater struct {
+	window  time.Duration
+	applyFn func(waveobj.TermSize)
+
+	sizes chan waveobj.TermSize
+	quit  chan struct{}
+	done  chan struct{}
+}
+
+func newTermSizeUpdater(window time.Duration, applyFn func(waveobj.TermSize)) *termSizeUpdater {
+	u := &termSizeUpdater{
+		window:  window,
+		applyFn: applyFn,
+		sizes:   make(chan waveobj.TermSize, 1),
+		quit:    make(chan struct{}),
+		done:    make(chan struct{}),
 	}
-	err = shellProc.Cmd.SetSize(termSize.Rows, termSize.Cols)
-	if err != nil {
-		log.Printf("error setting pty size: %v\n", err)
+	go u.run()
+	return u
+}
+
+// Submit records the newest requested size without blocking the input loop.
+func (u *termSizeUpdater) Submit(termSize waveobj.TermSize) {
+	select {
+	case <-u.quit:
+		return
+	default:
+	}
+	select {
+	case u.sizes <- termSize:
+		return
+	default:
+	}
+	// Replace the stale pending value with the newest size.
+	select {
+	case <-u.sizes:
+	default:
+	}
+	select {
+	case u.sizes <- termSize:
+	case <-u.quit:
+	}
+}
+
+// Stop flushes the pending size and waits for the updater goroutine to exit.
+func (u *termSizeUpdater) Stop() {
+	close(u.quit)
+	<-u.done
+}
+
+func (u *termSizeUpdater) run() {
+	defer close(u.done)
+	var pending *waveobj.TermSize
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		select {
+		case termSize := <-u.sizes:
+			if timer == nil {
+				u.applyFn(termSize)
+				timer = time.NewTimer(u.window)
+				timerCh = timer.C
+				continue
+			}
+			pending = &termSize
+			if !timer.Stop() {
+				select {
+				case <-timerCh:
+				default:
+				}
+			}
+			timer.Reset(u.window)
+		case <-timerCh:
+			timer = nil
+			timerCh = nil
+			if pending != nil {
+				u.applyFn(*pending)
+				pending = nil
+			}
+		case <-u.quit:
+			// Drain the latest submitted size before exiting.
+			for {
+				select {
+				case termSize := <-u.sizes:
+					pending = &termSize
+				default:
+					if pending != nil {
+						u.applyFn(*pending)
+					}
+					return
+				}
+			}
+		}
+	}
+}
+
+// updateTermSize skips sizes already applied to this pty; otherwise it
+// persists the size and resizes the pty, in that order.
+func updateTermSize(shellProc *shellexec.ShellProc, blockId string, state *termSizeState, termSize waveobj.TermSize) {
+	if state != nil && state.alreadyApplied(termSize) {
+		return
+	}
+	dbErr := setTermSizeInDB(blockId, termSize)
+	if dbErr != nil {
+		log.Printf("error setting pty size in DB: %v\n", dbErr)
+	}
+	setErr := shellProc.Cmd.SetSize(termSize.Rows, termSize.Cols)
+	if setErr != nil {
+		log.Printf("error setting pty size: %v\n", setErr)
+	}
+	if dbErr == nil && setErr == nil && state != nil {
+		state.markApplied(termSize)
 	}
 }
 
