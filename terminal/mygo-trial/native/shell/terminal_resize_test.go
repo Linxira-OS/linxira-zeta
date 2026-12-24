@@ -234,6 +234,11 @@ func TestTerminalResizeOneCellSendsOneTermsSize(t *testing.T) {
 			t.Fatalf("initial mount repeated an unchanged termsize: %v", initial)
 		}
 	}
+	// The first mount can report its provisional grid before the tester's
+	// second layout settles the final row count; take the baseline after it
+	// so a delta of zero is not a resize.
+	tt.Frame()
+	initial = waitTerminalTermsizesSettled(t, fake, "settled mount")
 	tb.Terminal().Feed([]byte("\x1b[2J\x1b[H" + terminalResizePrompt + " "))
 	tt.Frame()
 	baselineRow, baselineCount := promptPosition(tb.Terminal().Text(), terminalResizePrompt)
@@ -251,13 +256,21 @@ func TestTerminalResizeOneCellSendsOneTermsSize(t *testing.T) {
 	}
 
 	var colsAfter, rowsAfter int
-	for delta := cellHeight - 2; delta <= cellHeight+3; delta++ {
+	// Grow first and keep going until the grid grows by exactly one row: a
+	// shrink would read as "grid went backwards" and an intermediate layout
+	// step may change nothing.
+	found := false
+	for delta := 0.0; delta <= cellHeight*3; delta++ {
 		tt.Resize(900, 600+float32(delta))
 		tt.Frame()
 		colsAfter, rowsAfter = tb.Terminal().Size()
-		if rowsAfter != rows {
+		if rowsAfter > rows {
+			found = true
 			break
 		}
+	}
+	if !found {
+		t.Fatalf("no height of +%v cells grew the grid past %dx%d", cellHeight*3, cols, rows)
 	}
 	if rowsAfter != rows+1 || colsAfter != cols {
 		t.Fatalf("one-cell resize changed grid %dx%d -> %dx%d, want %dx%d", cols, rows, colsAfter, rowsAfter, cols, rows+1)
