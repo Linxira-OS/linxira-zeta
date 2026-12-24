@@ -83,7 +83,7 @@ v18.19.0` run finished **RED**: 29 pass / 9 fail / 1 skip. Green: version,
   type check, brand, Tern/OMP compat, sentinels, shared-infra, host parity,
   removed files, scope imports, CI surface, asset names, license map, ports,
   workbench bundles, LSP tables, export viewer, i18n catalogue/commands,
-  serve-discovery, robomp contract, local-ci parity, nix-bun freshness,
+  serve-discovery, robzeta contract, local-ci parity, nix-bun freshness,
   relay assets, package.json merge, merge-contract regressions, branch registry,
   cargo fmt, lineage. Red: Bazel lock input hashes (fixed after the run by
   `--inputs-only`), merge member loss (68 Zeta-only members across 16 files),
@@ -220,12 +220,12 @@ v18.16.0` currently compares 104 paths (12 added, 92 modified) and reports
    - **Locks/generated**: `Cargo.lock`, `Cargo.toml` workspace version,
      `bun.lock`, `MODULE.bazel.lock`, catalog `rules.json` and LSP generated
      tables are regenerated/re-locked, never hand-merged.
-   - **robomp**: already vendored by Zeta and adapted to `zetacode`/`.zeta`;
-     upstream did **not** change `python/robomp` in this window (the 18-file
+   - **robzeta**: already vendored by Zeta and adapted to `zetacode`/`.zeta`;
+     upstream did **not** change the bot's source directory in this window (the 18-file
      diff is Zeta's adaptation against the tag). Preserve the Zeta CLI/host
-     adaptation and the `check-robomp-cli-contract` guard; do not take upstream's
+     adaptation and the `check-robzeta-cli-contract` guard; do not take upstream's
      `omp` invocation text wholesale. Study is in
-     `document/agents/workflow/robomp.md`; activation is separate.
+     `document/agents/workflow/robzeta.md`; activation is separate.
 - **Preconditions before starting**:
    1. User names the exact tag (`v18.16.0` candidate above).
    2. Root checkout clean on `main`; create
@@ -696,7 +696,7 @@ follow-up commit moves the comment back onto `poll_live`; `cargo clippy -p zetaw
   `structured-subagent.ts`), 58,819 members compared in 2,754 → 2,848 files.
 - `cargo fmt --all -- --check` → 0 (crates/ touched: pi-edit, pi-natives).
 - Conflict-marker sweep `git grep -lE "^(<<<<<<<|>>>>>>>) "` → 0 hits.
-- **Manifest identity**: every `package.json` (root, `packages/*`, `plugins/*`, `python/robomp/web`) is
+- **Manifest identity**: every `package.json` (root, `packages/*`, `plugins/*`, `python/robzeta/web`) is
   byte-identical to `5769cf3c771`; so are `Cargo.toml`, `Cargo.lock`, `MODULE.bazel.lock` and
   `nix/bun.nix`.
   `check-package-json-merge.ts` was **not** run to completion (its scan of `5769cf3c771..HEAD` walks the
@@ -888,13 +888,13 @@ own removal in this window (v18.11.2)` (58,594 members compared in 2,746 files o
   37 required, 6 needs edges), both i18n guards 0 (`3018/3018/3018` keys; 320 command descriptions),
   `check-shared-infra` 0 (15 endpoints / 4,324 files), `check-release-asset-names` 0,
   `check-serve-discovery-parity` 0, `check-nix-bun-freshness` 0 (`nix/bun.nix` byte-identical),
-  `check-robomp-cli-contract` 0, `generated-freshness` 0, `cargo fmt --all --check` 0.
+  `check-robzeta-cli-contract` 0, `generated-freshness` 0, `cargo fmt --all --check` 0.
   `check-package-json-merge` was not run to completion locally — its scan walks _every_ merge commit in
   `<base>..HEAD`, which on this branch is the whole 497-commit upstream window, and it does not finish in
   reasonable time here. The equivalent, stronger check was done directly instead: **all 39 manifests
-  (`package.json`, `packages/*`, `plugins/*`, `python/robomp/web`) are byte-identical to `d98033c2694`**
+  (`package.json`, `packages/*`, `plugins/*`, `python/robzeta/web`) are byte-identical to `d98033c2694`**
   (`git diff --name-status` over that path set prints nothing), and the Zeta-owned leaves are intact
-  (`packageManager bun@1.4.3`, `workspaces.packages [packages/*, plugins/*, python/robomp/web]`,
+  (`packageManager bun@1.4.3`, `workspaces.packages [packages/*, plugins/*, python/robzeta/web]`,
   13 `@linxiraos/*` catalog pins, the Zeta-only `check:*`/`gen:*` scripts), so the merge driver dropped and
   reverted nothing. Upstream's entire manifest delta in this window was version bumps plus
   `@linxiraos/*` catalog keys, all rejected by the driver by design.
@@ -1456,7 +1456,7 @@ because upstream's rewrite removed the only use of the symbol.
 | `bun scripts/check-ci-surface.ts`                                | CI surface OK (32 jobs in `ci.yml` + satellite workflows)                                                                                                                                                                                                                                                              |
 | `bun scripts/check-shared-infra.ts`                              | 15 endpoints pinned across 4308 scanned files (5 marked for replacement); the window's new `skills.omp.sh`/`live.omp.sh` mentions are the registered ones                                                                                                                                                              |
 | `bun scripts/check-release-asset-names.ts`                       | OK                                                                                                                                                                                                                                                                                                                     |
-| `bun scripts/check-robomp-cli-contract.ts`                       | OK (`zetacode` on both sides)                                                                                                                                                                                                                                                                                          |
+| `bun scripts/check-robzeta-cli-contract.ts`                       | OK (`zetacode` on both sides)                                                                                                                                                                                                                                                                                          |
 | `bun scripts/generated-freshness.ts`                             | OK                                                                                                                                                                                                                                                                                                                     |
 | `bun scripts/check-package-json-merge.ts --base refs/heads/main` | OK: 22 merge commits, no branch-side leaf dropped or reverted (needs the documented `GIT_SHALLOW_FILE=/nonexistent-shallow` override in this shallow clone — the guard refuses to run otherwise)                                                                                                                       |
 | `cargo fmt --all -- --check`                                     | exit 0 (the merge touches `crates/pi-builtins/**`; upstream's own formatting is rustfmt-clean, so the brand-shortening class-8 damage did not occur this round)                                                                                                                                                        |
@@ -1677,7 +1677,7 @@ node stub (`http_status(web_port, "/__stop")`) — the sibling
   `workspaces.packages` `"plugins/*"` dropped; `packageManager` `bun@1.4.3` → `bun@>=1.4`;
   scripts `check:nix-bun`, `check:relay-assets`, `ci:release:publish-web-ui`,
   `ci:release:publish-plugin`, `gen:relay-assets`, `gen:brand-art` dropped;
-  `devDependencies.figlet` dropped; `test:py`/`robomp:install` rewritten to the
+  `devDependencies.figlet` dropped; `test:py`/`robzeta:install` rewritten to the
   **non-existent** `sdk/python/omp-rpc`; the five exact catalog pins →
   upstream carets; all 12 `packages/*/package.json` `check:types` `tsc` → `tsgo`;
   `packages/mnemopi/package.json` description "Zeta agents" → "omp agents". All were
@@ -1782,7 +1782,7 @@ v18.9.2 == a4d6f0adc6`), 165 files, +5870 −972, one real two-parent merge comm
   brand sweeps had converged. Resolution: source and tests take upstream, then the Zeta
   surface is re-applied (scope mapping including the leaf renames, brand tokens, `.zeta`
   paths, backticked CLI references, `__omp_*` prelude globals). Judgment calls:
-   - `README.md` (product front door) stays ours; `Dockerfile.robomp` keeps our base image
+   - `README.md` (product front door) stays ours; `Dockerfile.robzeta` keeps our base image
      and takes upstream's bun version (the container's bun is not the CI runtime pin).
    - upstream deleted `ai/judgment/typesafe.ts` (the judgment client is now `native.ts`) —
      deletion accepted, `UD` resolved by `git rm`.
@@ -2448,7 +2448,7 @@ gen:compat`. Upstream's `## [18.x]` CHANGELOG sections have no place on our
 - **Method**: per-file stage-3 (upstream shape) + Zeta surface re-application; three-way `git merge-file` re-merges for the files whose Zeta-only surface was larger than the upstream delta (`model-registry.ts`, `session-tools.ts`, `welcome.ts`, `sdk.ts`, `interactive-mode.ts`). A first sweep script had a real bug (the capture group held the package tail, so the rewrite emitted `@linxiraos//auth-storage`) 鈥?fixed by rewriting from `git show v18.8.5:<file>` with the tail-preserving map, then a tree-wide `git grep`-driven scope sweep (`@linxiraos/<pkg>` 鈫?`@linxiraos/<zeta-pkg>`, `omptype`鈫抈pi-omptype`, `pi-coding-agent`鈫抈zeta`, `pi-agent`鈫抈pi-agent-core`, `stats`鈫抈pi-stats`, `snapcompact`鈫抈pi-snapcompact`).
 - **Brand surface**: welcome/splash keeps the Zeta hero 鈥?`builtin: "zeta"` mark + `ZETA_LOGO` char-art + `zeta.welcome.*` roles; upstream's `PI_LOGO` 蟺 art and wordmark lockup dropped, `scripts/brand/brand-rules.ts` needle re-pinned to the two-column hero (`builtin: "zeta"` + `alt: APP_NAME`); `tips.txt` de-OMP'd (`zetacode cleanse`); the Tern promo tip (`[NO-TERN] … [tern](https://scl.so/tern)`) was kept in this v18.8.5 merge but **superseded 2026-10-14**: removed by user ruling (reason: upstream product promo + upstream short-link, and the brand surface belongs to Zeta) together with its `[NO-TERN]` visibility-marker mechanism (`welcome.ts`) and its `tip33` catalogue copy (`i18n/{en,zh}.ts`); a `MUST_NOT_CONTAIN /scl\.so/` guard now blocks its return (bare `stencil.so` is deliberately not banned — `catalog.stencil.so` is shared model-catalogue infrastructure); product prose `omp can/has/鈥? 鈫?`zeta`in input-controller/predict/tern. **SUPERSEDED 2026-10-13**: the welcome is now upstream's lockup structure (upstream`1fb10d29bc1`, first shipped in v18.9.2) branded to Zeta 鈥?`ZETA_LOGO`block-grid 味 mark beside the half-block`Zeta`wordmark with`v<version>`under it and the tip below; the two-column card,`LspServerInfo`/`RecentSession`and the model/provider rows are gone. A future sync must NOT re-apply the "drop the wordmark lockup" rule:`scripts/brand/brand-rules.ts`(MUST_CONTAIN) and`scripts/brand/zeta-sentinels.ts`pin the new art rows, and`packages/tui/test/welcome.test.ts` asserts the lockup.
 - **Zeta-only surfaces re-applied** (sentinel + check:ts driven): `sdk.ts` `channelSend`/`workspaceRun`/`imControl` sinks; `model-registry` `getOmpOriginProviders`/`getOmpConfigProviders`/`getOmpCompatConfig`/`forceStatic`; `session-tools` `setThinkToolEnabled`; web-search `provider` pin (`SearchQueryParams.provider`) + `setSearchProviderOrder`/`setExcludedSearchProviders`/`isSearchProviderId` re-exports; `setImageProviderOrder`; welcome `LspServerInfo`/`RecentSession` (**removed again 2026-10-13 with the lockup port** — upstream dropped both in `1fb10d29bc1`; neither may be re-applied); `profile-alias` re-branded (`zetacode` command, `zeta-profiles.fish`, `zeta profile alias` markers, reserved name `zeta`).
-- **Config-dir + env sweeps**: `.omp` 鈫?`.zeta` across 24 files (docs/tests/`python/robomp`), `.omp-plugin` deliberately preserved; shell-snapshot scratch-variable contract unified back to `__zeta_*` (upstream renamed the producer side to `__omp_funcs`/`__omp_emit_referenced_exports` while our owned `shell-snapshot-fn-env.sh` helper still defined `__zeta_*` 鈥?the mismatch silently disabled env re-export of snapshotted functions) and the snapshot header branded `generated by zeta agent`.
+- **Config-dir + env sweeps**: `.omp` 鈫?`.zeta` across 24 files (docs/tests/`python/robzeta`), `.omp-plugin` deliberately preserved; shell-snapshot scratch-variable contract unified back to `__zeta_*` (upstream renamed the producer side to `__omp_funcs`/`__omp_emit_referenced_exports` while our owned `shell-snapshot-fn-env.sh` helper still defined `__zeta_*` 鈥?the mismatch silently disabled env re-export of snapshotted functions) and the snapshot header branded `generated by zeta agent`.
 - **Structural**: `Cargo.toml` workspace version kept at the Zeta line; `Cargo.lock` re-pinned to 1.1.27 via WSL `cargo metadata` (upstream's lock carried `18.8.6`); **MODULE.bazel.lock refreshed from CI run `37898883237`'s uploaded artifact** (crate_universe hashes the Cargo inputs 鈥?the freshness check was never disabled); `bun.lock` regenerated by `bun install`; `packages/catalog/src/compat/rules.json` re-generated with `bun run gen:compat` (970 rules); all upstream `## [18.x]` CHANGELOG sections absorbed into the Zeta line; zh settings texts added for `worktree.onStart`/`worktree.onExit`.
 - **CI-driven repairs after the first green-merge push**: web-search `provider` pin silently swallowed by an over-wide slice (class-4 damage, restored); `update` banner `omp update` 鈫?`` `${CLI_BIN_NAME} update` ``; `update-cli` refusal message follows `CLI_BIN_NAME`; welcome/legacy-bundle test roles `omp.welcome.*`/`omp-legacy-pi-bundled:` 鈫?Zeta shapes; rules.json staleness; `Cargo.lock --locked` failure.
 - **Gates at handoff**: `check:ts` 鉁?(17 packages, 0 errors) 路 `brand-check` 鉁?0 hits 路 `check-zeta-sentinels` 鉁?47/47 路 `check-version-consistency` 鉁?路 `oxfmt --check` 鉁?路 `cargo fmt --all --check` 鉁?(WSL) 路 conflict markers 0. CI run `37901651110` green on main (39-min native addon build, cross-target leg, Validate Rust workspace 15 min, desktop smoke, editor/termide, Web UI build, release jobs skipped in push mode); two first-attempt reds re-ran green 鈥?the read-archive identity cache (`ino+mtime+ctime+size`) under same-tick rewrites, and the 600 s chunk watchdog on `scripts/ci-test-ts.test.ts scripts/release.test.ts` 鈥?both timing/filesystem-sensitive, not merge damage.
@@ -2953,7 +2953,7 @@ v18.12.6 HEAD` holds.
 - **Gates**: `check:ts`, `check:tools`, brand, sentinels, scope imports, license map, version
   consistency, shared-infra, ci-surface, release-asset names, service ports, workbench bundles,
   windows icons, lsp servers, local-ci parity, i18n consistency/commands, serve-discovery parity,
-  robomp cli contract, merge lineage, package-json merge, clippy bazelrc, relay assets, compat
+  robzeta cli contract, merge lineage, package-json merge, clippy bazelrc, relay assets, compat
   regeneration, `cargo check --workspace --all-targets`, and `cargo fmt --all --check` with the
   pinned `nightly-2026-10-06` all pass. `MODULE.bazel.lock` refreshed in WSL (bazelisk 9.2.0,
   `linxira-2026-10-27`); `static.rust-lang.org` is unreachable from this Windows host, so the bazel
@@ -3006,7 +3006,7 @@ v18.12.6 HEAD` holds.
   imports, license map, version consistency, i18n consistency/commands, lsp servers,
   relay-assets freshness, local-ci parity, shared-infra, ci-surface, release-asset
   names, service ports, workbench bundles, windows icons, serve-discovery parity,
-  robomp CLI contract, merge lineage, package-json merge guard (`--base` the v18.13.1
+  robzeta CLI contract, merge lineage, package-json merge guard (`--base` the v18.13.1
   merge; the full `origin/main` range holds 122 upstream merges and takes ~25 min on
   Windows), `gen:compat` unchanged (1111 rules/21 classes),
   `cargo check --workspace --all-targets` (windows-gnu, `RUSTC_BOOTSTRAP=1`) and

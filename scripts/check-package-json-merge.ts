@@ -22,7 +22,7 @@
  *   - `packageManager` `bun@1.4.3` → `bun@>=1.4` (the same regression the v18.9.1
  *     merge produced, and which `chore(release): prepare the 1.2.1 release` had
  *     to restore by hand)
- *   - `scripts.test:py` / `scripts.robomp:install` → the merged-in side's Python
+ *   - `scripts.test:py` / `scripts.robzeta:install` → the merged-in side's Python
  *     SDK targets, which this tree does not have
  *
  * and reverted the deliberate `tsgo`→`tsc` type-check switch in 17 package

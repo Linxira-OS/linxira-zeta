@@ -136,8 +136,8 @@ const projectToolTestCommand: TestCommand = {
 };
 
 // Packages the CI buckets deliberately skip but a local full run should still
-// cover. robpi-web lives under python/robomp and is outside every CI TS bucket.
-const localOnlyWorkspacePackages = ["python/robomp/web"];
+// cover. robzeta-web lives under python/robzeta and is outside every CI TS bucket.
+const localOnlyWorkspacePackages = ["python/robzeta/web"];
 
 // Real-browser suites: every `browser*.test.ts` (relay, tabs, screenshots,
 // uploads, webmcp…) plus the PDF renderer that embeds Chromium. They launch a
@@ -646,7 +646,7 @@ async function commandsForMode(mode: Mode): Promise<TestCommand[]> {
 			];
 		// `local-ts` is the full local TypeScript run that root `bun run test:ts`
 		// drives: every package the old `--workspaces` fan-out covered (the CI
-		// `all` set plus robpi-web, which CI omits), routed through
+		// `all` set plus robzeta-web, which CI omits), routed through
 		// this one quiet runner so the whole suite shares one progress stream and
 		// one failure report.
 		case "local-ts":

@@ -1775,7 +1775,7 @@
     url = "https://registry.npmjs.org/roarr/-/roarr-2.15.4.tgz";
     hash = "sha512-CHhPh+UNHD2GTXNYhPWLnU8ONHdI+5DI+4EYIAOaiD63rHeYlZvyh8P+in5999TTSFgUYuKUAjzRI4mdh/p+2A==";
   };
-  "robomp-web" = copyPathToStore ../python/robomp/web;
+  "robzeta-web" = copyPathToStore ../python/robzeta/web;
   "rolldown@1.5.1" = fetchurl {
     url = "https://registry.npmjs.org/rolldown/-/rolldown-1.5.1.tgz";
     hash = "sha512-KWyt0TfYKmhdnGQk1+fXT2KWrH6bwdBL3hbUk4or2hA5NO3pVaKSY4905CwzntZi1pXIp9tcKNazviqlm0JAwQ==";

@@ -16,7 +16,7 @@ export const SKIP_PREFIXES = [
 	"temp/", // local reference clones, never committed
 	"document/", // internal docs: upstream provenance lives here by design
 	"docs/", // runtime docs may reference upstream interop surfaces
-	"python/", // robomp harness: OMP-native by design; brand decision tracked separately
+	"python/", // robzeta harness: OMP-native by design; brand decision tracked separately
 	"AGENTS.md", // the registry prose itself discusses the tokens
 	"UPDATE-LOG.md", // released entries are immutable history
 	"crates/vendor/", // vendored upstream code
@@ -72,7 +72,7 @@ export const OH_MY_PI_ALLOW_FILES = [
 	"crates/pi-shell/src/minimizer/filters/git.rs", // git output fixtures (arbitrary remotes)
 	"packages/coding-agent/src/cli/gallery-fixtures/", // TUI gallery sample data
 	"packages/coding-agent/src/cli/update-cli.ts", // self-update Homebrew tap/formula constants (can1357/tap/zeta)
-	"package.json", // pre-existing main debt: PI_IMAGE docker tag default + robomp scripts
+	"package.json", // pre-existing main debt: PI_IMAGE docker tag default + robzeta scripts
 	"CONTRIBUTING.md", // pre-existing main debt: upstream-facing contributing doc
 	"packages/coding-agent/CHANGELOG.md", // changelog entries describe the residue itself
 	"scripts/merge-package-json.ts", // merge driver: must name the upstream @linxiraos scope to map it back
@@ -457,7 +457,7 @@ export const MUST_NOT_CONTAIN: Array<{
 	 * (Dockerfiles, ignore lists, `.txt` notices, `python/**`+`sdk/**` sources)
 	 * that `brand-check.ts`'s `SCAN_EXT` skips. Off by default: those classes sit
 	 * outside SCAN_EXT precisely because they carry other products' text and
-	 * robomp's deliberate `omp` CLI/group spellings (a separately tracked brand
+	 * robzeta's deliberate `omp` CLI/group spellings (a separately tracked brand
 	 * decision), so only a rule whose token genuinely lives there — paths,
 	 * distribution names, imports — should pull them into scope.
 	 */
@@ -565,14 +565,14 @@ export const MUST_NOT_CONTAIN: Array<{
 	{
 		needle: /(?<![A-Za-z0-9`])omp --/,
 		why: "there is no `omp` binary in this product — the CLI is zetacode; `omp --flag` in prose or a help string is a leaked upstream invocation",
-		exempt: ["CHANGELOG.md", "python/robomp/", "document/upstream-sync.md"],
+		exempt: ["CHANGELOG.md", "python/robzeta/", "document/upstream-sync.md"],
 	},
 	{
 		needle: /`omp(?![A-Za-z0-9-._])/,
 		why: "a backticked bare `omp` is a CLI reference; the CLI is zetacode. Excluded by design: plain prose ('the omp process'), hyphenated temp prefixes (`omp-which-${pid}`), the upstream manifest fields `omp.rename` / `omp.dist`, and stencil.kdl where `omp` is the OAuth public client id registered with a third-party issuer",
 		exempt: [
 			"CHANGELOG.md",
-			"python/robomp/",
+			"python/robzeta/",
 			"document/upstream-sync.md",
 			"compat/rules/auth/stencil.kdl",
 			"scripts/check-test-product-identity.ts",
@@ -759,7 +759,7 @@ export const MUST_NOT_CONTAIN: Array<{
 	},
 	{
 		needle: /"x-omp-(app|install-id|hostname)"/,
-		why: "the auth-gateway reads its client identity from `x-zeta-{app,install-id,hostname}`; upstream's new systemone test sent `x-omp-app`, so the recorded client fell back to the `gateway` default and the assertion read robomp vs gateway (v18.9.2 PR CI). Other `x-omp-*` names — `x-omp-blob-token`, `application/x-omp-image`, `x-omp-slot` — are interop with shared OMP infrastructure and stay",
+		why: "the auth-gateway reads its client identity from `x-zeta-{app,install-id,hostname}`; upstream's new systemone test sent `x-omp-app`, so the recorded client fell back to the `gateway` default and the assertion read robzeta vs gateway (v18.9.2 PR CI). Other `x-omp-*` names — `x-omp-blob-token`, `application/x-omp-image`, `x-omp-slot` — are interop with shared OMP infrastructure and stay",
 		exempt: ["CHANGELOG.md", "document/upstream-sync.md"],
 	},
 	{
@@ -914,18 +914,18 @@ export const MUST_NOT_CONTAIN: Array<{
 	// (a path that does not exist, so the wheel-builder stage cannot build),
 	// the wheel glob `omp_rpc-*.whl` (the wheel is named after the project),
 	// four `*dockerignore`/`.gitignore` entries, the three `THIRD-PARTY-NOTICES.txt`
-	// copies, `package.json`'s `test:py`/`robomp:install`, and robomp itself
-	// (`python/robomp` depended on `omp-rpc` and imported `omp_rpc` while the
+	// copies, `package.json`'s `test:py`/`robzeta:install`, and robzeta itself
+	// (`python/robzeta` depended on `omp-rpc` and imported `omp_rpc` while the
 	// module is `zeta_rpc`). `MUST_NOT_CONTAIN_EXTRA_GLOBS` is what makes this
 	// rule read those files.
 	{
 		needle: /(?<![A-Za-z0-9])omp[-_]?rpc(?![A-Za-z0-9])/i,
-		why: "the SDK is zeta-rpc / zeta_rpc and its dirs are sdk/{go,python,rust}/zeta-rpc; an `omp-rpc` path, distribution name, import or env knob breaks the Docker wheel-builder stage (COPY/glob), robomp's imports, and the Go SDK smoke gate",
+		why: "the SDK is zeta-rpc / zeta_rpc and its dirs are sdk/{go,python,rust}/zeta-rpc; an `omp-rpc` path, distribution name, import or env knob breaks the Docker wheel-builder stage (COPY/glob), robzeta's imports, and the Go SDK smoke gate",
 		exempt: [
 			"packages/coding-agent/CHANGELOG.md", // released entry recording the rename; immutable history
 			"scripts/check-removed-upstream-files.ts", // names the upstream SDK path it keeps absent
 		],
-		extraFiles: true, // the leak lived in Dockerfile/ignore/notices/robomp — see MUST_NOT_CONTAIN_EXTRA_GLOBS
+		extraFiles: true, // the leak lived in Dockerfile/ignore/notices/robzeta — see MUST_NOT_CONTAIN_EXTRA_GLOBS
 	},
 ];
 
@@ -941,17 +941,17 @@ export const MUST_NOT_CONTAIN: Array<{
  * loudly instead of making the ban vacuous.
  *
  * Python is deliberately narrow: `python/**` + `sdk/**` are the Python SDK, its
- * generated languages and robomp (its only in-repo consumer). The other ~150
+ * generated languages and robzeta (its only in-repo consumer). The other ~150
  * tracked `.py` files are eval preludes, fixture generators and analysis tools
  * under `packages/**`, `crates/natives/tools/**` and
  * `bazel/**`, which no SDK rename can reach.
  */
 export const MUST_NOT_CONTAIN_EXTRA_GLOBS: RegExp[] = [
-	/(^|\/)Dockerfile(\..*)?$/, // Dockerfile, Dockerfile.robomp
+	/(^|\/)Dockerfile(\..*)?$/, // Dockerfile, Dockerfile.robzeta
 	/(^|\/)[^/]*dockerignore$/, // .dockerignore, Dockerfile*.dockerignore
-	/(^|\/)\.gitignore$/, // every ignore list (robomp/.gitignore included)
+	/(^|\/)\.gitignore$/, // every ignore list (robzeta/.gitignore included)
 	/(^|\/)THIRD-PARTY-NOTICES\.txt$/, // root + natives + relay embed copies
-	/^(python|sdk)\/.*\.(py|md)$/, // SDK sources + robomp (imports, packaging, docs)
+	/^(python|sdk)\/.*\.(py|md)$/, // SDK sources + robzeta (imports, packaging, docs)
 ];
 
 /**
@@ -961,22 +961,22 @@ export const MUST_NOT_CONTAIN_EXTRA_GLOBS: RegExp[] = [
  */
 export const MUST_NOT_CONTAIN_EXTRA_FLOOR: readonly string[] = [
 	"Dockerfile",
-	"Dockerfile.robomp",
+	"Dockerfile.robzeta",
 	"Dockerfile.dockerignore",
-	"Dockerfile.robomp.dockerignore",
+	"Dockerfile.robzeta.dockerignore",
 	".dockerignore",
 	".gitignore",
 	"THIRD-PARTY-NOTICES.txt",
 	"packages/natives/THIRD-PARTY-NOTICES.txt",
 	"packages/coding-agent/src/tools/browser/relay/extension-assets/THIRD-PARTY-NOTICES.txt",
-	"python/robomp/src/worker.py",
-	"python/robomp/AGENTS.md",
+	"python/robzeta/src/worker.py",
+	"python/robzeta/AGENTS.md",
 	"sdk/python/zeta-rpc/src/zeta_rpc/client.py",
 ];
 
 /**
  * `SKIP_PREFIXES` for the token-ban pass, identical except that `python/` stays
- * scanned: `python/robomp` is the in-repo consumer of the Python SDK
+ * scanned: `python/robzeta` is the in-repo consumer of the Python SDK
  * (`from zeta_rpc import …`) and is exactly where the last `omp-rpc` leak lived,
  * so a ban that inherited the blanket `python/` skip would be blind there.
  * Derived from `SKIP_PREFIXES`, so a new skip prefix updates both passes.

@@ -505,11 +505,11 @@ jobs:
          # (it has no workspace dependency), so the two decision matrices must
          # stay equal.
          - name: Serve-discovery parity guard
-         # 镜像 GitHub `check` job：robomp 的 worker 按名 spawn CLI,该名字必须是
+         # 镜像 GitHub `check` job：robzeta 的 worker 按名 spawn CLI,该名字必须是
          # 镜像真正放上 PATH 的名字(两侧均从真实文件推导：Dockerfile 垫片 vs
          # config.py/compose/.env.example)。
-         - name: robomp container CLI contract guard
-           run: bun scripts/check-robomp-cli-contract.ts
+         - name: robzeta container CLI contract guard
+           run: bun scripts/check-robzeta-cli-contract.ts
          # ADR-0161: mirror GitHub's clean release history guard (replaces the
          # archived upstream merge-lineage check on the rebuilt main line).
          - name: Clean release history guard

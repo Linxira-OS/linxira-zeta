@@ -437,14 +437,14 @@ describe("RemoteAuthCredentialStore SSE integration", () => {
 					costUsd: 0.05,
 				},
 			],
-			{ installId: "robomp-install", hostname: "robomp-box", app: "robomp" },
+			{ installId: "robzeta-install", hostname: "robzeta-box", app: "robzeta" },
 		);
 		await waitUntil(() => storage!.usage.clientSummary(0).clients.length === 2);
-		const attributed = storage!.usage.clientSummary(0).clients.find(c => c.installId === "robomp-install");
-		expect(attributed?.hostname).toBe("robomp-box");
+		const attributed = storage!.usage.clientSummary(0).clients.find(c => c.installId === "robzeta-install");
+		expect(attributed?.hostname).toBe("robzeta-box");
 		expect(attributed?.providers).toEqual([
 			{
-				app: "robomp",
+				app: "robzeta",
 				provider: "anthropic",
 				requests: 1,
 				inputTokens: 7,

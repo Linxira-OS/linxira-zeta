@@ -3,19 +3,19 @@
 - **Status:** Proposed
 - **Date:** 2026-12-24
 - **Deciders:** Zeta owner (decision to park pending investigation, 2026-12-24)
-- **Links:** [0128](0128-team-projects-modules-and-role-catalog.md), [0127](0127-vibe-roles-are-durable.md), [0184](0184-team-complete-lifecycle-worker-controls-and-teacher.md), [robomp workflow](../agents/workflow/robomp.md), [Vibe and Team mode](../../docs/vibe-mode.md)
+- **Links:** [0128](0128-team-projects-modules-and-role-catalog.md), [0127](0127-vibe-roles-are-durable.md), [0184](0184-team-complete-lifecycle-worker-controls-and-teacher.md), [robzeta workflow](../agents/workflow/robzeta.md), [Vibe and Team mode](../../docs/vibe-mode.md)
 
 ## Context
 
-The GitHub bot (`python/robomp/`, being renamed to `python/robzeta/` on a
-parallel branch) is an orchestrator that drives **one** `zetacode --mode rpc`
-child process per task event. The facts below are what the code does today.
+The GitHub bot (`python/robzeta/`) is an orchestrator that drives **one**
+`zetacode --mode rpc` child process per task event. The facts below are what
+the code does today.
 
 **Orchestrator and RPC child.** `worker.py` builds the child
-(`python/robomp/src/worker.py:665-676`) through the hand-written client in
+(`python/robzeta/src/worker.py:665-676`) through the hand-written client in
 `sdk/python/zeta-rpc/`. It passes `--session-dir`, a model, a thinking level, an
 append-system-prompt, and a set of custom host tools
-(`host_tools.build`, `python/robomp/src/host_tools.py:2729`). The Python side then
+(`host_tools.build`, `python/robzeta/src/host_tools.py:2729`). The Python side then
 drives one prompt per turn (`worker.py:311-400`). RPC mode is a thin front-end
 over an ordinary top-level `AgentSession`
 (`packages/coding-agent/src/main.ts:3472-3482`,
@@ -23,22 +23,22 @@ over an ordinary top-level `AgentSession`
 
 **One issue = one agent = one session = one branch = one PR.** For an issue the
 sandbox creates exactly one worktree and one transcript directory
-(`python/robomp/src/sandbox.py:932-1013`: `workspace_key` at `:121-122`,
+(`python/robzeta/src/sandbox.py:932-1013`: `workspace_key` at `:121-122`,
 `session_dir = ws_root/".omp-session"` at `:956`, branch `farm/<8hex>/<slug>` at
 `:962-969` via `make_branch` at `:141-142`). Resume is `--continue` keyed on any
 `*.jsonl` in that directory (`worker.py:446-455`, `:612`). The branch is enforced
 at push time (`host_tools.py:872-874` refuses a branch that is not
 `workspace.branch`), one PR is opened and recorded per issue
 (`host_tools.py:1326-1347`), and follow-up comments reuse the same branch and PR
-(`document/agents/workflow/robomp.md:79`).
+(`document/agents/workflow/robzeta.md:79`).
 
 **One worktree, one install, eight slots.** `host_tools.ensure_workspace_dependencies`
 (`host_tools.py:330-373`) runs `bun install --frozen-lockfile --ignore-scripts`
 once per agent launch from `worker.py:610`. Concurrency is eight
-(`python/robomp/src/config.py:84`), with one slot per event
-(`python/robomp/src/queue.py:283-289`, released at `:334-338`) and per-issue
+(`python/robzeta/src/config.py:84`), with one slot per event
+(`python/robzeta/src/queue.py:283-289`, released at `:334-338`) and per-issue
 serialization over `issue_key` (`queue.py:224-232` plus the SQL guard in
-`python/robomp/src/db.py:409-441` under `BEGIN IMMEDIATE`).
+`python/robzeta/src/db.py:409-441` under `BEGIN IMMEDIATE`).
 
 **Team is a different shape.** Team mode is one lead session that spawns N
 workers: `enterTeamMode`
@@ -148,7 +148,7 @@ Unanswered; each must close before this moves from Proposed.
   issue already maps cleanly onto one branch and one PR. It loses the parallelism
   a Team buys for large issues. Deferred, not rejected.
 - **(b) N independent bot tasks per issue.** Rejected: N worktrees, N branches,
-  N PRs (breaking `document/agents/workflow/robomp.md:79`), N installs, and N×
+  N PRs (breaking `document/agents/workflow/robzeta.md:79`), N installs, and N×
   the `bun run fix`/`bun check`/`bun run test` gates. It also breaks the
   single-valued `issue.pr_number` bookkeeping the comment and review flows read.
 - **(c) Bend `run_task` to spawn sessions inline.** Rejected: `_inflight` and the
@@ -165,6 +165,6 @@ Unanswered; each must close before this moves from Proposed.
 - [ADR-0128](0128-team-projects-modules-and-role-catalog.md) — Team projects, modules, and the role catalog.
 - [ADR-0127](0127-vibe-roles-are-durable.md) — one worker owns one durable role.
 - [ADR-0184](0184-team-complete-lifecycle-worker-controls-and-teacher.md) — Team lifecycle and worker controls.
-- [robomp workflow](../agents/workflow/robomp.md) — one issue, one branch, one PR.
+- [robzeta workflow](../agents/workflow/robzeta.md) — one issue, one branch, one PR.
 - [Vibe and Team mode](../../docs/vibe-mode.md) — worker tiers, leases, and mode entry.
-- [worker driver](../../python/robomp/src/worker.py), [sandbox](../../python/robomp/src/sandbox.py), [queue](../../python/robomp/src/queue.py), [host tools](../../python/robomp/src/host_tools.py).
+- [worker driver](../../python/robzeta/src/worker.py), [sandbox](../../python/robzeta/src/sandbox.py), [queue](../../python/robzeta/src/queue.py), [host tools](../../python/robzeta/src/host_tools.py).

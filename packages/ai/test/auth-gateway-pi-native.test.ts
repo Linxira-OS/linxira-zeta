@@ -474,9 +474,9 @@ describe("pi-native gateway usage attribution", () => {
 				headers: {
 					Authorization: "Bearer test-token",
 					"Content-Type": "application/json",
-					"x-zeta-install-id": "robomp-install",
-					"x-zeta-hostname": "robomp-box",
-					"x-zeta-app": "robomp",
+					"x-zeta-install-id": "robzeta-install",
+					"x-zeta-hostname": "robzeta-box",
+					"x-zeta-app": "robzeta",
 				},
 				body: JSON.stringify({ modelId: "pi-native-usage", context: baseContext, stream: false }),
 			});
@@ -488,7 +488,7 @@ describe("pi-native gateway usage attribution", () => {
 				model: "pi-native-usage",
 				usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 2 },
 				costUsd: 0.75,
-				client: { installId: "robomp-install", hostname: "robomp-box", app: "robomp" },
+				client: { installId: "robzeta-install", hostname: "robzeta-box", app: "robzeta" },
 			});
 
 			// No identity headers → the burn still lands somewhere: the gateway

@@ -48,7 +48,7 @@ preload = [
 	"./packages/coding-agent/test/helpers/isolate-official-skills.ts",
 	"./packages/coding-agent/test/helpers/isolate-builtin-plugins.ts",
 ]
-# bun test does NOT honor .gitignore; prune robomp's repo clones and
+# bun test does NOT honor .gitignore; prune robzeta's repo clones and
 # scratch dirs so a root-level `bun test` doesn't walk into them.
 pathIgnorePatterns = [
   "**/node_modules/**",
@@ -60,7 +60,7 @@ pathIgnorePatterns = [
   "docs/**",
   "runs/**",
   "packages/metaharness/adapters/scope/tasks/**",
-  "python/robomp/data/**",
+  "python/robzeta/data/**",
   ".wt/**",
   ".worktrees/**",
   "temp/**",

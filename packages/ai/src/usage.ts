@@ -247,7 +247,7 @@ export interface ClientUsageReport {
 	installId: string;
 	/** Human-readable machine name for display surfaces. */
 	hostname?: string;
-	/** Application label for the process that burned the tokens (e.g. `zeta`, `robomp`). */
+	/** Application label for the process that burned the tokens (e.g. `zeta`, `robzeta`). */
 	app?: string;
 	entries: ObservedUsageEntry[];
 }

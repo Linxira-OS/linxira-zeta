@@ -191,7 +191,7 @@ debt"，留给后续 sweep，不属 merge-residue 修复范围：
 - `scripts/fix-changelogs.ts`（+ 其测试）— `ARCHIVE_REPO` 默认
   `Linxira-OS/linxira-zeta`
 - `scripts/ci-macos-upload-secrets.sh`
-- `package.json` — `PI_IMAGE` docker tag 默认 `oh-my-pi/pi:dev` + robomp scripts
+- `package.json` — `PI_IMAGE` docker tag 默认 `oh-my-pi/pi:dev` + robzeta scripts
 - `CONTRIBUTING.md` — 标题仍是 "Contributing to oh-my-pi"（upstream-facing 文档）
 - `scripts/rewrite-changelog.ts` — db path doc comment（`OMP_PATH_ALLOW` 注释）
 - `scripts/install.sh` — 如有：当前无 `oh-my-pi`/`.zeta` 命中、也无 allow-list
@@ -281,7 +281,7 @@ role 字面量专项 grep（`"omp\.[a-z]` 且属于我们拥有的命名空间�
      （`%A`=本分支 / `%O`=merge-base / `%B`=被并入侧），逐 leaf 决策：
 
      1. **Zeta-owned path**（`ZETA_OWNED_PATHS`：品牌/identity 字段、
-        `packageManager`、`scripts.test:py`、`scripts.robomp:install`）——
+        `packageManager`、`scripts.test:py`、`scripts.robzeta:install`）——
         恒取本分支值，被并入侧既不能覆盖也不能删除。
      2. **Zeta-only leaf**（本分支在 base 之上新增的 leaf）——归 Zeta。这一条
         是**结构性**的：Zeta-only 的 `check:*`/`gen:*` 脚本、`figlet` 这类
@@ -302,7 +302,7 @@ role 字面量专项 grep（`"omp\.[a-z]` 且属于我们拥有的命名空间�
      一次静默擦除 17 个 leaf：`workspaces.packages[1]="plugins/*"`、六个
      Zeta-only 脚本、`devDependencies.figlet`、五个精确 catalog pin、
      `@typescript/native-preview`（`chore(toolchain)` 删掉的）被复活、
-     `packageManager` 回退 `bun@>=1.4`、`test:py`/`robomp:install` 指向不存在的
+     `packageManager` 回退 `bun@>=1.4`、`test:py`/`robzeta:install` 指向不存在的
      `sdk/python/omp-rpc`，外加每个包的 `tsgo`→`tsc` 被回退；合并本身报
      "Merge made by the 'ort' strategy" 零冲突。driver 重写后：合并输出只剩
      上游真改动，`.gitattributes` 绑定的 manifest 与 `main` 完全不漂移。

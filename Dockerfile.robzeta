@@ -1,0 +1,82 @@
+# syntax=docker/dockerfile:1.7-labs
+###############################################################################
+# robzeta — GitHub triage+fix bot orchestrator.
+#
+# Extends `pi-base` (from /Dockerfile, default target oh-my-pi/pi:dev) and adds
+# the robzeta Python package + a Vite-built SolidJS dashboard bundle. The pi
+# toolchain (python + bun + rustup launcher + pi-natives + zeta_rpc wheel +
+# /usr/local/bin/omp shim) all comes from PI_BASE; this file only layers what's
+# robzeta-specific.
+#
+# Build (from pi root):
+#     bun run pi:image                              # build oh-my-pi/pi:dev first
+#     docker build -f Dockerfile.robzeta -t robzeta:dev .
+#
+# Compose (recommended):
+#     docker compose --project-directory python/robzeta build
+###############################################################################
+
+ARG PI_BASE=oh-my-pi/pi:dev
+ARG BUN_VERSION=1.4.5
+
+############################
+# 1) web-builder — Bun + Vite, builds the SolidJS dashboard bundle.
+############################
+FROM oven/bun:${BUN_VERSION}-slim AS web-builder
+WORKDIR /work
+# Root manifests + the web workspace manifest are enough for `bun install
+# --filter robzeta-web` to hydrate just the dashboard's node_modules.
+COPY package.json bun.lock ./
+COPY python/robzeta/web/package.json ./python/robzeta/web/package.json
+# Root package.json declares patchedDependencies, so the patch file must be
+# present before any root-level `bun install` (even a filtered one).
+COPY patches/*.patch ./patches/
+RUN bun install --filter robzeta-web
+COPY --exclude=node_modules --exclude=dist python/robzeta/web/ ./python/robzeta/web/
+RUN bun --cwd=python/robzeta/web run build
+
+############################
+# 2) runtime — pi-base + robzeta src + web bundle + pip install
+############################
+FROM ${PI_BASE} AS runtime
+
+# robzeta runs against the host pi checkout mounted at /work/pi read-only.
+ENV PI_ROOT=/work/pi
+
+WORKDIR /app
+
+# robzeta is an MIT product; its notices cover the dashboard bundle. The native
+# addon's payload remains available from the base image under /usr/share/doc/omp.
+COPY LICENSE python/robzeta/THIRD-PARTY-NOTICES.txt /usr/share/doc/robzeta/
+
+# robzeta itself. Drop the Vite-built dashboard into the package tree before
+# `pip install` so it lands in the installed wheel (`static/**/*` is declared
+# as package-data in pyproject.toml).
+COPY python/robzeta/pyproject.toml ./
+COPY python/robzeta/src/ ./src/
+COPY --from=web-builder /work/python/robzeta/web/dist/ ./src/static/
+
+RUN pip install --no-cache-dir \
+        "fastapi>=0.112" "uvicorn[standard]>=0.30" "httpx>=0.27" \
+        "pydantic>=2.6" "pydantic-settings>=2.2" "python-dotenv>=1.0" \
+        "click>=8.1" \
+    && pip install --no-cache-dir --no-deps .
+
+# Host agent config is mounted read-only under /srv/agent-home-stage with
+# host-controlled permissions. The entrypoint copies it into root-owned
+# world-readable files under /srv/agent-home; the agent subprocess runs with
+# HOME=/srv/agent-home, so ~/.omp and ~/.agent resolve there without exposing
+# mutable host mounts.
+RUN mkdir -p /srv/agent-home/.agent /srv/agent-home/.omp/agent \
+    && mkdir -p /srv/agent-home-stage/.agent /srv/agent-home-stage/.omp/agent \
+    && printf '[install]\nbackend = "copyfile"\n' > /srv/agent-home/.bunfig.toml
+
+COPY python/robzeta/entrypoint.sh /usr/local/bin/robzeta-entrypoint
+RUN chmod +x /usr/local/bin/robzeta-entrypoint
+
+VOLUME ["/data"]
+EXPOSE 8080
+EXPOSE 8081
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/robzeta-entrypoint"]
+CMD ["python", "-m", "robzeta", "serve"]

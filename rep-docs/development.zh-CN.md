@@ -39,7 +39,7 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | `rep-docs/` | 面向前仓库读者的公开文档：产品、开发、维护与归属；中文 README 也在这里。不打包。 |
 | `scripts/` | 构建、发布、打包与 CI 运行的机械守卫。 |
 | `sdk/` | 用于嵌入运行时的协议 SDK（`rust/`、`python/`、`go/`）。 |
-| `python/robomp/` | 容器化 Agent 运行器。 |
+| `python/robzeta/` | 容器化 Agent 运行器。 |
 | `infra/`、`bazel/`、`nix/`、`patches/`、`lsp/`、`skills/`、`assets/`、`types/` | 构建基础设施、工具链文件、补丁集、LSP 服务器表、内置技能、图像资产、环境类型 shim。 |
 
 ## 插件层

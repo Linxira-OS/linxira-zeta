@@ -421,13 +421,13 @@ jobs:
          # against synthetic catalogue files.
          - name: Unit-test the i18n guards
            run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts scripts/check-i18n-guide.test.ts
-         # robomp's worker spawns the coding-agent CLI by name, so the name it
+         # robzeta's worker spawns the coding-agent CLI by name, so the name it
          # resolves must be a name the image actually puts on PATH. Both sides
          # are parsed from the real files (Dockerfile shims vs
          # config.py/compose/.env.example); the image ships exactly one CLI shim
          # and nothing else on PATH resolves to the CLI.
-         - name: robomp container CLI contract guard
-           run: bun scripts/check-robomp-cli-contract.ts
+         - name: robzeta container CLI contract guard
+           run: bun scripts/check-robzeta-cli-contract.ts
          # ADR-0161: main is the owner-only clean release history rebuilt
          # before 1.6.0. Fail closed on a second root, external authors,
          # non-owner co-author trailers, upstream baseline ancestry, or a

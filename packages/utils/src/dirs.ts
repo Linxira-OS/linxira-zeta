@@ -1438,7 +1438,7 @@ const INSTALL_ID_FILE = "install-id";
 /**
  * Application label for usage attribution (`ZETA_APP_NAME`, with
  * `ZETA_APP_NAME` kept as a read alias), defaulting to `zeta`. Embedders that
- * drive zeta programmatically (robomp, CI bots, …) set the env var so
+ * drive zeta programmatically (robzeta, CI bots, …) set the env var so
  * broker-side per-client burn tracking can answer "what did app X use" instead
  * of folding everything into one install-wide bucket.
  */

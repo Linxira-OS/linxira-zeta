@@ -97,7 +97,7 @@ describe("the v18.10.0 sync incident, replayed on the real manifests", () => {
 		expect(at(merged, ["packageManager"])).toBe("bun@1.4.3");
 
 		// `workspaces.packages[1]`: the plugin workspace glob.
-		expect(at(merged, ["workspaces", "packages"])).toEqual(["packages/*", "plugins/*", "python/robomp/web"]);
+		expect(at(merged, ["workspaces", "packages"])).toEqual(["packages/*", "plugins/*", "python/robzeta/web"]);
 
 		// The Zeta-only scripts.
 		for (const [script, command] of Object.entries(ZETA_ONLY_SCRIPTS)) {
@@ -106,10 +106,10 @@ describe("the v18.10.0 sync incident, replayed on the real manifests", () => {
 
 		// The Python entry points still target the tree that exists here.
 		expect(at(merged, ["scripts", "test:py"])).toBe(
-			"python3 -m pytest -x sdk/python/zeta-rpc/tests && python3 -m pytest -x python/robomp/tests",
+			"python3 -m pytest -x sdk/python/zeta-rpc/tests && python3 -m pytest -x python/robzeta/tests",
 		);
-		expect(at(merged, ["scripts", "robomp:install"])).toBe(
-			"pip install -e sdk/python/zeta-rpc -e 'python/robomp[dev]'",
+		expect(at(merged, ["scripts", "robzeta:install"])).toBe(
+			"pip install -e sdk/python/zeta-rpc -e 'python/robzeta[dev]'",
 		);
 
 		// A Zeta-only dependency.
@@ -129,13 +129,13 @@ describe("the v18.10.0 sync incident, replayed on the real manifests", () => {
 	it("records the pre-rewrite output, so the red case stays real", () => {
 		const { prefix, ours, theirs } = incident("root");
 		expect(at(prefix, ["packageManager"])).toBe("bun@>=1.4");
-		expect(at(prefix, ["workspaces", "packages"])).toEqual(["packages/*", "python/robomp/web"]);
+		expect(at(prefix, ["workspaces", "packages"])).toEqual(["packages/*", "python/robzeta/web"]);
 		expect(at(prefix, ["devDependencies", "figlet"])).toBeUndefined();
 		expect(at(prefix, ["scripts", "check:nix-bun"])).toBeUndefined();
 		// The recording carries the merged-in side's Python SDK targets verbatim (the
 		// defect) while the branch side's own targets must survive the rewrite.
 		expect(at(prefix, ["scripts", "test:py"])).toBe(at(theirs, ["scripts", "test:py"]));
-		expect(at(prefix, ["scripts", "robomp:install"])).toBe(at(theirs, ["scripts", "robomp:install"]));
+		expect(at(prefix, ["scripts", "robzeta:install"])).toBe(at(theirs, ["scripts", "robzeta:install"]));
 		expect(at(ours, ["scripts", "test:py"])).toContain("sdk/python/zeta-rpc");
 		expect(at(prefix, ["workspaces", "catalog", "@types/bun"])).toBe("^1.3.14");
 		expect(at(prefix, ["devDependencies", "@typescript/native-preview"])).toBe("catalog:");
@@ -154,7 +154,7 @@ describe("the v18.10.0 sync incident, replayed on the real manifests", () => {
 			"scripts.ci:release:publish-web-ui",
 			"scripts.gen:brand-art",
 			"scripts.gen:relay-assets",
-			"scripts.robomp:install",
+			"scripts.robzeta:install",
 			"scripts.test:py",
 			"workspaces.catalog.@types/babel__generator",
 			"workspaces.catalog.@types/babel__traverse",
@@ -246,12 +246,12 @@ describe("merge rules", () => {
 
 	it("unions the workspace globs: `plugins/*` survives, upstream additions land", () => {
 		const merged = mergeManifests(
-			{ workspaces: { packages: ["packages/*", "python/robomp/web"] } },
-			{ workspaces: { packages: ["packages/*", "plugins/*", "python/robomp/web"] } },
-			{ workspaces: { packages: ["packages/*", "python/robomp/web", "examples/*"] } },
+			{ workspaces: { packages: ["packages/*", "python/robzeta/web"] } },
+			{ workspaces: { packages: ["packages/*", "plugins/*", "python/robzeta/web"] } },
+			{ workspaces: { packages: ["packages/*", "python/robzeta/web", "examples/*"] } },
 		);
 		expect(merged.workspaces).toEqual({
-			packages: ["packages/*", "plugins/*", "python/robomp/web", "examples/*"],
+			packages: ["packages/*", "plugins/*", "python/robzeta/web", "examples/*"],
 		});
 	});
 

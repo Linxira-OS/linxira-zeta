@@ -42,7 +42,7 @@ contract; this is the orientation.
 | `rep-docs/` | Public repository documentation for product, development, and ownership; the Chinese README lives here. Not packaged. |
 | `scripts/` | Build, release, packaging and the mechanical guards CI runs. |
 | `sdk/` | Protocol SDKs (`rust/`, `python/`, `go/`) for embedding the runtime. |
-| `python/robomp/` | The containerised agent runner. |
+| `python/robzeta/` | The containerised agent runner. |
 | `infra/`, `bazel/`, `nix/`, `patches/`, `lsp/`, `skills/`, `assets/`, `types/` | Build infrastructure, toolchain files, patch set, LSP server table, bundled skills, image assets, ambient type shims. |
 
 ## Plugin layers

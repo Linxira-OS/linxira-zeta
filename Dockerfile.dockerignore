@@ -1,6 +1,6 @@
 # Build context for the pi-root `Dockerfile` (zeta/pi:dev). Shadows
-# .dockerignore for this file only. Robomp uses Dockerfile.robomp +
-# Dockerfile.robomp.dockerignore alongside.
+# .dockerignore for this file only. Robzeta uses Dockerfile.robzeta +
+# Dockerfile.robzeta.dockerignore alongside.
 
 # Heavy build outputs — must never reach the build context. Patterns are
 # depth-agnostic (`**/`) to match .gitignore semantics: dockerignore anchors
@@ -64,10 +64,10 @@ packages/natives/native/.build/
 **/*.node
 packages/ai/test/.temp-images/
 sdk/python/zeta-rpc/src/zeta_rpc.egg-info/
-python/robomp/data/
-python/robomp/.cache/
-python/robomp/src/robomp/static/
-python/robomp/web/dist/
+python/robzeta/data/
+python/robzeta/.cache/
+python/robzeta/src/robzeta/static/
+python/robzeta/web/dist/
 
 # Scratch files the repo creates ad-hoc.
 syntax.jsonl
@@ -79,5 +79,5 @@ pi-*.html
 **/.venv/
 
 # Secrets. Should never be in the image regardless. Depth-agnostic: a bare
-# `.env` misses `python/robomp/.env`, which `COPY . /pi/` would bake in.
+# `.env` misses `python/robzeta/.env`, which `COPY . /pi/` would bake in.
 **/.env

@@ -17,7 +17,7 @@
 #     docker run --rm zeta/pi:dev --help
 #     docker run --rm -it -v "$PWD":/work zeta/pi:dev cli    # interactive zeta
 #
-# Consume as a base in another Dockerfile (see Dockerfile.robomp):
+# Consume as a base in another Dockerfile (see Dockerfile.robzeta):
 #     ARG PI_BASE=zeta/pi:dev
 #     FROM ${PI_BASE} AS pi-base
 ###############################################################################
@@ -69,7 +69,7 @@ COPY --parents \
     Cargo.toml Cargo.lock rust-toolchain.toml \
     packages/*/package.json \
     packages/tsconfig.workspace.json \
-    python/robomp/web/package.json \
+    python/robzeta/web/package.json \
     crates/*/Cargo.toml \
     /pi/
 
@@ -127,7 +127,7 @@ RUN python -m build --wheel --outdir /out
 ############################
 # 3) pi-base — python + bun + rustup + natives + zeta_rpc + zetacode shim
 #
-# Sharable runtime base. Derived images (pi-runtime below, Dockerfile.robomp)
+# Sharable runtime base. Derived images (pi-runtime below, Dockerfile.robzeta)
 # extend this and overlay their own source tree. Default PI_ROOT=/work/pi is
 # friendly to derived images that mount a host pi checkout there; pi-runtime
 # overrides it to /pi because its source is baked in.
@@ -159,7 +159,7 @@ RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}" \
 # `#!/usr/bin/env node` package bins (oxlint, oxfmt, …) run for every uid.
 # Bun's own fallback is a /tmp/bun-node-<hash> dir created 0700 by the first
 # user that needs it; the image build runs as root, so it would bake a dir
-# no robomp slot user can enter.
+# no robzeta slot user can enter.
 RUN mkdir -p /usr/local/bun-node-fallback-bin \
     && ln -s /opt/bun/bin/bun /usr/local/bun-node-fallback-bin/node
 
@@ -187,8 +187,8 @@ COPY LICENSE  THIRD-PARTY-NOTICES.txt /usr/share/doc/zeta/
 # The shim carries the canonical CLI name (`CLI_BIN_NAME`, AGENTS.md registry:
 # user-visible CLI text and the bin users type are `zetacode`), so PATH
 # resolution works out of the box for anything that spawns the CLI by name —
-# robomp's worker and the desktop shell's serve resolution both probe
-# `zetacode` first. `scripts/check-robomp-cli-contract.ts` pins this pairing.
+# robzeta's worker and the desktop shell's serve resolution both probe
+# `zetacode` first. `scripts/check-robzeta-cli-contract.ts` pins this pairing.
 RUN printf '%s\n' \
     '#!/usr/bin/env bash' \
     'set -euo pipefail' \
@@ -220,7 +220,7 @@ COPY --parents \
     tsconfig.base.json tsconfig.json \
     packages/*/package.json \
     packages/tsconfig.workspace.json \
-    python/robomp/web/package.json \
+    python/robzeta/web/package.json \
     /pi/
 
 RUN bun install --frozen-lockfile --ignore-scripts

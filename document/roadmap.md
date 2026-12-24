@@ -691,21 +691,21 @@ implementation task.
 - **验收**：`window` 模式只触发一次窗口抽取；不压缩的短会话有会话结束兜底；
   `mnemopi.llmMode=none` 时无额外模型调用。
 
-### P2 — robomp 启用与上游对齐（2026-11-03 调研）
+### P2 — robzeta 启用与上游对齐（2026-11-03 调研）
 
-`python/robomp/` 已在 v18.15.0 合并中携带并适配 `zetacode`/`.zeta`，但没有
+`python/robzeta/` 已在 v18.15.0 合并中携带并适配 `zetacode`/`.zeta`，但没有
 “生产已启用”的证据；本项是启用顺序与契约补齐，不是从零建设。设计见
-[`document/agents/workflow/robomp.md`](./agents/workflow/robomp.md)。
+[`document/agents/workflow/robzeta.md`](./agents/workflow/robzeta.md)。
 
 - **前置**：先修 roadmap 已登记的 XDG/CLI 契约缺口，并在容器内跑通
-  `robomp triage` / `replay`；release sentinel 保持默认关闭。
+  `robzeta triage` / `replay`；release sentinel 保持默认关闭。
 - **issue 侧**：webhook → 持久队列 → 单 issue worktree → OMP RPC；分类后只对
   `bug`/`documentation` 复现并开 PR，`enhancement`/`proposal` 只评论，维护者
   授权才实现。
 - **PR 侧**：一个 issue 一个 PR；PR 前跑格式化 + 类型检查 + 完整测试；PR body
   固定 `## Repro` / `## Cause` / `## Fix` / `## Verification`。
 - **review 侧**：只读、只 `COMMENT`，P0-P3 排序，不 approve/merge。
-- **release 侧**：上游 robomp 的 sentinel **只修已 cut release 的失败 CI**，
+- **release 侧**：上游 robzeta 的 sentinel **只修已 cut release 的失败 CI**，
   原子移动 main+tag；不改版本号、不选 major/minor。版本选择仍是
   `/release` 命令 / `release.ts` 的显式 major/minor/patch，由维护者或 agent
   看 commit 后决定。
@@ -1290,16 +1290,16 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
     外部 CLI/MCP，不分发其资产。
   - 文档:`docs/design.md`、`docs/tools/design.md`、`docs/settings.md`。
 
-- **robomp 容器 CLI 契约残留(2026-10-14)**:本轮已修「镜像只装了一个 CLI 垫片,
-  而 robomp 按名 spawn 另一个名字」这一断层——`Dockerfile`(pi-base 段)的垫片
-  `/usr/local/bin/zeta` 更名 `zetacode`(`ENTRYPOINT` 同步),robomp 三处取值
+- **robzeta 容器 CLI 契约残留(2026-10-14)**:本轮已修「镜像只装了一个 CLI 垫片,
+  而 robzeta 按名 spawn 另一个名字」这一断层——`Dockerfile`(pi-base 段)的垫片
+  `/usr/local/bin/zeta` 更名 `zetacode`(`ENTRYPOINT` 同步),robzeta 三处取值
   (`src/config.py:101` 默认、`docker-compose.yml:81`、`.env.example:186`)对齐
-  `zetacode`,`python/robomp/AGENTS.md`/`README.md` 的幽灵 `/usr/local/bin/omp`
+  `zetacode`,`python/robzeta/AGENTS.md`/`README.md` 的幽灵 `/usr/local/bin/omp`
   垫片叙述与 `omp --mode rpc` 调用叙述一并改写;机器守卫
-  `scripts/check-robomp-cli-contract.ts`(CI `check` job + 本地 `local-ci.yml`
-  `check` job)从 Dockerfile 垫片名与 robomp 取值两侧推导,任一侧漂移即红。
+  `scripts/check-robzeta-cli-contract.ts`(CI `check` job + 本地 `local-ci.yml`
+  `check` job)从 Dockerfile 垫片名与 robzeta 取值两侧推导,任一侧漂移即红。
   **仍排队(逐项已取证,勿与上条混谈)**:
-  - ①**沙箱 XDG 目录名**:`python/robomp/src/sandbox.py:541-549,584-588` 预建
+  - ①**沙箱 XDG 目录名**:`python/robzeta/src/sandbox.py:541-549,584-588` 预建
     `$XDG_*_HOME/omp`,而产品只认 `$XDG_*_HOME/zeta`——`packages/utils/src/dirs.ts`
     (`APP_NAME="zeta"` @:24)以 `fs.existsSync($XDG_*_HOME/zeta)`(:383、:403)为
     XDG 生效条件,故今日容器内 XDG 重定向**从未生效**,产品状态根回落 `~/.zeta`
@@ -1308,21 +1308,21 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
     `worker.py:199-221` 那套 group `omp` 共享 `~/.zeta/run` 方案失效——**必须先有
     容器内验证**(本机无 docker daemon),故本轮只出结论不动手。
   - ②`PI_ROOT`/`OMP_*` 环境变量族改名:AGENTS.md 品牌表 2026-10-10 裁决暂缓,
-    robomp 的 `ROBOMP_OMP_COMMAND` 属同族,本轮只改取值不改名。
+    robzeta 的 `ROBZETA_OMP_COMMAND` 属同族,本轮只改取值不改名。
   - ③镜像 tag/stage 名:`package.json:138,139,147` 的 `PI_IMAGE` 默认
-    `oh-my-pi/pi:dev` 与 `Dockerfile.robomp:19`/`docker-compose.yml:23` 的
+    `oh-my-pi/pi:dev` 与 `Dockerfile.robzeta:19`/`docker-compose.yml:23` 的
     `zeta/pi:dev` 不同名(compose 显式传参掩盖),`pi-base`/`pi-runtime` 段名同属
     镜像命名面——不在本轮范围。
   - ④容器内 unix 组 `omp`(`entrypoint.sh:25-38`、`worker.py:674` `extra_groups`):
     跨槽位权限模型的一部分,刻意保留。
   - ⑤Python SDK 默认命令名:`sdk/python/zeta-rpc/src/zeta_rpc/client.py:458`
-    `executable: str = "omp"`(手写 transport 默认值,robomp 恒显式传参故不影响
+    `executable: str = "omp"`(手写 transport 默认值,robzeta 恒显式传参故不影响
     容器);`scripts/rate-edit-tool.py:949-956` `shutil.which("omp")` 与报错文案
     「`zetacode`」自相矛盾。二者同一类「默认值指向不存在的命令」,待独立批次。
-  - ⑥robomp 工作区内部目录名 `.omp-xdg`/`.omp-tmp`/`.omp-session*`
-    (`sandbox.py:17`、`test_sandbox.py` 多处):纯 robomp 自用 scratch,非产品配置
+  - ⑥robzeta 工作区内部目录名 `.omp-xdg`/`.omp-tmp`/`.omp-session*`
+    (`sandbox.py:17`、`test_sandbox.py` 多处):纯 robzeta 自用 scratch,非产品配置
     面,改名无契约收益、改动面大,不排期。
-  - ⑦`python/robomp/` 散文仍通篇以 "omp" 称呼产品(如 `README.md:50,58,226`):
+  - ⑦`python/robzeta/` 散文仍通篇以 "omp" 称呼产品(如 `README.md:50,58,226`):
     品牌扫描 `SKIP_PREFIXES` 有意跳过 `python/`,随 ②的 env 迁移一并处理。
 
 - **tracking 面板读取上限（v18.8.8 专项的唯一残留，2026-10-20 复核）**：`sessions/`/`summaries/`/`plans/`

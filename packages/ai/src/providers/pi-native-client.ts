@@ -11,7 +11,7 @@
  *
  * Activated when a {@link Model} has `transport: "pi-native"` set; the
  * dispatch hook lives in `streamSimple()` (see `../stream.ts`). Used by
- * containerized zetacode deployments (such as robomp slots) that
+ * containerized zetacode deployments (such as robzeta slots) that
  * route every LLM call through a credential-holding sidecar so the slot
  * itself stays credential-free.
  */

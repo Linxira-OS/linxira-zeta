@@ -5,8 +5,8 @@
 		"package.json": [
 			{
 				"key": "workspaces.packages",
-				"main": "[\"packages/*\", \"plugins/*\", \"python/robomp/web\"]",
-				"driver": "[\"packages/*\", \"python/robomp/web\"]",
+				"main": "[\"packages/*\", \"plugins/*\", \"python/robzeta/web\"]",
+				"driver": "[\"packages/*\", \"python/robzeta/web\"]",
 				"kind": "changed"
 			},
 			{
@@ -65,14 +65,14 @@
 			},
 			{
 				"key": "scripts.test:py",
-				"main": "python3 -m pytest -x sdk/python/zeta-rpc/tests && python3 -m pytest -x python/robomp/tests",
-				"driver": "python3 -m pytest -x sdk/python/omp-rpc/tests && python3 -m pytest -x python/robomp/tests",
+				"main": "python3 -m pytest -x sdk/python/zeta-rpc/tests && python3 -m pytest -x python/robzeta/tests",
+				"driver": "python3 -m pytest -x sdk/python/omp-rpc/tests && python3 -m pytest -x python/robzeta/tests",
 				"kind": "changed"
 			},
 			{
-				"key": "scripts.robomp:install",
-				"main": "pip install -e sdk/python/zeta-rpc -e 'python/robomp[dev]'",
-				"driver": "pip install -e sdk/python/omp-rpc -e 'python/robomp[dev]'",
+				"key": "scripts.robzeta:install",
+				"main": "pip install -e sdk/python/zeta-rpc -e 'python/robzeta[dev]'",
+				"driver": "pip install -e sdk/python/omp-rpc -e 'python/robzeta[dev]'",
 				"kind": "changed"
 			},
 			{

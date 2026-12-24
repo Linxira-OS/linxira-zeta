@@ -63,7 +63,7 @@ and the upstream license are unchanged (ADR-0059).
 PYTHON DEPENDENCY DISTRIBUTION ROLE
 ===================================
 
-zeta-rpc has no third-party runtime dependencies. robomp declares FastAPI,
+zeta-rpc has no third-party runtime dependencies. robzeta declares FastAPI,
 Uvicorn, HTTPX, Pydantic, pydantic-settings, python-dotenv, Click, and zeta-rpc
 as ordinary installer-resolved dependencies. The Python wheels do not vendor
 those projects; each dependency remains a separately installed distribution

@@ -260,7 +260,7 @@ export function planSteps(options: MergeGateOptions): GateStep[] {
 		},
 		guard("i18n-catalogue", "i18n catalogue consistency", "scripts/check-i18n-consistency.ts"),
 		guard("i18n-commands", "i18n command descriptions", "scripts/check-i18n-commands.ts"),
-		guard("robomp-contract", "robomp container CLI contract", "scripts/check-robomp-cli-contract.ts"),
+		guard("robzeta-contract", "robzeta container CLI contract", "scripts/check-robzeta-cli-contract.ts"),
 		guard("local-ci-parity", "local-ci parity", "scripts/check-local-ci-parity.ts"),
 		{
 			id: "nix-bun-freshness",

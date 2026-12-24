@@ -2623,7 +2623,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Finishes a turn observation once the turn's run has ended.
 	 * Call only after the turn released its in-flight bracket: the run cannot
 	 * end inside it, and the bracket withholds the yield-queue's idle flush that
-	 * delivers the results the run waits on (robomp review on #13703).
+	 * delivers the results the run waits on (review on #13703).
 	 *
 	 * The run outlives the turn while background work or child agents can resume
 	 * it: the async-result continuation is where the agent may finally yield.
@@ -19112,7 +19112,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			 * (extensions, hooks, ACP, session-extension actions) leaves this
 			 * unset and gets the pre-#5642 plain leaf move onto `ask`
 			 * toolResults instead — they have no picker to re-open and would
-			 * otherwise report a successful no-op navigation (roboomp review on
+			 * otherwise report a successful no-op navigation (review on
 			 * #5895).
 			 */
 			allowAskReopen?: boolean;
@@ -19172,7 +19172,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// the actual sibling-branch construction once the caller has an answer.
 		// Gated on `allowAskReopen` — callers that don't understand `reopenAsk`
 		// fall straight through to the plain leaf move below instead of
-		// reporting a successful no-op (roboomp review on #5895).
+		// reporting a successful no-op (review on #5895).
 		if (
 			options.allowAskReopen &&
 			!options.reanswerAskResult &&
@@ -19481,7 +19481,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * up from the toolResult's parent past any interleaved ancestor entries
 	 * — sibling toolResults from other tool calls in the same turn (`ask`
 	 * runs `exclusive`, which only serializes *execution*, not persistence
-	 * order — roboomp review on #5895), and bookkeeping entries such as the
+	 * order — review on #5895), and bookkeeping entries such as the
 	 * `tool_execution_start` custom entry `#recordToolExecutionStart()`
 	 * appends before every toolResult in real persisted sessions (chatgpt-codex
 	 * review on #5895) — until it finds the assistant entry that actually
@@ -19522,7 +19522,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * so this mirrors `refreshMCPTools()`'s `getCustomToolContext` factory
 	 * with real session state instead of a `{ ... } as unknown as
 	 * AgentToolContext` cast that could silently compile with an incomplete
-	 * context (roboomp review on #5895) — every `CustomToolContext` field is
+	 * context (review on #5895) — every `CustomToolContext` field is
 	 * backed by live session state, so a future required field fails to
 	 * compile here instead of surfacing as `undefined` at runtime.
 	 */

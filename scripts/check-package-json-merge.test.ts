@@ -258,7 +258,7 @@ describe("the guard on the v18.10.0 incident", () => {
 			"dropped:scripts.ci:release:publish-web-ui",
 			"dropped:scripts.gen:brand-art",
 			"dropped:scripts.gen:relay-assets",
-			"reverted:scripts.robomp:install",
+			"reverted:scripts.robzeta:install",
 			"reverted:scripts.test:py",
 			"reverted:workspaces.catalog.@types/babel__generator",
 			"reverted:workspaces.catalog.@types/babel__traverse",
@@ -292,7 +292,7 @@ describe("isZetaOwnedPath", () => {
 		expect(isZetaOwnedPath("author.name")).toBe(true);
 		expect(isZetaOwnedPath("packageManager")).toBe(true);
 		expect(isZetaOwnedPath("scripts.test:py")).toBe(true);
-		expect(isZetaOwnedPath("scripts.robomp:install")).toBe(true);
+		expect(isZetaOwnedPath("scripts.robzeta:install")).toBe(true);
 		// Everything the driver protects structurally is *not* a keep-list entry:
 		// the guard checks those leaves, which is what makes it catch the incident.
 		for (const checked of [

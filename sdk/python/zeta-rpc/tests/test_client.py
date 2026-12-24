@@ -1658,7 +1658,7 @@ class RpcClientTests(unittest.TestCase):
         embedded bash engine and the agent runs it inside a `bash` call, so the
         wire events carry the transport tool (`bash`). Consumers must observe
         the host-tool name on update/end events regardless of dispatch path —
-        roboomp's terminal-action detection triple-posted PR reviews when end
+        robzeta's terminal-action detection triple-posted PR reviews when end
         events only said `bash` (oh-my-pi#6696). `tool_execution_start`
         precedes the `host_tool_call` frame on the wire and keeps the transport
         name.
@@ -1725,7 +1725,7 @@ class RpcClientTests(unittest.TestCase):
         """An eval-bridged host tool is observable although no event names it.
 
         The eval bridge dispatches with a synthetic call id, so the only
-        `tool_execution_end` on the wire is the enclosing `eval`. roboomp's
+        `tool_execution_end` on the wire is the enclosing `eval`. robzeta's
         terminal-action gate missed `submit_pr_review` and its reminders
         re-posted the review (oh-my-pi#13583).
         """

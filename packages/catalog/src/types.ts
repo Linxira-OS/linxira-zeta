@@ -1906,7 +1906,7 @@ export interface Model<TApi extends Api = Api> {
 	 * (or compatible) host; `headers.Authorization` (or `apiKey` resolved by
 	 * the registry) carries the gateway bearer.
 	 *
-	 * Used by containerized zeta installs (e.g. robomp slots) to route every
+	 * Used by containerized zeta installs (e.g. robzeta slots) to route every
 	 * LLM call through a sidecar gateway that holds the real provider
 	 * credentials. The provider's roster and model metadata (pricing, context
 	 * window, thinking config, …) come from the gateway's `GET /v1/pi/models`

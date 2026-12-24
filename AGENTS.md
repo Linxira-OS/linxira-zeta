@@ -288,7 +288,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 标签层级（Terminal tab / 会话标签条 / 页面导航）或要改标签渲染 | `document/agents/surface/tab-layers.md` |
 | 分支 / 推送 / 整合批次 / worktree | `document/agents/workflow/branches.md` |
 | 发布链、tag、更新日志、版本线 | `document/release.md`、`document/agents/workflow/release-publish.md` |
-| 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robomp.md` |
+| 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robzeta.md` |
 | 日常编码约定（格式、日志、生成物、测试） | `document/dev-conventions.md` |
 | 新增用户可见文案 / 本地化 / 生成式标题与摘要 | `document/agents/i18n.md` |
 | 本地 CI 镜像与 job map | `document/local-ci.md` |

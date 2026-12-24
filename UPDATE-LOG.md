@@ -276,7 +276,7 @@
 ### 2026-11-17 主线整合（未发布）
 
 - 按用户裁决将 OMP18.20.0、Studio0.2.1、2FA/共享IM/中文命名及保存的 Team/runtime/source 增量集中到 `main`；历史分支只作恢复引用，后续主代理开发在 `main`，子代理写入仍用短命隔离工作树。
-- 恢复飞书 image/file 有界入站附件、Robomp 离线与只读 running probe、工件来源拒绝门禁，以及 Nix/browser/release-scope 保存修复。飞书富文本 post、Team 首次 tracking 骨架和 canonical architecture revision/hash 仍未完成；不借整合改写为已验收。
+- 恢复飞书 image/file 有界入站附件、Robzeta 离线与只读 running probe、工件来源拒绝门禁，以及 Nix/browser/release-scope 保存修复。飞书富文本 post、Team 首次 tracking 骨架和 canonical architecture revision/hash 仍未完成；不借整合改写为已验收。
 - 原始活跃56项按源码为55完整/1部分；Team15组为13完整/2部分。检查通过与源码完成分开；180秒内存检查 RSS 增长2963.64MiB，超过384MiB门槛。Bazel锁生成超时，现有依赖覆盖守卫通过，锁新鲜度不冒充成功。
 - 1.5.2只作统一源码版本线；TermIDE叶二进制、发布图标是保存工件恢复，未新编native、未tag、未发布。ADR0063沿用既有Accepted，0064–0066与0043–0062保留Proposed。
 - 整合接缝修复：headless会话导航按源恢复Team状态、Plan/Goal/Vibe/Lead对活动Team对称互斥；完成用户气泡在持久entry提交后投影。attach/RPC按连接逐消息保存CLI来源，即时/steer/followUp与既有Web头及旧历史隔离；13tests49assertions通过。真实StudioHost浏览器已打开Team房间历史，未启动worker或调用外部服务。
@@ -325,7 +325,7 @@
 ### 平台 CLI / IDE 运行边界（未发布）
 - **Android Tier1 CLI**：Gradle 8.9 wrapper、`BUILD SUCCESSFUL` 39s、11 JUnit 0 fail、debug APK 已签名（sha256/证书见 `local://android-cli-build-evidence-20261112.md`）；package `com.zeta.android` min26/target35/compile35。未接 device/emulator，release 仍 unsigned/frozen。
 - **ASCII `!` 指令优先**：workspace/agent/team/session/help 用户入口统一推荐 ASCII 感叹号；全角 `！` 继续由既有 `normalizeFullWidth` 归一化；旧 `@` 别名继续兼容但不推荐。真实 router tests 22/0/121 expect，独立 final-accept 的 SessionRouter/WebConfig/AgentRegistry/TeamDb fixture 验证 EN/ZH、fullwidth、`!workshop` fallback、agent/team/session state；未声称外部平台全链路。
-- **robomp Windows 离线 CLI**：懒加载 POSIX `fcntl`/`grp`、Windows queue-root guard；offline paths/replay/status 19/0、config 31/0、真实 triage/replay SQLite 通过；生产仍按 POSIX/Linux-root 边界，不声称 Windows 生产已验证。
+- **robzeta Windows 离线 CLI**：懒加载 POSIX `fcntl`/`grp`、Windows queue-root guard；offline paths/replay/status 19/0、config 31/0、真实 triage/replay SQLite 通过；生产仍按 POSIX/Linux-root 边界，不声称 Windows 生产已验证。
 - **TermIDE walker**：`require_git(false)` 尊重 git root 外 ignore，Windows-only slash normalization；post-fix nextest walk 2/2、三 IDE crates 66/66（3 leaky 已记录），doctest RC0。后续 Esc/JSON/TODO/Git 实测见下条；旧“未打开/早于 fix”表述已由当前实测取代。
 - **TermIDE Esc preview/commit fix**：IdePage 为 transient preview 与 commit box 设置 `captures_escape`；`a189d4385b6` 后 panel-ide 52/52（3 leaky），GNU rebuild RC0 28.84s，doctest RC0 0 examples。实际 pyte 屏幕：JSON tree 值/Esc 退出/折叠、TODO scan/sample jump、独立 Git `[Diff]` hunk 通过；组件级 inline `OpenGitDiff{README.md}` smoke 通过（只显示 `README change`、不含 `SECOND change`，用后删除），`GitDiffPanel::new_for_commit_file` 真实单提交双文件 smoke 1/1（README hunk 在、第二文件不出现，用后删除）；永久 `panel-git-log` per-file filter 与 1200 commits scrolling 测试通过。完整 App IDE lower Git mouse focus/per-file history UI paging 未验，不宣称。
 
@@ -575,7 +575,7 @@
 
 - **`zetacode` 变成客户端 + 后台常驻后端**：直接输入 `zetacode` 不再自己跑一个 agent，
   而是连到本机常驻后端里的会话（当前目录最近的那个，没有就新建），连不上时退回原来
-  的进程内模式；`zetacode serve` 仍是前台后端（容器/CI/robomp 不变），新增
+  的进程内模式；`zetacode serve` 仍是前台后端（容器/CI/robzeta 不变），新增
   `zetacode daemon status|start|stop|restart|logs|install-autostart|uninstall-autostart`
   管理后台生命周期，重复启动是幂等空操作，残留 pid 会被清理而不是挂住。自启是显式安装
   （Linux 用户级服务 / Windows 登录项），命令会打印写入的路径与撤销方法。

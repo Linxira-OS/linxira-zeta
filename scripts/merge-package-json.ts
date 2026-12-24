@@ -119,7 +119,7 @@ export const ZETA_OWNED_PATHS: readonly string[] = [
 	// the merged-in side's Python SDK path does not exist here, so adopting its value
 	// leaves a script that silently cannot run.
 	"scripts.test:py",
-	"scripts.robomp:install",
+	"scripts.robzeta:install",
 ];
 
 /** Whether `path` (dotted, relative to the manifest root) is Zeta-owned, subtree included. */
