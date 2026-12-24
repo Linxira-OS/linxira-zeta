@@ -254,13 +254,18 @@ binary is refused on purpose.
 Interactive TUI displays:
 
 - **Sidebar** (`/sidebar`, or the `tui.sidebar` setting, on by default): a
-  36-column right-hand gutter showing the context gauge, todo progress, detached
-  subagents, MCP server health, unread side questions (click the entry to open
-  `/btw queue`), and a cached Git panel with the current branch, ahead/behind,
-  staged/unstaged/untracked counts, and the last five commits. The Git panel
-  hides itself outside a repository (or with Git integration disabled), and
-  the sidebar needs at least 100 terminal columns; narrower terminals hide it
-  automatically and scrolled-back history never contains sidebar text.
+  36-column right-hand gutter on its own panel background, showing the context
+  gauge, todo progress, detached subagents, MCP server health, unread side
+  questions (click the entry to open `/btw queue`), and a cached Git panel with
+  the current branch, ahead/behind, staged/unstaged/untracked counts, and the
+  last five commits. Drag the divider on the gutter's inner edge to resize it
+  between 24 and 60 columns (the width lasts for the session; the transcript
+  always keeps at least 64 columns). The `×` at the top right hides it and the
+  panel glyphs at the top-left and top-right corners bring it back; that hide
+  is session-local, unlike the setting. The Git panel hides itself outside a
+  repository (or with Git integration disabled), and the sidebar needs at least
+  100 terminal columns; narrower terminals hide it automatically and
+  scrolled-back history never contains sidebar text.
 - **Composer info row**: a dim telemetry line under the input shows the current
   turn's elapsed time, session tokens, prompt-cache hit rate, and (when enabled)
   live generation tok/s.

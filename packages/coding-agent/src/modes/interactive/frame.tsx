@@ -71,6 +71,17 @@ import { welcomeTip } from "../../ui/welcome/tips";
 import { Welcome, WelcomeModel } from "../../ui/welcome/welcome";
 import type { StatusFacts } from "../../ui/status/facts";
 import { SIDEBAR_WIDTH, type SidebarComponent } from "../components/sidebar";
+import {
+	clampConfiguredWidth,
+	clampSidebarWidth,
+	SIDEBAR_RESIZE_ACTION,
+	SIDEBAR_TOGGLE_ACTION,
+	SidebarCorners,
+	SidebarRail,
+	type SidebarSide,
+	sidebarFits,
+	sidebarWidthAt,
+} from "../components/sidebar-rail";
 import type { DockModels, StatusLineView } from "../types";
 import {
 	StartScreenModel,
@@ -80,12 +91,6 @@ import {
 	type StartScreenLook,
 } from "../view-model/start-screen";
 import type { SegmentContext } from "../view-model/status-line/types";
-
-/**
- * The side rail shows only when the main column keeps a usable width: the
- * old gutter's 64-column main-area floor plus the rail's own 36 columns.
- */
-const SIDEBAR_MIN_COLUMNS = SIDEBAR_WIDTH + 64;
 
 /**
  * A sidebar build only reads the context gauge and plan mode from the status
@@ -188,22 +193,39 @@ export class AppFrame {
 	readonly #sidebarEnabled = signal(false);
 	/** Bumped when a non-reactive sidebar source (observer registry, MCP sets) changes. */
 	readonly #sidebarRevision = signal(0);
+	/** The rail's configured width in columns (`tui.sidebar`'s companion; a divider drag updates it). */
+	readonly #sidebarWidth: Signal<number> = signal(SIDEBAR_WIDTH);
+	/** A session-local hide (the corner toggle), distinct from `tui.sidebar` being off. */
+	readonly #sidebarCollapsed: Signal<boolean> = signal(false);
+	readonly #sidebarSide: SidebarSide = "right";
+	/** The rail's width in columns; the divider drag and `setSidebarWidth` write it. */
+	readonly sidebarWidth: Accessor<number> = this.#sidebarWidth;
 	/**
 	 * Whether the rail is configured to show: `tui.sidebar` is on, a session
-	 * sidebar is mounted, and the terminal is wide enough to keep the main
-	 * column usable. The width gate keeps narrow terminals single-column. The
-	 * dock keeps the rail's own HUDs out while this holds, even when the start
-	 * screen hides the rail itself.
+	 * sidebar is mounted, and the terminal leaves the transcript its floor at
+	 * the rail's current width. A dragged-wide rail therefore hides instead of
+	 * starving the transcript. The dock keeps the rail's own HUDs out while
+	 * this holds, even when the start screen or the corner toggle hides the
+	 * rail itself.
 	 */
 	readonly #railShown: Accessor<boolean> = computed(
-		() => this.#sidebarEnabled() && this.#sidebar() !== undefined && this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
+		() =>
+			this.#sidebarEnabled() &&
+			this.#sidebar() !== undefined &&
+			sidebarFits(this.#sidebarWidth(), this.shell.size().columns),
 	);
 	/**
-	 * Whether the side rail is actually drawn this frame: {@link #railShown}
-	 * and no start screen. Both Tern and the plain terminal renderer draw the
-	 * rail; it returns on the first real turn (or after a `/clear`).
+	 * Whether the side rail is actually drawn this frame: {@link #railShown},
+	 * this session has not hidden it from the corner toggle, and no start
+	 * screen. Both Tern and the plain terminal renderer draw the rail; it
+	 * returns on the first real turn (or after a `/clear`).
 	 */
-	readonly sidebarVisible: Accessor<boolean> = computed(() => this.#railShown() && !this.startScreen.active());
+	readonly sidebarVisible: Accessor<boolean> = computed(
+		() => this.#railShown() && !this.#sidebarCollapsed() && !this.startScreen.active(),
+	);
+	/** Connected-mode (attached/TSP) controller: its presence is what makes the header a tab bar. */
+	readonly #tabs: Signal<BackendTabsController | undefined> = signal<BackendTabsController | undefined>(undefined);
+	#headerMounted = false;
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
 	readonly frameInterval: Signal<number> = signal(16);
@@ -360,36 +382,79 @@ export class AppFrame {
 	setSidebar(sidebar: SidebarComponent | undefined): void {
 		this.#sidebar.set(sidebar);
 		this.shell.setSidebar(sidebar ? () => () => this.#sidebarNode() : undefined);
+		this.#syncHeader();
 	}
 
-	/** `tui.sidebar`: whether the rail may show (still gated by width). */
+	/** `tui.sidebar`: whether the rail may show (still gated by width); turning it on also reopens a hidden rail. */
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
+		if (enabled) this.#sidebarCollapsed.set(false);
 	}
 
-	/** Mount the connected-mode session tab strip in the shell header; undefined hides it (standalone). */
-	setSessionTabs(tabs: BackendTabsController | undefined): void {
-		this.#sessionTabsUnsubscribe?.();
-		this.#sessionTabsUnsubscribe = undefined;
-		if (!tabs) {
-			this.shell.setHeader(undefined);
+	/** The rail's width in columns, 24–60 (the divider drag calls the same clamp through `#sidebarAction`). */
+	setSidebarWidth(width: number): void {
+		if (Number.isFinite(width)) this.#sidebarWidth.set(clampConfiguredWidth(width));
+	}
+
+	/** Close or reopen the rail from a corner toggle (a session-local hide, not a `tui.sidebar` change). */
+	#toggleSidebar(): void {
+		if (this.sidebarVisible()) {
+			this.#sidebarCollapsed.set(true);
 			return;
 		}
-		this.#sessionTabsState.set({
-			revision: 0,
-			tabs: [],
-			activeTabId: null,
-			activeSessionId: null,
-			updatedAt: "",
-			warnings: [],
-		});
-		this.#sessionTabsUnsubscribe = tabs.subscribe(state => {
-			this.#sessionTabsState.set(state);
-		});
-		// The header mounts once for the whole connection: its tab model stays reactive, so the
-		// default current-session tab (or `+` before the first backend answer) never depends on a
-		// one-shot visibility check at mount time.
-		this.shell.setHeader(() => (
+		// Reopening a rail wider than the terminal allows now gives back the columns it needs.
+		const columns = this.shell.size().columns;
+		if (!sidebarFits(this.#sidebarWidth.peek(), columns))
+			this.#sidebarWidth.set(clampSidebarWidth(this.#sidebarWidth.peek(), columns));
+		this.#sidebarCollapsed.set(false);
+	}
+
+	/** Actions the rail's divider and the corner toggles raise. */
+	#sidebarAction(act: string, value: string | undefined): void {
+		if (act === "sidebar.hide") {
+			this.#sidebarCollapsed.set(true);
+			return;
+		}
+		if (act === SIDEBAR_TOGGLE_ACTION) {
+			this.#toggleSidebar();
+			return;
+		}
+		if (act !== SIDEBAR_RESIZE_ACTION) return;
+		const column = Number(value);
+		if (!Number.isFinite(column)) return;
+		const columns = this.shell.size().columns;
+		this.#sidebarWidth.set(clampSidebarWidth(sidebarWidthAt(this.#sidebarSide, column, columns), columns));
+	}
+
+	/**
+	 * Mount the header strip while it has content: the corner toggles (standalone
+	 * `zeta` and every attached session) and, below them, the connected-mode tab
+	 * bar. The tabs keep their own row, so the corner row never overwrites them.
+	 */
+	#syncHeader(): void {
+		const mount = this.#tabs() !== undefined || this.#sidebar() !== undefined;
+		if (mount === this.#headerMounted) return;
+		this.#headerMounted = mount;
+		this.shell.setHeader(mount ? () => this.#headerNode() : undefined);
+	}
+
+	#headerNode(): JSXNode {
+		// Two sibling rows, never one overwriting the other: the corner toggles on top, then the
+		// attached tab strip. Standalone `zeta` has no tab controller, so it gets only the corners.
+		return [
+			() =>
+				this.#railShown() ? (
+					<SidebarCorners shown={this.sidebarVisible} onAction={act => this.#sidebarAction(act, undefined)} />
+				) : undefined,
+			() => this.#sessionTabsNode(),
+		];
+	}
+
+	/** The attached session's tab strip; undefined in standalone `zeta`, where no tab bar exists. */
+	#sessionTabsNode(): JSXNode {
+		const tabs = this.#tabs();
+		if (!tabs) return undefined;
+		return (
 			<SessionTabs
 				state={this.#sessionTabsState}
 				current={() => ({
@@ -404,7 +469,28 @@ export class AppFrame {
 				}}
 				onAdd={() => tabs.openResumePage()}
 			/>
-		));
+		);
+	}
+
+	/** Mount the connected-mode (attached/TSP) session tab controller; undefined returns to standalone. */
+	setSessionTabs(tabs: BackendTabsController | undefined): void {
+		this.#sessionTabsUnsubscribe?.();
+		this.#sessionTabsUnsubscribe = undefined;
+		this.#tabs.set(tabs);
+		if (tabs) {
+			this.#sessionTabsState.set({
+				revision: 0,
+				tabs: [],
+				activeTabId: null,
+				activeSessionId: null,
+				updatedAt: "",
+				warnings: [],
+			});
+			this.#sessionTabsUnsubscribe = tabs.subscribe(state => {
+				this.#sessionTabsState.set(state);
+			});
+		}
+		this.#syncHeader();
 	}
 
 	/** A non-reactive source (detached agents, MCP sets) changed: rebuild the rail next frame. */
@@ -414,10 +500,10 @@ export class AppFrame {
 
 	/**
 	 * The side region's contents this frame. The mounted view is one reactive
-	 * accessor, so `tui.sidebar` and terminal resizes all re-evaluate without
-	 * remounting the rail's root. A compact hide control leads the rail; it
-	 * only collapses this session's rail rather than changing `tui.sidebar`
-	 * or the third-party widget gate (`tui.sidebarWidgets`).
+	 * accessor, so `tui.sidebar`, a divider drag and terminal resizes all
+	 * re-evaluate without remounting the rail's root. The rail's whole
+	 * rectangle is a panel on `selectedBg`; the divider on its inner edge is
+	 * the drag handle, and the corner toggles in the header close/reopen it.
 	 */
 	#sidebarNode(): JSXNode {
 		this.#sidebarRevision();
@@ -428,28 +514,13 @@ export class AppFrame {
 		const tree = sidebar.build(sidebarContext(statusLine.facts()));
 		if (!tree) return undefined;
 		return (
-			<col
-				role="zeta.sidebar.rail"
-				basis={SIDEBAR_WIDTH}
-				shrink={0}
-				onAction={act => {
-					if (act === "sidebar.hide") this.#sidebarEnabled.set(false);
-				}}
+			<SidebarRail
+				side={this.#sidebarSide}
+				width={this.sidebarWidth}
+				onAction={(act, value) => this.#sidebarAction(act, value)}
 			>
-				<row key="sidebar.header" role="zeta.sidebar.header" align="center" gap="sm">
-					<row key="sidebar.header.gap" grow={1} />
-					<button
-						key="sidebar.hide"
-						role="zeta.sidebar.hide"
-						text="×"
-						variant="quiet"
-						size="sm"
-						title="Hide sidebar"
-						actions={{ click: "sidebar.hide" }}
-					/>
-				</row>
 				{tree}
-			</col>
+			</SidebarRail>
 		);
 	}
 

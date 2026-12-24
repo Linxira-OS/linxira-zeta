@@ -479,6 +479,12 @@ export class TermBackend {
 	#window: SessionWindow | undefined;
 	#index: TranscriptIndex | undefined;
 	#pointer: TranscriptPointer | undefined;
+	/**
+	 * A press landed on a hit with `drag`: while the button stays down, motion
+	 * (wherever it goes) and the release raise that action with the pointer's
+	 * screen column, so a divider can be dragged past its own one-cell rect.
+	 */
+	#drag: { readonly act: string; readonly path: readonly UiNode[] } | undefined;
 	#pointerFocused = true;
 	/** Nonmodal sheets and toasts cover transcript cells even where they have no widget hit. */
 	readonly #pointerCovers: { top: number; bottom: number; left: number; right: number; firstHit: number }[] = [];
@@ -1888,8 +1894,28 @@ export class TermBackend {
 
 	#onMouse(mouse: MouseEvent): void {
 		if (this.#surface.layer() !== this.#hitLayer) {
+			this.#drag = undefined;
 			this.clearHover();
 			return;
+		}
+		const grabbed = this.#drag;
+		if (grabbed !== undefined) {
+			// A press captured a drag hit: motion anywhere resizes, and the release ends the grab.
+			if (mouse.action === "drag") {
+				bubbleEvent(grabbed.path, {
+					type: "action",
+					key: keypathOf(grabbed.path),
+					act: grabbed.act,
+					value: String(mouse.col),
+					mods: mouse.mods,
+				});
+				return;
+			}
+			if (mouse.action === "release") {
+				this.#drag = undefined;
+				return;
+			}
+			if (mouse.action === "press") this.#drag = undefined;
 		}
 		const viewportRow = this.#driver.viewportRow ? this.#driver.viewportRow(mouse.row) : mouse.row;
 		if (viewportRow === null) {
@@ -1917,6 +1943,11 @@ export class TermBackend {
 			const widget = widgetFor(hit.node);
 			if (widget?.mouse?.(hit.node, mouse, { row, col }, this.#widgetContext(path), hit)) {
 				if (mouse.action === "press" && mouse.button === "left") pointer?.reset();
+				return;
+			}
+			if (mouse.action === "press" && mouse.button === "left" && hit.drag !== undefined) {
+				pointer?.reset();
+				this.#drag = { act: hit.drag, path };
 				return;
 			}
 			if (mouse.action === "press" && mouse.button === "left" && hit.act) {
@@ -1986,6 +2017,7 @@ export class TermBackend {
 
 	/** Forget the hit under the pointer (pointer tracking went off: no report would ever clear it). */
 	clearHover(): void {
+		this.#drag = undefined;
 		if (this.#pointer?.blur()) this.requestRender();
 		if (this.#hover.peek() !== null) this.#hover.set(null);
 	}

@@ -39,6 +39,12 @@ export interface Hit {
 	readonly act?: string;
 	/** Optional action value (scope/tab/row ids) forwarded with the action event. */
 	readonly value?: string;
+	/**
+	 * The action a left-button drag on this hit raises: a press captures the
+	 * pointer, motion (wherever it goes) raises this action with the pointer's
+	 * screen column as `value`, and the release ends the grab.
+	 */
+	readonly drag?: string;
 }
 
 /** What a painter returns: rows (none wider than the width it got), plus cursor and hit regions. */
@@ -101,6 +107,7 @@ function sameBlock(a: Block, b: Block): boolean {
 					x.item !== y.item ||
 					x.act !== y.act ||
 					x.value !== y.value ||
+					x.drag !== y.drag ||
 					x.row !== y.row ||
 					x.col !== y.col ||
 					x.width !== y.width ||
