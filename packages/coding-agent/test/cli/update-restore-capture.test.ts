@@ -104,11 +104,15 @@ describe("binary update restore capture", () => {
 		expect(await Bun.file(targetPath).text()).toBe(next);
 		const point = await readRestorePoint(restoreDir);
 		// Windows has no directory write bit for the owner, so a capture there
-		// always succeeds; the failure path is exercised by the manifest test.
+		// always succeeds. Elsewhere the directory itself is unwritable: the
+		// payload copy fails, and the "unavailable" fallback manifest cannot be
+		// written into that same directory either, so no point is recorded —
+		// and the update still completes. The fallback manifest itself is
+		// covered by the missing-backup test in update-restore-state.test.ts.
 		if (process.platform === "win32") {
 			expect(point).toMatchObject({ kind: "binary", version: "1.5.38" });
 		} else {
-			expect(point).toMatchObject({ kind: "unsupported", method: "binary" });
+			expect(point).toBeUndefined();
 		}
 	});
 

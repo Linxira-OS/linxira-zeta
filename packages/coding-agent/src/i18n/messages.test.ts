@@ -35,6 +35,8 @@ const intentionallyIdentical: Partial<Record<keyof typeof en, true>> = {
 	ftPluralS: true,
 	agwPluralS: true,
 	teaLabel: true,
+	// Package-manager proper nouns stay Latin in both catalogues.
+	upMethodBrew: true,
 	scpAutoLabelFmt: true,
 	// Composer-shape names are proper nouns ("Claude Code", "Pi"), like the
 	// glyph/theme names above.

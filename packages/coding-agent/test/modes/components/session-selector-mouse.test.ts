@@ -61,16 +61,22 @@ describe("session selector mouse", () => {
 		}
 	});
 
-	it("ignores a click on the footer (never resumes a hidden session)", () => {
+	it("sends a footer hint click to that hint, never to the selected row", () => {
 		const many = Array.from({ length: 20 }, (_, i) =>
 			sessionEntry(`s${i}`, `Title ${i}`, `2024-01-${String(28 - i).padStart(2, "0")}T00:00:00Z`),
 		);
 		const picker = mountSessionSelector({ sessions: many });
 		try {
+			picker.term.render();
 			const row = rowOf(picker.term, " cancel");
-			picker.term.mouse({ row, col: 4, button: "left", action: "press", mods: [] });
-			picker.term.mouse({ row, col: 4, button: "left", action: "release", mods: [] });
+			const cancelCol = picker.term.screen()[row]!.indexOf("cancel");
+			expect(cancelCol).toBeGreaterThan(0);
+			picker.term.mouse({ row, col: cancelCol, button: "left", action: "press", mods: [] });
+			picker.term.mouse({ row, col: cancelCol, button: "left", action: "release", mods: [] });
+			// The cancel hint closes the picker instead of resuming whichever row
+			// happens to be selected behind the footer.
 			expect(picker.picked).toEqual([]);
+			expect(picker.cancels()).toBe(1);
 		} finally {
 			picker.term.dispose();
 		}

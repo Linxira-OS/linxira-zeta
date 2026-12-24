@@ -16,7 +16,7 @@ import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { jsx, type KeyEvent, signal } from "@linxiraos/pi-tui";
 import { TempDir } from "@linxiraos/pi-utils";
-import { cfgTuiMouse } from "@linxiraos/zeta/modes/settings";
+import { cfgTuiMouse, cfgTuiSidebar } from "@linxiraos/zeta/modes/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal, transcriptText } from "./helpers/mode-terminal";
 
@@ -52,6 +52,11 @@ describe("inline click-to-focus geometry", () => {
 		term = createModeTerminal({ columns: 120, rows: 32 });
 		eventBus = new EventBus();
 		native.set(false);
+		// These tests assert the dock HUDs. The right rail owns todos/subagents
+		// whenever it is drawn, and since 1.5.39 it also draws in a plain
+		// terminal at >=100 columns, so choose the dock here — before the frame
+		// reads `tui.sidebar` while it is constructed.
+		cfgTuiSidebar.set(session.settings, false);
 		mode = new InteractiveMode(session, "test", () => {}, undefined, undefined, eventBus, term.frame);
 		vi.spyOn(mode.shell, "native").mockImplementation(() => native());
 	});
