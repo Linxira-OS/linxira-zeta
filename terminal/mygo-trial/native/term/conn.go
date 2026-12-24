@@ -78,6 +78,11 @@ type Conn struct {
 	lastCwd string
 	raw     [8192]byte
 
+	// sizeMu guards the last grid told to wavesrv, so an unchanged size
+	// never sends a second termsize (and SIGWINCH) to the PTY.
+	sizeMu             sync.Mutex
+	sentCols, sentRows int
+
 	// backoff is the next transient-error wait; zero starts at RetryDelay.
 	backoff time.Duration
 }
@@ -430,6 +435,13 @@ func (c *Conn) Resize(cols, rows int) error {
 	if c.cfg.RPC == nil {
 		return nil
 	}
+	c.sizeMu.Lock()
+	if c.sentCols == cols && c.sentRows == rows {
+		c.sizeMu.Unlock()
+		return nil
+	}
+	c.sentCols, c.sentRows = cols, rows
+	c.sizeMu.Unlock()
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
 	return c.cfg.RPC.ControllerInputRaw(ctx, c.cfg.BlockID, map[string]any{

@@ -178,6 +178,48 @@ func TestConnReadsVTAndFramesThenInput(t *testing.T) {
 	}
 }
 
+func TestConnResizeSkipsUnchangedGrid(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	rpc := &fakeRPC{}
+	c, err := NewConn(ConnConfig{
+		FileURL:   srv.URL + "/wave/file?name=term&zoneid=block-1",
+		BlockID:   "block-1",
+		RPC:       rpc,
+		PollDelay: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	for range 5 {
+		if err := c.Resize(90, 30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Resize(90, 31); err != nil {
+		t.Fatal(err)
+	}
+	// A later change back to a size already sent must tell the PTY again.
+	if err := c.Resize(90, 30); err != nil {
+		t.Fatal(err)
+	}
+	rpc.mu.Lock()
+	got := append([]string(nil), rpc.resizes...)
+	rpc.mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("resize RPCs = %d %q, want one per changed grid (3)", len(got), got)
+	}
+	for i, want := range []string{`"cols":90,"rows":30`, `"cols":90,"rows":31`, `"cols":90,"rows":30`} {
+		if !strings.Contains(got[i], want) {
+			t.Errorf("resize %d = %s, want %s", i, got[i], want)
+		}
+	}
+}
+
 func TestConnContinuesAfterResponseBodyEOF(t *testing.T) {
 	chunks := map[string]string{"": "first-", "0": "first-", "6": "second"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
