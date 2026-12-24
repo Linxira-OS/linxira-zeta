@@ -39,6 +39,10 @@ under ADR-0163.
   ADR for scope placement; its 2.0 sequencing and clean-history intent stand.
 - Terminal users do not receive these PTY fixes through a new Terminal release
   until the 2.0 activation, unless a later owner decision amends ADR-0163.
+- The clean-history CI gate checks tree/structure only until the rebuild is
+  performed; owner-only identities and upstream-free ancestry are rebuild-time
+  verification (`--verify-rebuilt-history`), not a ban on other contributors
+  (see ADR-0161's 2026-12-24 clarification).
 
 ## Links
 

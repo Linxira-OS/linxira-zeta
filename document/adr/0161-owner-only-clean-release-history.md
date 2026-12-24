@@ -83,6 +83,16 @@ Measurements used for this decision (before the cutover commit):
    Contributors list shows only the owner while the archive branch and old tags
    still expose the predecessor history.
 
+## Owner clarification (2026-12-24)
+
+The owner-only identity, non-owner `Co-Authored-By` and upstream-ancestry
+checks verify the **one-time rebuild**, not ongoing development. Contributors
+other than the owner are allowed to commit to `main` before and after the
+rebuild; the goal is only that the rebuilt default branch does not display the
+upstream contributor list. `scripts/check-clean-release-history.ts` therefore
+runs the tree/structure checks by default, and the rebuild process invokes it
+with `--verify-rebuilt-history` for the identity/ancestry verification.
+
 ## Consequences
 
 - Default `main` displays roughly 3.5k Zeta-owned commits and a single owner

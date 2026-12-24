@@ -61,7 +61,7 @@ function makeRepo(): string {
 describe("checkCleanReleaseHistory", () => {
 	it("accepts an owner-only multi-commit history with required files", () => {
 		const repoDir = makeRepo();
-		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, enforceOwnerHistory: true });
+		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, verifyRebuiltHistory: true });
 		expect(result.problems).toEqual([]);
 		expect(result.ok).toBe(true);
 		expect(result.commitCount).toBe(2);
@@ -71,7 +71,7 @@ describe("checkCleanReleaseHistory", () => {
 	it("rejects a non-owner author or committer", () => {
 		const repoDir = makeRepo();
 		commit(repoDir, "external", "external@example.com");
-		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, enforceOwnerHistory: true });
+		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, verifyRebuiltHistory: true });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join("\n")).toContain("external@example.com");
 	});
@@ -82,7 +82,7 @@ describe("checkCleanReleaseHistory", () => {
 		const head = git(repoDir, ["rev-parse", "HEAD"]);
 		git(repoDir, ["commit", "--amend", "-m", "owner with helper\n\nCo-Authored-By: Upstream <upstream@example.com>"]);
 		expect(git(repoDir, ["rev-parse", "HEAD"])).not.toBe(head);
-		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, enforceOwnerHistory: true });
+		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, verifyRebuiltHistory: true });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join("\n")).toContain("Co-Authored-By");
 	});
@@ -91,7 +91,7 @@ describe("checkCleanReleaseHistory", () => {
 		const repoDir = makeRepo();
 		rmSync(join(repoDir, "LICENSE"));
 		commit(repoDir, "drop license");
-		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, enforceOwnerHistory: true });
+		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: null, verifyRebuiltHistory: true });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join("\n")).toContain("required file missing");
 	});
@@ -99,7 +99,7 @@ describe("checkCleanReleaseHistory", () => {
 	it("rejects an archived upstream baseline that is still an ancestor", () => {
 		const repoDir = makeRepo();
 		const baseline = git(repoDir, ["rev-list", "--max-parents=0", "HEAD"]);
-		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: baseline, enforceOwnerHistory: true });
+		const result = checkCleanReleaseHistory({ repoDir, upstreamBaseline: baseline, verifyRebuiltHistory: true });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join("\n")).toContain("upstream baseline");
 	});
