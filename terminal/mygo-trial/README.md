@@ -30,8 +30,10 @@ go build -o ../../temp/zeta-mygo-trial .
 On Windows, use `.exe` on the executable name in both commands. The profile
 must be empty or already initialized by the trial, and its absolute socket
 path must fit the platform's pathname socket limit. Keep its name short.
-Only use trusted, locally built assets and a test profile without credentials.
-The normal onboarding is still interactive. Do not point the trial at a live
+Only use trusted, locally built assets. The Terminal profile is isolated, but
+the coding agent shares the real `~/.zeta/agent` store (providers, sessions)
+with the npm `zetacode` CLI by default; pass `-agent-dir` to isolate it. The
+normal onboarding is still interactive. Do not point the trial at a live
 Terminal profile.
 
 Add `-smoke-test` to check startup and the `wavesrv` snapshot without showing
@@ -58,7 +60,9 @@ metrics. Full packages place a matching `zetacode`/`zetacode.exe` beside the
 host; when the host finds it, it sets `ZETACODE_PATH` for the backend, so model
 discovery prefers the bundled CLI over a system installation. Pure packages do
 not bundle it and use a separately installed CLI (for example a system
-package).
+package). In development, `-cli <path>` (or an exported `ZETACODE_PATH`) pins
+the CLI every agent pane launches; without either, `acp.BundledZetcode()` stays
+ahead of PATH for packaged builds.
 Set `ZETA_MYGO_TEST_SHELL` to an absolute path to PowerShell 7 (`pwsh.exe`)
 on Windows or `sh` on Linux to also test a real PTY round trip through the
 bridge. This runs without a visible window.

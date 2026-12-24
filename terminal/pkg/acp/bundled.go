@@ -13,7 +13,8 @@ import (
 // BundledZetcode returns the native CLI shipped with the Terminal application.
 // A product package carries the matching CLI in resources/ (or next to the app),
 // so installed users never need an npm launcher or a PATH entry. An explicit
-// ZETACODE_PATH still wins at the call sites.
+// ZETACODE_PATH still wins at the call sites; the MyGo trial's -cli flag
+// exports exactly that variable for development launches.
 func BundledZetcode() (string, bool) {
 	return findBundledZetcode(wavebase.GetWaveAppResourcesPath(), os.Executable)
 }
