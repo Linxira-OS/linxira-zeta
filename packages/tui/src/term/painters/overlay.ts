@@ -3,11 +3,24 @@
  * border and its children stacked inside, one column of inset each side.
  * The backend sizes and places it (a `full` overlay gets the screen's height
  * and its body is padded to fill it).
+ *
+ * Every cell of the sheet belongs to the sheet: a child row is closed (open
+ * attributes and an open OSC 8 hyperlink) before its padding is added, so the
+ * cells the row leaves blank cannot pick up the underline or link of text the
+ * sheet is composited over.
  */
 import type { TspOverlayProps } from "@linxiraos/pi-wire";
+import { HYPERLINK_CLOSE, SGR_RESET } from "../../driver/output/ansi";
+import { hasOpenHyperlink } from "../../text/osc";
 import { padTo, truncate, visibleWidth } from "../../text/width";
 import { type Block, definePainter, EMPTY_BLOCK, type Hit } from "../paint";
 import { styledText } from "./layout";
+
+/** `row` with its styles and links closed, so everything after it on the line is plain. */
+function closedRow(row: string): string {
+	if (!row.includes("\x1b")) return row;
+	return `${row}${SGR_RESET}${hasOpenHyperlink(row) ? HYPERLINK_CLOSE : ""}`;
+}
 
 definePainter("overlay", (node, cx): Block => {
 	const width = cx.width;
@@ -34,7 +47,8 @@ definePainter("overlay", (node, cx): Block => {
 		const at = rows.length;
 		if (block.cursor) cursor = { row: block.cursor.row + at, col: block.cursor.col + 2 };
 		for (const hit of block.hits ?? []) hits.push({ ...hit, row: hit.row + at, col: hit.col + 2 });
-		for (const line of block.rows) rows.push(`${border(box.vertical)} ${padTo(line, inner)} ${border(box.vertical)}`);
+		for (const line of block.rows)
+			rows.push(`${border(box.vertical)} ${padTo(closedRow(line), inner)} ${border(box.vertical)}`);
 	}
 	if (cx.height !== undefined)
 		while (rows.length < cx.height - 1)

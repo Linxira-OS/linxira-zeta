@@ -1,3 +1,4 @@
+/** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, test, vi } from "bun:test";
 import { Settings, resetSettingsForTest } from "../../../../src/config/settings";
 import { SelectorController } from "../../../../src/modes/controllers/selector-controller";
@@ -8,6 +9,8 @@ import type {
 } from "../../../../src/modes/view-model/overlays/directory-picker";
 import { WorkdirMenuModel } from "../../../../src/modes/view-model/overlays/workdir-menu";
 import { DirectoryPickerOverlay } from "../../../../src/ui/overlays/pickers/directory-picker";
+import { WorkdirMenuOverlay } from "../../../../src/ui/overlays/pickers/workdir-menu";
+import { setLinkSchemes } from "@linxiraos/pi-tui/term/painters/md";
 import { initTheme } from "../../../../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "../../../helpers/mode-terminal";
 
@@ -47,6 +50,7 @@ describe("centered directory picker and working-directory menu", () => {
 		term?.dispose();
 		term = undefined;
 		vi.restoreAllMocks();
+		setLinkSchemes([]);
 		resetSettingsForTest();
 	});
 
@@ -232,6 +236,126 @@ describe("centered directory picker and working-directory menu", () => {
 		term.press("enter");
 		await term.waitFor(() => selected.length > 0);
 		expect(selected).toEqual(["/tmp/menupath"]);
+	});
+
+	test("the working-directory menu owns its cells and clicks over a linked transcript row", async () => {
+		initTheme();
+		resetSettingsForTest();
+		term = createModeTerminal({
+			columns: 100,
+			rows: 30,
+			settings: Settings.isolated({ "startup.quiet": true }),
+		});
+		await term.start();
+		term.frame.shell.setInlineMouse("any");
+		term.frame.hyperlinks.set(true);
+		setLinkSchemes(["file"]);
+		await term.settle();
+
+		const url = "https://example.com/a/very/long/path/that/spans/the/overlay/left/edge/and/keeps/going";
+		const opened: string[] = [];
+		term.frame.shell.transcript.onSelect = href => opened.push(href);
+		for (let i = 0; i < 6; i++) term.frame.shell.transcript.append(() => <md text={`# ${url}`} />);
+		for (let i = 0; i < 14; i++)
+			term.frame.shell.transcript.append(() => (
+				<md text={`[src/some/longer/path/to/file${i}.ts:12:8](file:///C:/src/file${i}.ts#L12)`} />
+			));
+		for (let i = 0; i < 6; i++) term.frame.shell.transcript.append(() => <md text={`[${url}](${url})`} />);
+		await term.waitFor(rows => rows.some(row => row.includes("file3.ts:12")));
+		await term.settle();
+
+		const calls: string[] = [];
+		const handle = term.frame.shell.overlays.show(() =>
+			WorkdirMenuOverlay({
+				data: {
+					cwd: "/start",
+					quick: [{ name: "Home", path: "/home/me" }],
+					recent: [{ name: "repo", path: "/work/repo" }],
+				},
+				platform: "win32",
+				onCopyPath: () => calls.push("copy"),
+				onReveal: () => calls.push("reveal"),
+				onSwitch: () => calls.push("switch"),
+				onSelectDirectory: directory => calls.push(`cd:${directory}`),
+				onCancel: () => calls.push("cancel"),
+			}),
+		);
+		await term.waitFor(rows => rows.some(row => row.includes("Working directory")));
+		await term.settle();
+		const rows = term.screen();
+		const top = rows.findIndex(row => row.includes("╭"));
+		const bottom = rows.findIndex((row, i) => i > top && row.includes("╰"));
+		const left = rows[top]!.indexOf("╭");
+		const right = rows[top]!.lastIndexOf("╮");
+		expect(top).toBeGreaterThan(-1);
+		expect(bottom).toBeGreaterThan(top);
+		expect(left).toBeGreaterThan(-1);
+
+		// (a) Every cell of the sheet, borders and padding included, belongs to the sheet: neither an
+		// underline nor an OSC 8 hyperlink from the transcript row beneath may leak into it.
+		const leaked: { x: number; y: number; underline: number; link: number }[] = [];
+		for (let y = top; y <= bottom; y++)
+			for (let x = left; x <= right; x++) {
+				const cell = term.engine.cell(x, y);
+				if (cell && (cell.underline !== 0 || cell.hyperlinkId !== 0))
+					leaked.push({ x, y, underline: cell.underline, link: cell.hyperlinkId });
+			}
+		expect(leaked).toEqual([]);
+
+		// A sheet row without a widget hit does not reach the clickable file:line span under it.
+		const currentRow = rows.findIndex(row => row.includes("Current:"));
+		term.mouse({ x: left + 8, y: currentRow });
+		await term.settle();
+		expect(calls).toEqual([]);
+		expect(opened).toEqual([]);
+
+		// (b) A click on a row runs that row's action, not the clickable span beneath the sheet.
+		const copyRow = rows.findIndex(row => row.includes("Copy path"));
+		term.mouse({ x: rows[copyRow]!.indexOf("Copy path") + 2, y: copyRow });
+		await term.settle();
+		expect(calls).toEqual(["copy"]);
+		expect(opened).toEqual([]);
+		handle.close();
+		await term.settle();
+
+		// The menu closes on activation, so the second action row gets its own sheet.
+		const switched: string[] = [];
+		const second = term.frame.shell.overlays.show(() =>
+			WorkdirMenuOverlay({
+				data: {
+					cwd: "/start",
+					quick: [{ name: "Home", path: "/home/me" }],
+					recent: [{ name: "repo", path: "/work/repo" }],
+				},
+				platform: "win32",
+				onCopyPath: () => switched.push("copy"),
+				onReveal: () => switched.push("reveal"),
+				onSwitch: () => switched.push("switch"),
+				onSelectDirectory: directory => switched.push(`cd:${directory}`),
+				onCancel: () => switched.push("cancel"),
+			}),
+		);
+		await term.waitFor(rows => rows.some(row => row.includes("Working directory")));
+		await term.settle();
+		const switchRows = term.screen();
+		const switchRow = switchRows.findIndex(row => row.includes("Switch working directory…"));
+		term.mouse({ x: switchRows[switchRow]!.indexOf("Switch") + 2, y: switchRow });
+		await term.settle();
+		expect(switched).toEqual(["switch"]);
+		expect(opened).toEqual([]);
+		second.close();
+		await term.settle();
+		expect(term.screen().some(row => row.includes("Working directory"))).toBe(false);
+
+		// (c) Closing restores the transcript's own styles and clicks.
+		const baseRows = term.screen();
+		const fileRow = baseRows.findIndex(row => row.includes("file3.ts:12"));
+		expect(fileRow).toBeGreaterThan(-1);
+		const labelCol = baseRows[fileRow]!.indexOf("src/some");
+		expect(term.engine.cell(labelCol, fileRow)!.underline).toBeGreaterThan(0);
+		term.mouse({ x: labelCol + 2, y: fileRow });
+		await term.settle();
+		expect(opened).toContain("file:///C:/src/file3.ts#L12");
 	});
 
 	test("workdir menu model routes copy, reveal, switch and directory rows", () => {

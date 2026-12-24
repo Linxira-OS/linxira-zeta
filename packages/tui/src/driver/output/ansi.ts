@@ -29,7 +29,8 @@ export const ERASE_DOWN = "\x1b[J";
 /** Home, clear the screen, then clear scrollback (ED2 first: preserved-clear terminals push the screen into scrollback). */
 export const CLEAR_ALL = "\x1b[H\x1b[2J\x1b[3J";
 export const SGR_RESET = "\x1b[0m";
-const HYPERLINK_CLOSE = "\x1b]8;;\x1b\\";
+/** Closes an OSC 8 hyperlink, whichever of `BEL`/`ST` opened it. */
+export const HYPERLINK_CLOSE = "\x1b]8;;\x1b\\";
 
 export const up = (n: number): string => (n > 0 ? `${CSI}${n === 1 ? "" : n}A` : "");
 export const down = (n: number): string => (n > 0 ? `${CSI}${n === 1 ? "" : n}B` : "");

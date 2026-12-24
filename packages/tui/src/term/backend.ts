@@ -37,6 +37,7 @@ import { dropCutImages, holdsImage } from "../driver/images/anchor";
 import { DEFAULT_CELL } from "../driver/images/fit";
 import { KITTY_PLACEHOLDER } from "../driver/images/kitty";
 import { clipViewportImages, maskOverlayImages } from "../driver/images/viewport";
+import { HYPERLINK_CLOSE, SGR_RESET } from "../driver/output/ansi";
 import type { TspCommonProps } from "@linxiraos/pi-wire";
 import { bubbleEvent, bubbleKey, bubblePaste, keypathOf, pathTo } from "../dispatch";
 import type { KeyEvent } from "../events";
@@ -55,7 +56,7 @@ import {
 } from "../reactive";
 import { isSettled, type Surface } from "../surface";
 import type { Theme } from "../theme/contract";
-import { padTo, sliceColumns, truncate, visibleWidth } from "../text/width";
+import { padTo, sliceColumns, spaces, truncate, visibleWidth } from "../text/width";
 import {
 	type Block,
 	type Cell,
@@ -322,6 +323,7 @@ function composite(
 	top: number,
 	left: number,
 	width: number,
+	owned: number | undefined,
 	fullscreenSession: boolean,
 ): void {
 	for (let i = 0; i < block.rows.length; i++) {
@@ -331,7 +333,10 @@ function composite(
 		const cell = block.rows[i]!;
 		const cellWidth = visibleWidth(cell);
 		const before = padTo(base, left);
-		const afterStart = left + cellWidth;
+		// A sheet owns its whole rectangle: cells its rows leave short are blank, never the frame
+		// beneath (whose underline and hyperlink attributes would otherwise survive there).
+		const fitted = owned !== undefined && cellWidth < owned ? `${cell}${spaces(owned - cellWidth)}` : cell;
+		const afterStart = left + Math.max(cellWidth, owned ?? 0);
 		// The tail keeps the base row's cells right of the overlay.
 		let after = "";
 		if (afterStart < width) {
@@ -342,7 +347,7 @@ function composite(
 					? sliceColumns(full, afterStart, width)
 					: sliceAfter(full, afterStart);
 		}
-		rows[target] = `${before}\x1b[0m${cell}\x1b[0m${after}`;
+		rows[target] = `${before}${SGR_RESET}${HYPERLINK_CLOSE}${fitted}${SGR_RESET}${HYPERLINK_CLOSE}${after}`;
 	}
 }
 
@@ -1029,7 +1034,13 @@ export class TermBackend {
 			const overlayCols = node.kind === "overlay" ? overlayWidth(node, screenWidth) : screenWidth;
 			const block = this.#paint(node, overlayCols);
 			const anchor = layerAnchor(node);
-			while (rows.length < Math.min(height, block.rows.length)) rows.unshift("");
+			const grow = Math.max(0, Math.min(height, block.rows.length) - rows.length);
+			if (grow > 0) {
+				for (let i = 0; i < grow; i++) rows.unshift("");
+				// The rows above the sheet moved down: the hits already registered for them move too.
+				for (const entry of hits) entry.top += grow;
+				if (cursor) cursor = { row: cursor.row + grow, col: cursor.col };
+			}
 			const top =
 				anchor === "top"
 					? 0
@@ -1037,7 +1048,9 @@ export class TermBackend {
 						? Math.max(0, rows.length - block.rows.length)
 						: Math.max(0, Math.floor((rows.length - block.rows.length) / 2));
 			const left = Math.max(0, Math.floor((screenWidth - overlayCols) / 2));
-			if (this.#window)
+			// A sheet owns every cell of its rectangle, non-interactive rows and margins included:
+			// only its own hits (and those of sheets above it) resolve inside, never the frame beneath.
+			if (node.kind === "overlay" || this.#window)
 				this.#pointerCovers.push({
 					top,
 					bottom: top + block.rows.length,
@@ -1050,7 +1063,15 @@ export class TermBackend {
 				fullscreenSession && this.#options.images
 					? maskOverlayImages(rows, top, block.rows.length, left, overlayCols, this.#options.images.cell().w)
 					: undefined;
-			composite(rows, block, top, left, screenWidth, fullscreenSession);
+			composite(
+				rows,
+				block,
+				top,
+				left,
+				screenWidth,
+				node.kind === "overlay" ? overlayCols : undefined,
+				fullscreenSession,
+			);
 			restore?.();
 			if (block.cursor) cursor = { row: top + block.cursor.row, col: left + block.cursor.col };
 			for (const hit of block.hits ?? []) hits.push({ hit, top, left });
@@ -1878,12 +1899,12 @@ export class TermBackend {
 		const pointer =
 			this.#window?.wheel && (!this.#hitLayer?.length || this.#searchable()) ? this.#pointer : undefined;
 		if (pointer?.capture(mouse, viewportRow)) return;
-		const cover =
-			pointer &&
-			this.#pointerCovers.findLast(
-				rect =>
-					viewportRow >= rect.top && viewportRow < rect.bottom && mouse.col >= rect.left && mouse.col < rect.right,
-			);
+		// A sheet's rectangle owns the pointer even where it has no widget hit: the frame under it is
+		// neither clicked nor hovered through it (the topmost covering sheet's first hit is the floor).
+		const cover = this.#pointerCovers.findLast(
+			rect =>
+				viewportRow >= rect.top && viewportRow < rect.bottom && mouse.col >= rect.left && mouse.col < rect.right,
+		);
 		const firstHit = cover ? cover.firstHit : 0;
 		this.#trackHover(viewportRow, mouse.col, firstHit);
 		for (let i = this.#hits.length - 1; i >= firstHit; i--) {
