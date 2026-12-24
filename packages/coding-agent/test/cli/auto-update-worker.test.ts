@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { VERSION } from "@linxiraos/pi-utils";
 import {
 	acquireAutoUpdateWorkerLocks,
 	executeAutoUpdateJob,
@@ -133,7 +134,7 @@ describe("worker install job", () => {
 		expect(final).toMatchObject({
 			phase: "ready",
 			version: "1.6.0",
-			previousVersion: "1.5.38",
+			previousVersion: VERSION,
 			restore: { available: true, version: "1.5.38", method: "binary" },
 		});
 		expect(await readUpdateStatus(statusFile)).toMatchObject({

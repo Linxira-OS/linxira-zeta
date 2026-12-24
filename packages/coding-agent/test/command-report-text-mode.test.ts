@@ -10,13 +10,17 @@ import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { jsx } from "@linxiraos/pi-tui";
 import { TempDir } from "@linxiraos/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
+import { SIDEBAR_WIDTH } from "../src/modes/components/sidebar";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 
 const ROWS = 32;
+const COLUMNS = 120;
+/** The main column a viewport row shows: the sidebar rail (divider included) fills the rightmost columns. */
+const MAIN_COLUMNS = COLUMNS - SIDEBAR_WIDTH;
 
 /** The viewport row showing `text` (blocks are indented), or -1. */
 function rowOf(screen: string[], text: string): number {
-	return screen.findIndex(row => row.trim() === text);
+	return screen.findIndex(row => row.slice(0, MAIN_COLUMNS).trim() === text);
 }
 
 describe("text-mode command reports on a real terminal core", () => {
@@ -45,7 +49,7 @@ describe("text-mode command reports on a real terminal core", () => {
 			settings: Settings.isolated(),
 			modelRegistry,
 		});
-		term = createModeTerminal({ columns: 120, rows: ROWS });
+		term = createModeTerminal({ columns: COLUMNS, rows: ROWS });
 		mode = new InteractiveMode(session, "test", () => {}, undefined, undefined, undefined, term.frame);
 	});
 
@@ -95,7 +99,7 @@ describe("text-mode command reports on a real terminal core", () => {
 			expect(rowOf(term.screen(), last)).toBe(before);
 			// Nothing of the page reached the main screen, and no transcript row was duplicated.
 			const buffer = [...term.scrollback(), ...term.screen()];
-			expect(buffer.filter(row => row.trim() === last)).toHaveLength(1);
+			expect(buffer.filter(row => row.slice(0, MAIN_COLUMNS).trim() === last)).toHaveLength(1);
 			expect(buffer.some(row => row.includes("Full Changelog"))).toBe(false);
 		},
 	);
