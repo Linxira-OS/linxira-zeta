@@ -682,20 +682,21 @@ func TestSettingsNativeTogglesUseHostHooks(t *testing.T) {
 	}
 }
 
-func TestSettingsZetaModelsSectionLoadsCatalog(t *testing.T) {
-	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+func TestSettingsModelsTabEditsAgentConfigFiles(t *testing.T) {
+	agentDir := t.TempDir()
+	t.Setenv(agentDirEnvKey, agentDir)
+	envText := "# provider keys\nPROBE_KEY=" + testEnvValue + "\nEMPTY_KEY=\n"
+	if err := os.WriteFile(filepath.Join(agentDir, ".env"), []byte(envText), 0o600); err != nil {
+		t.Fatalf("seed .env: %v", err)
+	}
+
+	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		switch cmd {
 		case "getfullconfig", "getglobalconfig":
 			return map[string]any{"settings": map[string]any{}}, nil
 		}
 		return nil, nil
 	})
-	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
-		if service == "agent" && method == "ListModels" {
-			return `{"models":[{"provider":"anthropic","id":"claude-sonnet","name":"Claude Sonnet","contextWindow":200000,"maxTokens":8192,"reasoning":true,"cost":{"input":3,"output":15}}]}`, nil
-		}
-		return nil, errors.New("unexpected service call " + service + "." + method)
-	}
 	app := NewApp(client)
 	defer app.Close()
 	attachShellRPC(app, client, rpc)
@@ -706,80 +707,66 @@ func TestSettingsZetaModelsSectionLoadsCatalog(t *testing.T) {
 	defer tt.Close()
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
+
 	var st *settingsState
-	waitForShellTestUI(t, tt, "models loaded", func() bool {
+	waitForShellTestUI(t, tt, "settings load", func() bool {
 		st = app.settingsStates[settingsDialogStateKey]
-		return st != nil && !st.loading && st.modelsLoaded
+		return st != nil && !st.loading
 	})
 	tt.Frame()
 	if err := tt.Click("Models"); err != nil {
 		t.Fatalf("open models section: %v", err)
 	}
-	tt.Frame()
-	for _, want := range []string{"Claude Sonnet", "anthropic", "Context 200K", "Reasoning", "Copy selector", "anthropic/claude-sonnet"} {
-		if !tt.HasText(want) {
-			t.Errorf("models section missing %q; texts=%v", want, tt.Texts())
-		}
-	}
-}
-
-func TestSettingsZetaModelsErrorStateOffersRetry(t *testing.T) {
-	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
-		switch cmd {
-		case "getfullconfig", "getglobalconfig":
-			return map[string]any{"settings": map[string]any{}}, nil
-		}
-		return nil, nil
-	})
-	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
-		if service == "agent" && method == "ListModels" {
-			return nil, errors.New("zetacode models timed out after 25s")
-		}
-		return nil, errors.New("unexpected service call " + service + "." + method)
-	}
-	app := NewApp(client)
-	defer app.Close()
-	attachShellRPC(app, client, rpc)
-	app.Snapshot.Set(testSnapshot("notes", nil))
-	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
-	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
-	tt := ui.NewTester(app.View, 1200, 900)
-	defer tt.Close()
-	tt.Key(ui.Cmd, ui.KeyComma)
-	tt.Frame()
-	var st *settingsState
-	waitForShellTestUI(t, tt, "models error", func() bool {
-		st = app.settingsStates[settingsDialogStateKey]
-		return st != nil && !st.modelsLoading && st.modelsErr != ""
+	waitForShellTestUI(t, tt, "agent config loaded", func() bool {
+		return st.agentLoaded && !st.agentLoading
 	})
 	tt.Frame()
-	if err := tt.Click("Models"); err != nil {
-		t.Fatalf("open models section: %v", err)
-	}
-	tt.Frame()
-	for _, want := range []string{"Could not load Zeta Code models: zetacode models timed out after 25s", "Retry"} {
+	for _, want := range []string{"models.yml", ".env", "Save files", "Reload", "user-level model configuration files"} {
 		if !tt.HasText(want) {
-			t.Errorf("models error state missing %q; texts=%v", want, tt.Texts())
+			t.Errorf("models tab missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-}
+	if tt.HasText(testEnvValue) {
+		t.Fatalf(".env value was rendered: %v", tt.Texts())
+	}
 
-func TestParseZetaModelsCatalog(t *testing.T) {
-	models, err := parseZetaModels(`{"models":[{"provider":"anthropic","id":"claude","name":"Claude","selector":"anthropic/claude","contextWindow":200000,"maxTokens":8192,"reasoning":true,"cost":{"input":3,"output":15}}]}`)
-	if err != nil || len(models) != 1 {
-		t.Fatalf("parseZetaModels = %+v, %v", models, err)
+	// Switch to .env: keys show, values stay masked, the empty one is blank.
+	if err := tt.Click(".env"); err != nil {
+		t.Fatalf("open .env tab: %v", err)
 	}
-	if models[0].Name != "Claude" || models[0].ContextWindow != 200000 || models[0].Cost == nil || *models[0].Cost.Input != 3 {
-		t.Fatalf("model = %+v", models[0])
+	tt.Frame()
+	for _, want := range []string{"PROBE_KEY=" + envValueMask, "EMPTY_KEY=", "Set"} {
+		if !tt.HasText(want) {
+			t.Errorf(".env tab missing %q; texts=%v", want, tt.Texts())
+		}
 	}
-	if list, err := parseZetaModels(`[{"provider":"p","id":"m"}]`); err != nil || len(list) != 1 || list[0].Selector != "p/m" {
-		t.Fatalf("list parse = %+v, %v", list, err)
+	if tt.HasText(testEnvValue) {
+		t.Fatalf(".env tab leaked the value: %v", tt.Texts())
 	}
-	if empty, err := parseZetaModels(`{"models":[]}`); err != nil || len(empty) != 0 {
-		t.Fatalf("empty object parse = %+v, %v", empty, err)
+
+	// Edit models.yml, fill the empty key, and save.
+	st.agentTab.Set(agentConfigTabModels)
+	st.modelsText.Set("models:\n  - id: local\n")
+	tt.Frame()
+	if err := tt.Click("Save files"); err != nil {
+		t.Fatalf("save files: %v", err)
 	}
-	if formatTokenCount(200000) != "200K" || formatTokenCount(1500000) != "1.5M" || formatModelCost(3) != "$3" || formatModelCost(1.25) != "$1.25" {
-		t.Fatal("format helpers produced unexpected values")
+	waitForShellTestUI(t, tt, "agent config saved", func() bool {
+		return st.agentErr == "" && st.agentNotice != "" && !st.modelsDirty.Peek() && !st.envDirty.Peek()
+	})
+	modelsBytes, err := os.ReadFile(filepath.Join(agentDir, "models.yml"))
+	if err != nil {
+		t.Fatalf("read models.yml: %v", err)
+	}
+	if string(modelsBytes) != "models:\n  - id: local\n" {
+		t.Fatalf("models.yml = %q", modelsBytes)
+	}
+	envBytes, err := os.ReadFile(filepath.Join(agentDir, ".env"))
+	if err != nil {
+		t.Fatalf("read .env: %v", err)
+	}
+	if string(envBytes) != envText {
+		t.Fatalf(".env untouched save changed it: %q, want %q", envBytes, envText)
 	}
 }
 

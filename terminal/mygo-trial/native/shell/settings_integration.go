@@ -5,9 +5,7 @@ package shell
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -181,23 +179,6 @@ var settingsSpecByKey = func() map[string]settingSpec {
 	return out
 }()
 
-type zetaModelCost struct {
-	Input  *float64 `json:"input"`
-	Output *float64 `json:"output"`
-}
-
-type zetaModel struct {
-	Provider      string         `json:"provider"`
-	ID            string         `json:"id"`
-	Selector      string         `json:"selector"`
-	Name          string         `json:"name"`
-	ContextWindow int            `json:"contextWindow"`
-	MaxTokens     int            `json:"maxTokens"`
-	Reasoning     bool           `json:"reasoning"`
-	Input         []string       `json:"input"`
-	Cost          *zetaModelCost `json:"cost"`
-}
-
 type settingsNavItem struct {
 	ID      string
 	Label   i18n.Key
@@ -233,12 +214,23 @@ type settingsState struct {
 	autostart   *ui.Signal[bool]
 	closeToTray *ui.Signal[bool]
 
-	modelsLoading bool
-	modelsLoaded  bool
-	modelsErr     string
-	models        []zetaModel
-	modelsQuery   *ui.Signal[string]
-	copied        *ui.Signal[string]
+	agentLoading bool
+	agentLoaded  bool
+	agentTab     *ui.Signal[string]
+	modelsText   *ui.Signal[string]
+	modelsBase   string
+	modelsExists bool
+	envExists    bool
+	env          *envFile
+	agentRows    []*agentEnvRow
+	newEnvKey    *ui.Signal[string]
+	newEnvValue  *ui.Signal[string]
+	modelsDirty  *ui.Signal[bool]
+	envDirty     *ui.Signal[bool]
+	agentErr     string
+	agentNotice  string
+	modelsPath   string
+	envPath      string
 }
 
 func newSettingsState() *settingsState {
@@ -252,8 +244,12 @@ func newSettingsState() *settingsState {
 		section:     ui.NewSignal("terminal-general"),
 		autostart:   ui.NewSignal(false),
 		closeToTray: ui.NewSignal(true),
-		modelsQuery: ui.NewSignal(""),
-		copied:      ui.NewSignal(""),
+		agentTab:    ui.NewSignal(agentConfigTabModels),
+		modelsText:  ui.NewSignal(""),
+		newEnvKey:   ui.NewSignal(""),
+		newEnvValue: ui.NewSignal(""),
+		modelsDirty: ui.NewSignal(false),
+		envDirty:    ui.NewSignal(false),
 	}
 }
 
@@ -571,116 +567,6 @@ func (a *App) reloadSettings(st *settingsState) {
 	go a.loadSettings(settingsDialogStateKey, st)
 }
 
-func (a *App) ensureZetaModels(st *settingsState) {
-	if st == nil || st.modelsLoading || st.modelsLoaded || st.modelsErr != "" {
-		return
-	}
-	st.modelsLoading = true
-	go a.loadZetaModels(st)
-}
-
-func (a *App) reloadZetaModels(st *settingsState) {
-	if st == nil || st.modelsLoading {
-		return
-	}
-	st.modelsLoading = true
-	st.modelsLoaded = false
-	st.modelsErr = ""
-	a.bumpSettingsRev()
-	go a.loadZetaModels(st)
-}
-
-func (a *App) loadZetaModels(st *settingsState) {
-	if st == nil {
-		return
-	}
-	if a.Client == nil {
-		a.post(func() {
-			st.modelsLoading = false
-			st.modelsErr = a.t(i18n.SettingsRPCNotReady)
-			a.bumpSettingsRev()
-		})
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	raw, err := a.Client.ListAgentModels(ctx)
-	if err != nil {
-		msg := strings.TrimPrefix(err.Error(), "agent.ListModels: ")
-		a.post(func() {
-			st.modelsLoading = false
-			st.modelsErr = a.tf(i18n.SettingsModelsUnavailable, msg)
-			a.bumpSettingsRev()
-		})
-		return
-	}
-	models, parseErr := parseZetaModels(raw)
-	a.post(func() {
-		st.modelsLoading = false
-		st.modelsLoaded = true
-		if parseErr != nil {
-			st.modelsErr = a.tf(i18n.SettingsModelsUnavailable, parseErr.Error())
-		} else {
-			st.modelsErr = ""
-			st.models = models
-		}
-		a.bumpSettingsRev()
-	})
-}
-
-func parseZetaModels(raw string) ([]zetaModel, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return nil, nil
-	}
-	if strings.HasPrefix(trimmed, "{") {
-		var payload struct {
-			Models []zetaModel `json:"models"`
-		}
-		if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
-			return nil, err
-		}
-		return normalizeZetaModels(payload.Models), nil
-	}
-	var list []zetaModel
-	if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
-		return nil, err
-	}
-	return normalizeZetaModels(list), nil
-}
-
-func normalizeZetaModels(models []zetaModel) []zetaModel {
-	out := make([]zetaModel, 0, len(models))
-	for _, model := range models {
-		if strings.TrimSpace(model.Selector) == "" {
-			switch {
-			case model.Provider != "" && model.ID != "":
-				model.Selector = model.Provider + "/" + model.ID
-			case model.ID != "":
-				model.Selector = model.ID
-			}
-		}
-		if strings.TrimSpace(model.Name) == "" {
-			model.Name = model.ID
-		}
-		if strings.TrimSpace(model.Name) == "" {
-			model.Name = model.Selector
-		}
-		if model.Selector == "" && model.Name == "" {
-			continue
-		}
-		out = append(out, model)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		left, right := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
-		if left != right {
-			return left < right
-		}
-		return out[i].Selector < out[j].Selector
-	})
-	return out
-}
-
 func (a *App) openSettings() {
 	a.openSettingsDialog()
 }
@@ -698,7 +584,6 @@ func (a *App) openSettingsDialog() {
 	a.settingsDialogOpen.Set(true)
 	st := a.ensureSettingsState(settingsDialogStateKey)
 	a.syncNativeSettingsSignals(st)
-	a.ensureZetaModels(st)
 	if !st.loading && st.settings != nil {
 		a.bumpSettingsRev()
 	}
@@ -742,7 +627,7 @@ func (a *App) renderSettingsDialog() {
 			})
 			widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.SettingsReload), func() {
 				a.reloadSettings(st)
-				a.reloadZetaModels(st)
+				a.reloadAgentConfigFiles(st)
 			})
 			widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), a.closeSettingsDialog)
 		})
@@ -859,7 +744,7 @@ func (a *App) renderSettingsContent(st *settingsState) {
 				s.FontSize(theme.FontLG), s.FontWeight(s.Semibold),
 			)
 			ui.Text(st.err).Selectable().Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
-			ui.Button(a.t(i18n.CommonRetry)).OnClick(func() { a.reloadSettings(st); a.reloadZetaModels(st) })
+			ui.Button(a.t(i18n.CommonRetry)).OnClick(func() { a.reloadSettings(st); a.reloadAgentConfigFiles(st) })
 		})
 		return
 	}
@@ -911,7 +796,7 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 			ui.Text(subtitle).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
 			switch item.Section {
 			case "models":
-				a.renderZetaModels(st)
+				a.renderAgentConfigFiles(st)
 				return
 			case "general":
 				a.renderNativeToggle(st, a.t(i18n.SettingsStartAtLogin), a.t(i18n.SettingsStartAtLoginDesc), st.autostart, func(v bool) {
@@ -1143,143 +1028,6 @@ func (a *App) renderBrowserEngineCard() {
 		ui.Text(engine).Style(s.FontSize(theme.FontSM))
 		ui.Text(a.t(i18n.SettingsBrowserEngineDesc)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
 	})
-}
-
-func (a *App) renderZetaModels(st *settingsState) {
-	ui.Column().Style(
-		s.Width(s.Fill), s.Gap(theme.SpaceSM), s.Align(s.Stretch),
-	).Children(func() {
-		ui.Row().Style(
-			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
-		).Children(func() {
-			ui.Text(a.t(i18n.SettingsZetaModelsDesc)).Style(
-				s.FontSize(theme.FontSM), muted, s.Grow(1), s.Wrap(true),
-			)
-			widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.SettingsModelsRefresh), func() {
-				a.reloadZetaModels(st)
-			})
-		})
-		ui.Row().Style(
-			s.Width(s.Fill), s.Height(theme.ControlMD), s.Padding(0, theme.SpaceSM),
-			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceXS),
-			s.Background(theme.CardBg), s.Radius(theme.RadiusMD),
-			s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
-		).Children(func() {
-			ui.Icon(widgets.Icons.Search).Style(
-				s.Width(theme.IconSM), s.Height(theme.IconSM), theme.TextMuted,
-			)
-			ui.TextInput(st.modelsQuery).Placeholder(a.t(i18n.SettingsModelsSearch)).
-				Label(a.t(i18n.SettingsModelsSearch)).
-				Style(s.Grow(1), s.FontSize(theme.FontSM))
-		})
-		if st.modelsLoading {
-			ui.Text(a.t(i18n.SettingsModelsLoading)).Style(s.FontSize(theme.FontSM), muted)
-			return
-		}
-		if st.modelsErr != "" {
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(theme.SpaceXL, theme.SpaceLG),
-				s.Gap(theme.SpaceSM), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(theme.CardBg), s.Radius(theme.RadiusLG),
-				s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
-			).Children(func() {
-				ui.Icon(widgets.Icons.Warning).Style(
-					s.Width(theme.IconMD), s.Height(theme.IconMD),
-					s.TextColor(s.Palette.Danger),
-				)
-				ui.Text(st.modelsErr).Style(
-					s.FontSize(theme.FontSM), s.TextColor(s.Palette.Danger),
-					s.Wrap(true), s.TextAlign(s.Center),
-				)
-				ui.Button(a.t(i18n.CommonRetry)).OnClick(func() { a.reloadZetaModels(st) })
-			})
-			return
-		}
-		query := strings.ToLower(strings.TrimSpace(st.modelsQuery.Get()))
-		shown := 0
-		for _, model := range st.models {
-			if query != "" {
-				haystack := strings.ToLower(model.Name + " " + model.Provider + " " + model.Selector + " " + model.ID)
-				if !strings.Contains(haystack, query) {
-					continue
-				}
-			}
-			shown++
-			model := model
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(theme.SpaceMD, theme.SpaceLG),
-				s.Radius(theme.RadiusLG), s.Background(theme.CardBg),
-				s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
-				s.Gap(theme.SpaceXS),
-			).Children(func() {
-				ui.Row().Style(
-					s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
-				).Children(func() {
-					ui.Text(model.Name).Style(
-						s.FontSize(theme.FontSM), s.FontWeight(s.Semibold),
-						s.Grow(1), s.MinWidth(s.Px(0)), s.SingleLine(true),
-					)
-					if model.Provider != "" {
-						ui.Text(model.Provider).Style(s.FontSize(theme.FontXS), muted, s.SingleLine(true))
-					}
-					btnLabel := a.t(i18n.SettingsModelsCopy)
-					if st.copied.Peek() == model.Selector {
-						btnLabel = a.t(i18n.SettingsModelsCopied)
-					}
-					ui.Button(btnLabel).OnClick(func() {
-						if a.Win != nil {
-							mygo.Clipboard.WriteText(model.Selector)
-						}
-						st.copied.Set(model.Selector)
-						a.bumpSettingsRev()
-					})
-				})
-				if model.Selector != "" {
-					ui.Text(model.Selector).Selectable().Style(
-						s.FontSize(theme.FontXS), muted, s.SingleLine(true),
-					)
-				}
-				chips := make([]string, 0, 4)
-				if model.ContextWindow > 0 {
-					chips = append(chips, a.tf(i18n.SettingsModelsContext, formatTokenCount(model.ContextWindow)))
-				}
-				if model.MaxTokens > 0 {
-					chips = append(chips, a.tf(i18n.SettingsModelsOutput, formatTokenCount(model.MaxTokens)))
-				}
-				if model.Cost != nil && model.Cost.Input != nil && model.Cost.Output != nil {
-					chips = append(chips, a.tf(i18n.SettingsModelsCost, formatModelCost(*model.Cost.Input), formatModelCost(*model.Cost.Output)))
-				}
-				if model.Reasoning {
-					chips = append(chips, a.t(i18n.SettingsModelsReasoning))
-				}
-				if len(chips) > 0 {
-					ui.Text(strings.Join(chips, "  ·  ")).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
-				}
-			})
-		}
-		if shown == 0 {
-			ui.Text(a.t(i18n.SettingsModelsEmpty)).Style(s.FontSize(theme.FontSM), muted)
-		}
-		ui.Text(a.t(i18n.SettingsModelsHint)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
-	})
-}
-
-func formatTokenCount(value int) string {
-	switch {
-	case value >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(value)/1_000_000)
-	case value >= 1_000:
-		return fmt.Sprintf("%dK", value/1_000)
-	default:
-		return strconv.Itoa(value)
-	}
-}
-
-func formatModelCost(value float64) string {
-	if value == float64(int64(value)) {
-		return fmt.Sprintf("$%.0f", value)
-	}
-	return fmt.Sprintf("$%.2f", value)
 }
 
 func optionIndex(options []string, value string) int {

@@ -165,16 +165,6 @@ func (c *Client) MoveSubBlockToNewWindow(ctx context.Context, paneID, blockID st
 	return &out, nil
 }
 
-// ListAgentModels returns the raw JSON payload from `zetacode models --json`
-// through the backend's agent service.
-func (c *Client) ListAgentModels(ctx context.Context) (string, error) {
-	var raw string
-	if err := c.Service(ctx, "agent", "ListModels", nil, &raw); err != nil {
-		return "", err
-	}
-	return raw, nil
-}
-
 // GetWindow fetches a window.
 func (c *Client) GetWindow(ctx context.Context, id string) (*Window, error) {
 	var w Window
