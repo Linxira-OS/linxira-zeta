@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Custom-provider models now show as unpriced instead of free when no rate card exists anywhere, and stats prices an id that matches a bundled upstream model (e.g. a dated variant served by a gateway) from that model's card instead of recording $0.
+
 ## [1.5.39] - 2026-12-24
 
 - Stats sync workers now time out after ten minutes per request: a worker that fails to load or never answers is terminated and the sync reports a visible error and retries instead of holding the sync lock with `phase: syncing` forever. This restores ingestion after a silent worker failure froze the dashboard at an old day.

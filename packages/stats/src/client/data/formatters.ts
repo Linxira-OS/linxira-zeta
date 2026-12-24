@@ -49,7 +49,8 @@ export function formatAiCredits(nano: number | null | undefined): string {
  * Whether one request's zero cost means unknown spend rather than free usage.
  * Mirrors the server's `unpricedRequestSql`: `xai-oauth` is billed through a
  * subscription, and `costUnpriced` marks a row the ingest path could not price
- * (a scheduled card with no recoverable request timestamp).
+ * (a scheduled card with no recoverable request timestamp, or a custom-provider
+ * model with no catalog rate card at all).
  */
 export function isUnpricedMessage(message: Pick<MessageStats, "provider" | "usage" | "costUnpriced">): boolean {
 	return (

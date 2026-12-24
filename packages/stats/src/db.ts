@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs/promises";
 import type { ServiceTier, Usage } from "@linxiraos/pi-ai";
 import { pricingPeerFor } from "@linxiraos/pi-catalog/compat/behavior";
+import { getBundledModelReferenceIndex, resolveModelReference } from "@linxiraos/pi-catalog/identity";
 import {
 	calculateUncachedInputCost,
 	calculateUsageCost,
@@ -65,13 +66,14 @@ const ZERO_USAGE_COST: UsageCost = {
  *   - `xai-oauth` bills through the SuperGrok subscription, so ingestion
  *     deliberately records no per-request price;
  *   - `cost_unpriced = 1`, set by `insertMessageStats` when `resolveStoredCost`
- *     refuses to price a scheduled (time-based) card whose entry carried no
- *     recoverable request timestamp — the epoch would silently become the
- *     tariff. Such a row keeps its real tokens and its zero until a re-parse
- *     recovers the time.
+ *     could not price the request: a scheduled (time-based) card whose entry
+ *     carried no recoverable request timestamp (the epoch would silently
+ *     become the tariff), or a model with no rate card at all — a
+ *     custom-provider id the catalog cannot price, whose recorded zero came
+ *     from the absent card. Such a row keeps its real tokens and its zero.
  *
- * Nothing else sets the marker: an explicit recorded zero, a free flat card,
- * and a model with no catalog card at all keep `cost_unpriced = 0` even at the
+ * Nothing else sets the marker: an explicit nonzero recorded charge, a free
+ * flat card, and any catalog-priced model keep `cost_unpriced = 0` even at the
  * parser's timestamp sentinel, because their zero is a real price.
  * `prefix` qualifies the columns for queries that alias `messages`.
  */
@@ -138,7 +140,10 @@ const COST_REINGEST_BACKFILL_KEY = "messages_cost_reingest_v1";
 // reach already-ingested rows through a re-parse, and the reingest sentinel
 // above is already spent for them — without this one, every historical row
 // keeps `cost_unpriced = 0` and unknown scheduled spend reports as free.
-const COST_UNPRICED_BACKFILL_KEY = "messages_cost_unpriced_v1";
+// v2: `resolveStoredCost` also refuses to call a custom-provider model with no
+// catalog card free, so history ingested by v1 has to be re-parsed to carry
+// the new marker.
+const COST_UNPRICED_BACKFILL_KEY = "messages_cost_unpriced_v2";
 // Rows predating the `cost_no_cache_input` column are NULL; ingest always
 // writes a value, so one pass settles the column for good.
 const NO_CACHE_INPUT_BACKFILL_KEY = "cost_no_cache_input_v1";
@@ -724,33 +729,64 @@ function getBundledModelCost(provider: string, modelId: string): ModelCost | nul
 	return model?.cost ?? null;
 }
 
-function getCatalogCost(provider: string, modelId: string): ModelCost | null {
-	const primaryCost = getBundledModelCost(provider, modelId);
-	if (primaryCost && hasBillableCost(primaryCost)) {
-		return primaryCost;
-	}
-
-	// openai-codex has no catalog pricing-peer row (its bundled rows carry
-	// their own prices); keep its first-party fallback here.
+/**
+ * The bundled (provider, model) pairs that could carry a rate card for this
+ * request: the row itself, then its cross-provider pricing peers. openai-codex
+ * has no peer row of its own (its bundled rows carry their own prices), so its
+ * first-party fallback stays here.
+ */
+function catalogCandidates(provider: string, modelId: string): readonly (readonly [string, string])[] {
 	const peer = pricingPeerFor(provider, modelId);
 	const fallbacks = peer
 		? peer.peers.map(peerProvider => [peerProvider, peer.peerId] as const)
 		: provider === "openai-codex"
 			? [["openai", modelId] as const]
 			: [];
-	for (const [fallbackProvider, fallbackId] of fallbacks) {
-		const fallbackCost = getBundledModelCost(fallbackProvider, fallbackId);
-		if (fallbackCost && hasBillableCost(fallbackCost)) {
-			return fallbackCost;
-		}
-	}
+	return [[provider, modelId] as const, ...fallbacks];
+}
 
-	return null;
+/**
+ * The rate card the catalog prices this request at: the bundled row itself,
+ * then its cross-provider pricing peers, then the bundled upstream row the id
+ * proxies for. A custom provider (`okd`, a gateway) serves a catalog model
+ * under its own id — often a dated variant — and records no price of its own,
+ * so the first two lookups miss it; the proxy reference is the same resolution
+ * the custom-model builder uses for a `models.yml` entry that omits `cost`.
+ */
+function getCatalogCost(provider: string, modelId: string): ModelCost | null {
+	let bundledRow = false;
+	for (const [candidateProvider, candidateId] of catalogCandidates(provider, modelId)) {
+		const cost = getBundledModelCost(candidateProvider, candidateId);
+		if (!cost) continue;
+		bundledRow = true;
+		if (hasBillableCost(cost)) return cost;
+	}
+	// A bundled row that is not billable is a real (free) card: it outranks any
+	// proxy reference this id would otherwise resolve to.
+	if (bundledRow) return null;
+	const referenceCost = resolveModelReference(modelId, getBundledModelReferenceIndex())?.cost;
+	return referenceCost && hasBillableCost(referenceCost) ? referenceCost : null;
 }
 
 /** Whether the catalog prices this model on a time-based (scheduled) card. */
 export function isScheduledCatalogModel(provider: string, modelId: string): boolean {
 	return getCatalogCost(provider, modelId)?.timeBased != null;
+}
+
+/**
+ * Whether the catalog knows any rate card for this request — the exact row, a
+ * pricing peer's, or the bundled upstream row the id proxies for.
+ * {@link getCatalogCost} sees only billable cards (a free one is no card at
+ * all to it), so the free rows are checked by presence here. Nothing found
+ * anywhere means no rate card exists, so a zero cost recorded for the request
+ * is unknown spend rather than a price.
+ */
+export function hasCatalogEntry(provider: string, modelId: string): boolean {
+	const bundled = catalogCandidates(provider, modelId).some(
+		([candidateProvider, candidateId]) =>
+			getBundledModel(candidateProvider as GeneratedProvider, candidateId) !== undefined,
+	);
+	return bundled || resolveModelReference(modelId, getBundledModelReferenceIndex()) !== undefined;
 }
 
 function calculateCatalogCost(
@@ -800,8 +836,9 @@ interface ResolvedCost {
 	cost: UsageCost;
 	/**
 	 * The stored zero is unknown spend rather than a price: a scheduled card
-	 * with no recoverable request timestamp to select a tariff from. Persisted
-	 * as `cost_unpriced` so the aggregates do not have to infer it.
+	 * with no recoverable request timestamp to select a tariff from, or a model
+	 * the catalog cannot price at all. Persisted as `cost_unpriced` so the
+	 * aggregates do not have to infer it.
 	 */
 	unpriced: boolean;
 }
@@ -830,12 +867,17 @@ function resolveStoredCost(stats: MessageStatsInput): ResolvedCost {
 		return { cost: storedCost ?? ZERO_USAGE_COST, unpriced: true };
 	}
 
+	const priced = calculateCatalogCost(stats.provider, stats.model, stats.usage, stats.timestamp);
+	if (priced) return { cost: priced, unpriced: false };
+
+	// Neither a recorded nonzero charge nor the catalog prices this request.
+	// A bundled card — free, or unable to price these particular tokens —
+	// still makes the stored zero a real price. Without any card at all (a
+	// custom-provider model) the zero came from absent pricing, so it is
+	// unknown spend that the aggregates must exclude from the estimate.
 	return {
-		cost:
-			calculateCatalogCost(stats.provider, stats.model, stats.usage, stats.timestamp) ??
-			storedCost ??
-			ZERO_USAGE_COST,
-		unpriced: false,
+		cost: storedCost ?? ZERO_USAGE_COST,
+		unpriced: !hasCatalogEntry(stats.provider, stats.model),
 	};
 }
 
@@ -1812,7 +1854,9 @@ function backfillReingestCosts(database: Database): void {
  * refreshes them when the session is re-parsed — which the spent reingest
  * sentinel above will never do again. The re-parse also re-prices the
  * previously absent legacy `cost` charges, since `resolveStoredCost` now reads
- * absence as absence. Same sentinel protocol as {@link backfillReingestCosts}.
+ * absence as absence. `v2` reaches the custom-provider rows whose zero was
+ * absent pricing rather than a price. Same sentinel protocol as
+ * {@link backfillReingestCosts}.
  */
 function backfillUnpricedCosts(database: Database): void {
 	const row = database.query("SELECT value FROM meta WHERE key = ?").get(COST_UNPRICED_BACKFILL_KEY) as

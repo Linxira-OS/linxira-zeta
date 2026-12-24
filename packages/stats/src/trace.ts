@@ -14,7 +14,7 @@ import * as path from "node:path";
 import { pricingPeerFor } from "@linxiraos/pi-catalog/compat/behavior";
 import { getBundledModel, type GeneratedProvider } from "@linxiraos/pi-catalog/models";
 import { getSessionsDir, isEnoent } from "@linxiraos/pi-utils";
-import { initDb, isScheduledCatalogModel } from "./db";
+import { initDb, hasCatalogEntry, isScheduledCatalogModel } from "./db";
 import { extractFolderFromPath, parseAllSessionEntries, resolveUsageTotal } from "./parser";
 import { getSessionRollups } from "./rollup";
 import type {
@@ -426,6 +426,10 @@ function scanTranscript(
 						return ref && (ref.input !== 0 || ref.output !== 0 || ref.cacheRead !== 0 || ref.cacheWrite !== 0);
 					});
 					if (!priced) unpricedRequests++;
+				} else if (provider && model && !hasCatalogEntry(provider, model)) {
+					// No rate card for this provider+model at all: the zero is
+					// absent pricing, not a free request (a custom-provider id).
+					unpricedRequests++;
 				} else if (costObj == null && provider && model) {
 					const hasTimestamp =
 						(typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) && msg.timestamp > 0) ||

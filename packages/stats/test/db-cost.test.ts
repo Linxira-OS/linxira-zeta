@@ -11,6 +11,7 @@ import {
 import type { MessageStats } from "@linxiraos/pi-stats/types";
 import * as catalogModels from "@linxiraos/pi-catalog/models";
 import { getBundledModel, getBundledModels } from "@linxiraos/pi-catalog/models";
+import { getBundledModelReferenceIndex, resolveModelReference } from "@linxiraos/pi-catalog/identity";
 import { getStatsDbPath, VERSION } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
@@ -194,6 +195,114 @@ describe("stats subscription cost correction", () => {
 		expect(getStatsByModel()[0]).toMatchObject({ totalCost: 0, unpricedRequests: 1 });
 		expect(getStatsByProvider()[0]).toMatchObject({ totalCost: 0, unpricedRequests: 1 });
 		expect(getCostTimeSeries()[0]).toMatchObject({ cost: 0, unpricedRequests: 1 });
+	});
+
+	it("prices a custom-provider id from the bundled upstream reference card", async () => {
+		await initDb();
+		// `okd` is a custom provider: no bundled row and no pricing peer, but the
+		// dated id proxies a bundled DeepSeek row. Its rate card prices the
+		// request instead of the recorded zero passing for a free one.
+		const stats = createCodexGptStats("custom-referenced");
+		stats.provider = "okd";
+		stats.model = "deepseek-v4.1-flash-1214";
+		stats.api = "openai-completions";
+
+		insertMessageStats([stats]);
+
+		const reference = resolveModelReference("deepseek-v4.1-flash-1214", getBundledModelReferenceIndex());
+		if (!reference) throw new Error("Expected a bundled reference for the dated DeepSeek id");
+		const expected =
+			(reference.cost.input / 1_000_000) * 1000 +
+			(reference.cost.output / 1_000_000) * 500 +
+			(reference.cost.cacheRead / 1_000_000) * 200;
+		expect(expected).toBeGreaterThan(0);
+
+		const stored = getRecentRequests(1)[0];
+		expect(stored?.usage.cost.total).toBeCloseTo(expected, 8);
+		expect(stored?.costUnpriced).toBe(false);
+		expect(getOverallStats()).toMatchObject({ unpricedRequests: 0, totalRequests: 1 });
+		expect(getOverallStats().totalCost).toBeCloseTo(expected, 8);
+	});
+
+	it("marks a model with no rate card anywhere as unpriced instead of free", async () => {
+		await initDb();
+		// Neither the provider, its pricing peers, nor any bundled upstream row
+		// matches this id, so the zero the provider recorded is unknown spend.
+		const unknown = createCodexGptStats("unknown-model");
+		unknown.provider = "okd";
+		unknown.model = "acme-private-llm-v2";
+		unknown.api = "openai-completions";
+
+		// A bundled free card keeps its zero as a real price even at the
+		// parser's timestamp sentinel.
+		const free = createCodexGptStats("bundled-free");
+		free.provider = freeModel.provider;
+		free.model = freeModel.id;
+		free.api = freeModel.api;
+		free.timestamp = 0;
+
+		// A catalog-priced model with a recorded zero is still priced.
+		const priced = createCodexGptStats("catalog-priced");
+
+		// A recorded nonzero charge outranks the missing card.
+		const recorded = createCodexGptStats("unknown-recorded");
+		recorded.provider = "okd";
+		recorded.model = "acme-private-llm-v2";
+		recorded.api = "openai-completions";
+		recorded.usage.cost = { input: 0, output: 0.5, cacheRead: 0, cacheWrite: 0, total: 0.5 };
+
+		insertMessageStats([unknown, free, priced, recorded]);
+
+		const stored = new Map(getRecentRequests(4).map(request => [request.entryId, request]));
+		expect(stored.get("unknown-model")).toMatchObject({ costUnpriced: true });
+		expect(stored.get("unknown-model")?.usage.cost.total).toBe(0);
+		expect(stored.get("bundled-free")).toMatchObject({ costUnpriced: false });
+		expect(stored.get("catalog-priced")).toMatchObject({ costUnpriced: false });
+		expect(stored.get("catalog-priced")?.usage.cost.total).toBeCloseTo(expectedCodexGptCost().total, 8);
+		expect(stored.get("unknown-recorded")).toMatchObject({ costUnpriced: false });
+		expect(stored.get("unknown-recorded")?.usage.cost.total).toBeCloseTo(0.5, 8);
+
+		// Every aggregate the dashboards read picks the unpriced row up.
+		expect(getOverallStats()).toMatchObject({ unpricedRequests: 1, totalRequests: 4 });
+		expect(getStatsByModel().find(model => model.model === "acme-private-llm-v2")).toMatchObject({
+			totalCost: 0.5,
+			unpricedRequests: 1,
+		});
+		expect(getStatsByProvider().find(provider => provider.provider === "okd")).toMatchObject({
+			totalCost: 0.5,
+			unpricedRequests: 1,
+		});
+		expect(getSessionRollups()).toMatchObject([{ unpricedRequests: 1, requests: 4 }]);
+		expect(getCostTimeSeries().reduce((sum, point) => sum + point.unpricedRequests, 0)).toBe(1);
+	});
+
+	it("prefers a bundled row over the upstream reference card", async () => {
+		await initDb();
+		// This gateway row and the proxy reference the id resolves to list
+		// different prices; the bundled row must price the request.
+		const provider = "aiand";
+		const modelId = "openai/gpt-oss-120b";
+		const stats = createCodexGptStats("bundled-exact");
+		stats.provider = provider;
+		stats.model = modelId;
+		stats.api = "openai-completions";
+
+		insertMessageStats([stats]);
+
+		const bundled = getBundledModel(provider, modelId);
+		const reference = resolveModelReference(modelId, getBundledModelReferenceIndex());
+		if (!bundled || !reference) throw new Error("Expected a bundled row and a reference for the same id");
+		// Precondition: the two cards disagree, so the assertion can tell them apart.
+		expect(bundled.cost.input).not.toBe(reference.cost.input);
+
+		const stored = getRecentRequests(1)[0];
+		expect(stored?.costUnpriced).toBe(false);
+		expect(stored?.usage.cost.total).toBeCloseTo(
+			(bundled.cost.input / 1_000_000) * 1000 +
+				(bundled.cost.output / 1_000_000) * 500 +
+				(bundled.cost.cacheRead / 1_000_000) * 200,
+			8,
+		);
 	});
 
 	it("backfills existing zero-cost subscription rows on database init", async () => {

@@ -644,6 +644,44 @@ describe("buildSessionTrace", () => {
 		expect(summary.unpricedRequests).toBe(1);
 	});
 
+	it("marks a model with no rate card anywhere as unpriced instead of free", async () => {
+		const projectDir = path.join(getSessionsDir(), PROJECT);
+		await fs.mkdir(projectDir, { recursive: true });
+		const file = path.join(projectDir, "1700000000003_custom-provider.jsonl");
+		const entries: unknown[] = [
+			{ type: "title", v: 1, title: "Custom" },
+			{ type: "session", version: 3, id: "s", timestamp: iso(T), cwd: "/tmp/proj" },
+			{
+				type: "message",
+				id: "a1",
+				parentId: null,
+				message: {
+					role: "assistant",
+					model: "acme-private-llm-v2",
+					provider: "okd",
+					api: "openai-completions",
+					timestamp: T,
+					stopReason: "stop",
+					content: [],
+					usage: {
+						input: 100,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 100,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+				},
+			},
+		];
+		await Bun.write(file, entries.map(entry => JSON.stringify(entry)).join("\n"));
+		const { summary } = await buildSessionTrace(file);
+		expect(summary.requests).toBe(1);
+		expect(summary.totalTokens).toBe(100);
+		expect(summary.costTotal).toBe(0);
+		expect(summary.unpricedRequests).toBe(1);
+	});
+
 	it("rejects paths outside the sessions root", async () => {
 		await writeFixture();
 		await expect(buildSessionTrace("/etc/passwd.jsonl")).rejects.toThrow(TracePathError);
