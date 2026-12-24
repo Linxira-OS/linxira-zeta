@@ -69,17 +69,17 @@ mailbox.
 
 ## Messaging rules
 
-### Subagents message only their spawning main
+### Agents message peers within the permitted scope
 
-A subagent may message exactly one peer: the main agent that spawned it
-(nested subagents walk up the parent chain to that root main). It can never
-message another main, another subagent, or an address in another workspace.
-Broadcast is not available to subagents. The delivery path enforces this, so
-the restriction is not just a tool-prompt convention.
+A subagent is not restricted to its spawning main for communication. Agents in
+the same workspace may message one another through the local registry, including
+sibling subagents. Cross-workspace delivery uses the mesh and must pass both
+workspace gears. Parent-child ownership still controls spawning, interruption,
+revival and result collection, but it does not create a communication monopoly.
 
-A subagent message to its spawning main is always delivered, even when that
-workspace's gears are `closed`: the rule above is the only permission a
-subagent has.
+Broadcast remains a main-agent operation. A subagent can send direct messages to
+any visible peer allowed by the current workspace and runtime boundary. A message
+to the spawning main remains the normal result path and is always allowed.
 
 ### Workspace gears
 
@@ -104,8 +104,8 @@ The gears, from closed to open:
 
 Both directions must permit a call: the sender's outbound gear **and** the
 target's inbound gear. A permissive sender therefore cannot bypass a `closed`
-target. Same-workspace messaging is structural — a main may always reach its
-own subagents, and a subagent may always reach its spawning main.
+target. Same-workspace parent-child messaging remains structural. Other peer
+messages use the registry and gear checks.
 
 Every repository starts **`open`** in both directions (2026-11-07 ruling), and
 a repository can tighten either gear in its own project settings. The

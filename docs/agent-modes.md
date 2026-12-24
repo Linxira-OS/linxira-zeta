@@ -122,12 +122,15 @@ each bot session are main agents in this sense.
 A **subagent** is a child agent spawned by `task`, Vibe, or an eval
 `agent()`/`workpool()` call. It has its own session and tools, but:
 
-- it may message only the main agent that spawned it (nested children walk up
-  to that root main);
-- it cannot message another main, another subagent, or another workspace, and
-  it cannot broadcast;
+- parent-child ownership controls its lifecycle and result collection;
+- it may message visible same-workspace peers, including sibling subagents;
+- it may message agents in another workspace when the mesh is enabled and both
+  workspace gears allow the call;
+- it cannot broadcast;
 - it never receives IM/channel tools (`channel_send`, `workspace_run`,
-  `im_control`) or plugin management.
+  `im_control`). A first-level Team persona may receive `plugin_manager` for
+  its own scoped development pack; nested or unbound workers cannot manage
+  plugins, and installed-plugin changes remain a main-agent or user action.
 
 ### External binding — channel + chat → target
 

@@ -14,13 +14,14 @@
 
 ## 1. 方向与上游
 
-Zeta 的运行时是 OMP 下游发行版；终端呈现层是 Wave Terminal 下游，并以
+Zeta 的运行时源自 OMP 的 19.3.0 分叉；终端呈现层是 Wave Terminal 下游，并以
 Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作流、内部
-`@linxiraos/*` 包名刻意跟随 OMP，保证上游更新可合并。上游角色固定：
+`@linxiraos/*` 包名刻意跟随 OMP，便于阅读、对照和手工移植，不承诺上游更新可以合并。
+上游角色固定：
 
 | 上游 | 角色 |
 |---|---|
-| OMP（`omp-upstream`） | 运行时树；**只按官方 release tag 集成**（§6）；19.3.0 分叉后冻结（最后一棵完整上游树）见 ADR-0108 |
+| OMP（`omp-upstream`） | 运行时只读参考树；19.3.0 是最后一棵完整上游树，之后不再把上游提交、测试或整树变更并入 Zeta，见 ADR-0108 |
 | Wave Terminal（`wavetermdev/waveterm`） | **Zeta Terminal**：`terminal/` 的 Apache-2.0 快照；按 `terminal/ZETA-FORK.md` 的 named snapshot 导入，不复用其 Git 历史 |
 | TermIDE（`termide/termide`） | `zetaide` 与内置编辑器的 vendored 上游；按自己的 release tag 独立同步（`termide/VENDOR.md`） |
 | Pi（`pi-upstream`） | 语义移植来源；永不直接 merge（`port/pi/<scope>` 分支） |
@@ -39,6 +40,17 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 （`temp/<topic>`）。**必须在仓库路径内**，绝不用系统临时目录（重启即清空）。
 
 ## 2. 产品不变量（有门禁的部分自动拦，其余靠自觉）
+
+- **Agent 自主性是默认组织原则。** Zeta 不把三省六部、企业部门或项目管理层级
+  映射成运行时制度。main 或 root agent 是会话根、生命周期锚点和结果整合点，不是
+  隐藏管理者。worker、persona、role 都表示任务契约与能力范围，不表示职位。Agent
+  在自己的 workspace、scope、lease 和预算内可以直接发现、拆解、执行、通信，并创建
+  会话级脚手架或插件。系统只强制安全、隔离、资源、可恢复性、不可逆外部副作用和
+  结果验收。不得新增第二调度器、隐藏管理层或仅因层级而拥有的权限。依 ADR-0112，
+  每个 group/round 可有一个明确、临时的功能协调者，负责当前轮次的路由和计划；它不
+  拥有其他会话，也不取得额外权限，计划仍按该 ADR 由用户确认。
+  任何 `main-only` 或按嵌套深度限制的规则，都必须指出具体的安全、数据、生命周期或
+  外部副作用原因，并优先表达为能力、scope、lease 或预算约束。
 
 - **YOLO 是默认。** `tools.approvalMode` 默认 `yolo`
   （`packages/coding-agent/src/tools/settings.ts`；`tools/approval.ts` 未设置时也回退
@@ -194,6 +206,10 @@ Risks 之类填充是噪声。计划文件写进会话 artifacts（`local://` �
 - **2026-11-17 用户裁决：后续开发集中在 `main`。** 根 checkout 保持在 `main`，由主代理
   统一编辑、验证、提交与整合；开工先查 `git rev-parse --abbrev-ref HEAD` +
   `git status --porcelain`，保留已有未提交改动，不再默认创建长期 feature/integration 分支。
+- **整合所有权不等于运行时管理层级。** 根 checkout 的主会话只负责 `main` 工作树的
+  写入和最终验证。子代理在自己的 worktree 或明确的写入 scope 内自主推进，不需要等待
+  主会话批准日常判断或逐步汇报。只有跨 scope、凭据、外部发送、发布和不可逆契约才
+  需要升级到用户或明确的 Host 边界。
 - 子代理需要独立写代码时仍自建短命 worktree：
   `git worktree add temp/<topic> -b <branch> refs/heads/main`；**不推、不合并 `main`、
   不打 tag、不改根 checkout**。主代理回收独有增量与证据后安全清理。

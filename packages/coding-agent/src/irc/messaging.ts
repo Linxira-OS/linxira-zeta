@@ -41,7 +41,7 @@ export async function executeSend(
 		const sender = registry.get(senderId);
 		if (sender?.kind === "sub" && sender.parentId !== undefined) {
 			return coordinationErrorResult(
-				"Only the main agent can broadcast; broadcast is not available to subagents, which may only message the main agent that spawned them.",
+				"Only the main agent can broadcast; subagents may still send direct messages to visible peers allowed by the runtime scope.",
 				{ op: "send", from: senderId, to },
 			);
 		}

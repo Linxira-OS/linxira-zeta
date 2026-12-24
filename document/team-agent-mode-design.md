@@ -4,6 +4,13 @@ Status: implementation target for `1.5.14`; ADR-0091/0092/0093 are the decision
 records. This document describes the intended product shape and the current
 code facts that constrain it. It is not acceptance evidence.
 
+**Current-policy note (2026-12-24):** this is an older design snapshot. Apply
+ADR-0112 for peer collaboration and the functional coordinator boundary,
+ADR-0128 for project/module scopes and write leases, ADR-0147 for preset
+capabilities, and ADR-0184 for current worker lifecycle controls wherever this
+text differs. A coordinator is a temporary function for one group/round, not a
+rank or authority over other sessions.
+
 ## 1. Team is a primary surface
 
 Coding mode and Vibe mode are one conversation plus workers. Team mode is a
@@ -110,6 +117,10 @@ context, not an always-running agent.
 
 ### Main agent creates first-level roles
 
+This is the current Host write path for persistent Team persona data, not a
+manager rank. The first-level limit is a lifecycle and isolation boundary; it
+does not grant the main agent authority over unrelated sessions or their work.
+
 The Team main agent may, on the user's behalf, create a new first-level persona
 and its initial identity pack. It must create the pack as versioned data and
 record it in the Team database, not silently inject a prompt. The user can edit,
@@ -197,6 +208,12 @@ Agents can proactively post text, images and files to a Team room or DM.
 Only a **first-level Team child** may hold `external.listen`; nested workers
 cannot open IM or external bridges.
 
+The first-level boundary in this proposal is a lifecycle scope, not a role
+privilege. The channel adapter remains Host/serve-owned, and an agent's listener
+subscription needs an explicit source-scoped Host grant. It cannot create a
+second machine-level owner for an external account or gain external-send
+authority from its persona.
+
 - The main agent or user grants a capability with source (IM room, Git/PR feed,
   OA ticket feed), filter and delivery policy.
 - A liaison may be listen-only. It must record @mentions and required events even
@@ -210,27 +227,30 @@ cannot open IM or external bridges.
 
 ## 8. Midstream input and Team plans
 
-Every user message added while a Team turn runs enters one intake path:
+Every user message added while a Team turn runs enters one durable routing path.
+The path is a delivery contract, not a designated intake office or exclusive
+gatekeeper. Any visible participant may act within its own scope:
 
-1. designated intake/verifier or coordinator receives;
+1. the room router delivers according to DM/group mention rules;
 2. classify as answer, plan change, new work or external event;
 3. acknowledge, update durable plan/task;
-4. route the delta to main or the responsible member.
+4. the responsible participant handles the delta directly or contacts peers.
 
 Team plans are a separate object, not the coding-agent Plan/Ask flow:
 
 ```text
 TeamPlan
-  id, teamId, coordinatorId, originMessageId
+  id, teamId, coordinatorId?, originMessageId
   steps[]:
     id, title, owner, task, dependsOn
     inputs, deliverables, acceptance, maxFixRounds
   budget, permissions, status
 ```
 
-The coordinator produces the plan; the user confirms, or the main confirms only
-under an explicit policy the user configured. Pause/resume/replan/per-step
-review/fix rounds are durable program state.
+When a group uses a coordinator, that participant proposes the plan for that
+group/round. The user confirms before dispatch, as required by ADR-0112. The
+coordinator has no standing authority outside the round. Pause/resume/replan/
+per-step review/fix rounds are durable program state.
 
 ## 9. Current Team paths and long-term text
 
@@ -290,10 +310,11 @@ Split policy:
 
 ## 11. PiBot reference and Zeta boundary
 
-Borrow from PiBot: named role packs, coordinator plan confirmation, per-bot
-policy, durable plans, headless brain. Keep Zeta's existing Vibe/Team worker
-substrate, one Host/session identity (ADR-0088), global/project model roles
-(ADR-0082), and no second Electron/runtime or `pi` dependency.
+Borrow from PiBot: named role packs, a per-group/round functional coordinator
+with user-confirmed plans, per-bot policy, durable plans, and a headless brain.
+Keep Zeta's existing Vibe/Team worker substrate, one Host/session identity
+(ADR-0088), global/project model roles (ADR-0082), and no second
+Electron/runtime or `pi` dependency.
 
 The current `docs/team.md` "no team-wide agent / pull queue" remains true for the
 legacy Team database until a later accepted implementation ADR supersedes it.

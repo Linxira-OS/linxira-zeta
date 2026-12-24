@@ -14,6 +14,13 @@ The durable register is [`document/requirements-ledger.md`](../../requirements-l
 The decision register is [`document/adr/README.md`](../../adr/README.md). This file
 defines how work moves between them.
 
+This is a repository-development workflow, not a runtime org chart for Zeta
+agents. `owner`, `reviewer`, `main agent`, and worker are responsibilities for
+scoping or verifying a code change. They do not create persistent rank or grant
+runtime authority. Workers can make ordinary implementation decisions inside
+their accepted scope; the integration owner keeps the shared worktree coherent
+and records evidence.
+
 ## 1. Intake: everything enters the ledger
 
 - Every user item MUST enter the ledger as a row before it is acted on, including

@@ -14,12 +14,13 @@
 **来源：`AGENTS.md`（Zeta Direction / Brand Surface Registry）、本批次 spec §13、
 `roadmap.md`（Deferred Queue TUI 套件条）。**
 
-Zeta 是 OMP（oh-my-pi，github.com/Linxira-OS/linxira-zeta）的下游发行版：运行时树、
-包布局、Bun workflow、内部 `@linxiraos/*` 命名**刻意**跟随 OMP，唯一目标是
-上游 release tag 永远可合并。分叉的自由度只留给品牌面与产品面。
+Zeta 是 OMP（oh-my-pi，github.com/Linxira-OS/linxira-zeta）的 19.3.0 分叉：运行时树、
+包布局、Bun workflow、内部 `@linxiraos/*` 命名**刻意**跟随 OMP，目的是便于阅读、
+对照和手工移植。上游更新不再自动或直接合并，分叉后的运行时、呈现层和产品面由
+Zeta 自己维护。
 
-- 为什么：结构跟随是可合并性的前提；产品差异化收拢到少数显式注册的面
-  （品牌注册表、产品前门），合并才不变成每次全树考古。
+- 为什么：结构相近便于阅读、对照和定位手工移植点；它降低理解成本，但不构成
+  上游可合并承诺。分叉后的行为由 Zeta 自己的实现和测试证明。
 
 **平台立场**（`AGENTS.md` 用户批注 + 损伤类别 7）：Linux（Linxira OS，Arch 系）
 一等公民；Windows 开发二等公民；macOS 已整体退出发布面（2026-10-01 裁定，

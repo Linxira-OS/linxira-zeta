@@ -47,49 +47,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `fix/tui-focus-drafts` | fix | 聚焦视图 Esc 保留草稿 + 每视图 draft 所有权/往返（`bab385b243f`） | main/TuiFocusDrafts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/mygo-terminal-render-16` | fix | MyGo 原生终端视口/输入框/弹层/字标与 TSP main-dock-layer 区域布局（`90746be84de`、`07e9d099386`） | main/MyGoRender | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/mygo-start-banner` | feat | MyGo start surface: ZETA lockup + project banner, no aquarium | main/MyGoBanner | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/rich-output-final` | feat | ADR-0170 rich Markdown + sanitizer + `present`（默认关闭）单独抽出的 lane | main/RichOutput | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/android-pages-nav` | feat | Android WebView 菜单 “Sessions” 打开 `/resume`（`HostTarget.pagesUrl` 单元测试 + 文档） | main/AndroidPages | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/zeta-pages-resume` | feat | zeta-pages `/resume` 会话续接页（只读 `history.list`/`conversation.open`，115ca5003e1） | main/PagesResume | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/tsp-sdk-contract-gaps` | feat | TSP swipe/picker aside/line-area-donut-scatter/cite/attachment 渲染与 TUI 文本降级（f590cf8ab87） | main/TspGaps | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/mygo-tsp-sdk-0-1-0` | feat | MyGo trial 改用 TSP-sdk go/tsp v0.1.0 并替换本地 wire 常量 | main/MyGoSdkPin | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/mygo-tsp-pages-closure` | feat | MyGo 原生 TSP 页面闭环：resume/git/team/inspect 页面入口、关闭/重开与层级 | main/MyGoPages | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/mygo-terminal-session-selector` | feat | 终端自有会话选择器：只读 durable Job 列表与原生页（ADR-0196） | main/MyGoSelector | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/update-page-194-core` | feat | ADR-0194 应用内更新核心：状态文件/阶段/进度/restore（`5bbe028afa6`） | main/UpdateCore | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/update-page-194-ui` | feat | ADR-0194 更新页 TUI/TSP 呈现与入口 | main/UpdateUI | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/backend-session-tabs` | feat | 后端共享会话 tab 列表（`822c000aa19`） | main/BackendTabs | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/pages-slash-command-20261220` | feat | `/pages` 与 `zetacode pages` 页面入口 | main/PagesSlash | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/plugin-session-core` | fix | 插件会话核心修复（`822c000aa19`） | main/PluginSession | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/session-mode-handoff` | feat | 会话模式切换/交接（`822c000aa19`） | main/ModeHandoff | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/status-session-isolation-20261220` | fix | 会话状态隔离修复（`822c000aa19`） | main/StatusIsolation | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/tui-clickable-actions` | fix | Audit TUI overlay footers and make action hints clickable across TSP/TUI pages | main/TuiClickableOverlays | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/tui-focus-drafts` | fix | Focused-subagent views keep their own composer draft (text/chips/images per view); focused Esc no longer destroys a draft | main/TuiFocusDrafts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `docs/adr-15-queue-governance` | docs | 记录 ADR-0128/0092/0094/0114/0147 进入 1.5 主线队列，接受 ADR-0114 范围并同步台账/ADR 索引 | main/Governance | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/team-catalog-identity-128-92` | feat | ADR-0128 Team projects/modules/role catalog + ADR-0092 五层身份组装 | main/TeamCatalog | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/team-persona-packs-94` | feat | ADR-0094 persona-scoped plugin packs 与审计/隔离 | main/TeamPersona | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/im-memory-scopes-114` | feat | ADR-0114 persona/conversation/DM memory scopes + dreaming 门禁 | main/MemoryScopes | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/agent-presets-roles-147` | feat | ADR-0147 presets/roles 补完与安全边界 | main/PresetsRoles | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/rich-output-tsp` | feat | Rich Markdown 安全解析/降级与 TSP 原生渲染 | main/RichTsp | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/rich-output-present` | feat | Rich 多模态附件、`present` 工具（默认关闭）与 artifact preview | main/RichPresent | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
-| `feat/mygo-parallel-native-20261220` | feat | MyGo native P2–P6 parallel slice: one bounded parity gap with Go tests | main/MygoParallel | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/safe-attach-service-20261220` | fix | Service restart drain/loopback and `backend off` full work-state drain | main/ServiceSafety | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/hex-topology-20261220` | feat | Read-only interactive hexagonal Team topology and bounded message arcs | main/HexTopology | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-resource-backend` | feat | ADR-0187 backend resource scopes: pid/status contract, Linux systemd scope, Windows Job Object, limits RPC | main/ResourceBackend | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-resource-ui` | feat | Native Terminal tab resource hover panel, process attribution, limit editor | main/ResourceUI | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-tab-animation` | feat | Animated tab border/hover and horizontal active indicator | main/TabAnimation | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-notes-notebook` | feat | Built-in Notes and Notebook blocks | main/NotesNotebook | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-kanban-canvas` | feat | Built-in Kanban and Canvas blocks | main/KanbanCanvas | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/terminal-database` | feat | Built-in database viewer block | main/DatabaseView | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/update-page-194-core` | feat | ADR-0194/REQ-278 backend core: versioned update status v1/v2, verifying/method/detail progress, one bounded restore point, detached restore worker, install-lock suppression | main/UpdatePageCore | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/update-page-194-ui` | feat | ADR-0194/REQ-278 in-app `zeta.update` page/overlay: phases with bytes/speed/ETA or honest indeterminate steps, install/restore/restart actions, busy-lock refusal, start-screen and welcome entry, EN/zh-CN strings | main/UpdatePageUi | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/terminal-grid-growth` | fix | Resize the PTY only on a real grid change; dedupe `Conn.Resize`；测试固定按键零 termsize（`c3285c69ff8`，已并 main） | main/GridGrowth | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/settings-env-editor` | feat | 设置「模型」页直接编辑 `models.yml` 与掩码 `.env`（`9ffadd6866f`，已并 main） | main/SettingsEnv | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `feat/remote-hosts-ui` | feat | Remote SSH 主机增删改 + 只读 `remote.hosts.list` 页面与手机入口（`c1517cd4513`，已并 main） | main/RemoteHosts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/pty-controller-fixes` | fix | PTY controller 侧：同尺寸去重、resize 合并、shell 退出标记、malformed offset（进行中） | main/PtyController | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
-| `fix/pty-native-fixes` | fix | PTY native 侧：transport 生命周期、restart 重置、offset 重同步、termSizes 并发、输入队列不致命（进行中） | main/PtyNative | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
 
+
+| `fix/cwd-mode` | fix | ADR-0198：attached `/cd` 与路径点击改为连接会话切换（reattach/新建），standalone 保持工作路径门 | main/CwdMode | 2026-12-24 | 合入后删，删前记 SHA |
+| `fix/ui-start-footer` | fix | 起始页隐藏滚动条/侧边栏；回答页脚单 copy 图标 + 右侧 branch Fork | main/UiStartFooter | 2026-12-24 | 合入后删，删前记 SHA |
+| `fix/stats-unpriced` | fix | 缺失 catalog 价格时标记 unpriced，不再静默 $0 | main/StatsUnpriced | 2026-12-24 | 合入后删，删前记 SHA |
 
 ## 已退役（删除前登记）
 
@@ -443,6 +405,101 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/report-tui` | `da27494b1b0727e93041a8e58f74627758de570d` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
 | `perf/large-session-load` | `22819ef5d3852589d20952088966b5a683a85b52` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
 | `perf/plugin-roots-resolution-cache` | `35767d329aad18cf4dafd31730dee21a1a15dc1b` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+
+
+### 2026-12-24 已合并分支与 worktree 清理
+
+本轮删除 89 条已并入 `main` 的本地分支与 83 个 worktree 目录；远端分支与 `dev/*` 未动。
+未提交改动已按 worktree 归档到 `temp/wt-evidence-2026-12-24/`（补丁 + status），删除前未丢数据。
+
+| 分支 | SHA | 退役日期 | 原因 |
+|---|---|---|---|
+| `chore/zeta-delegation` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/zeta-delegation.patch` |
+| `docs/adr-15-queue-governance` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/adr-15-queue-governance.patch` |
+| `docs/next-governance` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/next-governance.patch` |
+| `feat/agent-presets-roles-147` | `2e199326d0a` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/agent-presets-roles-147.patch` |
+| `feat/android-pages-nav` | `70ec7feb9d7` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/android-pages-nav.patch` |
+| `feat/backend-session-tabs` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/backend-session-tabs.patch` |
+| `feat/hex-topology-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/hex-topology-20261220.patch` |
+| `feat/im-memory-scopes-114` | `81add09534d` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/im-memory-scopes-114.patch` |
+| `feat/mygo-parallel-native-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-parallel-native-20261220.patch` |
+| `feat/mygo-start-banner` | `38f354bea6f` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-start-banner.patch` |
+| `feat/mygo-terminal-session-selector` | `d3ad2e1cab5` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-terminal-session-selector.patch` |
+| `feat/mygo-tsp-pages-closure` | `a0af608db40` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-tsp-pages-closure.patch` |
+| `feat/mygo-tsp-sdk-0-1-0` | `dfa3b8b91df` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-tsp-sdk-0-1-0.patch` |
+| `feat/mygo-ui` | `1018aa83b73` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-ui.patch` |
+| `feat/opencode-start-screen` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/opencode-start-screen.patch` |
+| `feat/pages-slash-command-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/pages-slash-command-20261220.patch` |
+| `feat/plugin-html-page` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/plugin-html-page.patch` |
+| `feat/plugin-overlay-ui` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/plugin-overlay-ui.patch` |
+| `feat/remote-hosts-ui` | `c1517cd4513` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/remote-hosts-ui.patch` |
+| `feat/resume-usage-metrics` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/resume-usage-metrics.patch` |
+| `feat/rich-output-final` | `f349e9b4175` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/rich-output-final.patch` |
+| `feat/rich-output-present` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/rich-output-present.patch` |
+| `feat/rich-output-tsp` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/rich-output-tsp.patch` |
+| `feat/session-mode-handoff` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/session-mode-handoff.patch` |
+| `feat/settings-env-editor` | `9ffadd6866f` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/settings-env-editor.patch` |
+| `feat/team-catalog-identity-128-92` | `da078ad1751` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/team-catalog-identity-128-92.patch` |
+| `feat/team-persona-packs-94` | `80e255aceea` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/team-persona-packs-94.patch` |
+| `feat/terminal-database` | `e0a51f42a09` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-database.patch` |
+| `feat/terminal-kanban-canvas` | `e85a476e62f` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-kanban-canvas.patch` |
+| `feat/terminal-notes-notebook` | `048db58491d` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-notes-notebook.patch` |
+| `feat/terminal-resource-backend` | `c2d74e03a50` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-resource-backend.patch` |
+| `feat/terminal-resource-ui` | `7cb540a56c9` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-resource-ui.patch` |
+| `feat/terminal-tab-animation` | `726bccdc9d4` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-tab-animation.patch` |
+| `feat/tsp-sdk-contract-gaps` | `f590cf8ab87` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/tsp-sdk-contract-gaps.patch` |
+| `feat/update-page-194-core` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/update-page-194-core.patch` |
+| `feat/update-page-194-ui` | `26b4e215e59` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/update-page-194-ui.patch` |
+| `feat/zeta-core` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/zeta-core.patch` |
+| `feat/zeta-pages-resume` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/zeta-pages-resume.patch` |
+| `fix/1.5.37-archive-replay` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-archive-replay.patch` |
+| `fix/1.5.37-audio-side-context` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-audio-side-context.patch` |
+| `fix/1.5.37-cache-warmer` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-cache-warmer.patch` |
+| `fix/1.5.37-catalog-claude56` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-catalog-claude56.patch` |
+| `fix/1.5.37-catalog-providers` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-catalog-providers.patch` |
+| `fix/1.5.37-eval-handles` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-eval-handles.patch` |
+| `fix/1.5.37-mcp-oauth-scheme` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-mcp-oauth-scheme.patch` |
+| `fix/1.5.37-mcp-schema` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-mcp-schema.patch` |
+| `fix/1.5.37-peer-addressing` | `f290cfa0e23` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-peer-addressing.patch` |
+| `fix/1.5.37-peer-mesh-core` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-peer-mesh-core.patch` |
+| `fix/1.5.37-quiet-usage` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-quiet-usage.patch` |
+| `fix/1.5.37-resume-unanswered` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-resume-unanswered.patch` |
+| `fix/1.5.37-settings-toolactivity` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-settings-toolactivity.patch` |
+| `fix/1.5.37-tools-a` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-tools-a.patch` |
+| `fix/1.5.37-tools-b` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/1.5.37-tools-b.patch` |
+| `fix/cd-picker-render` | `fe6850b8abe` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/cd-picker-render.patch` |
+| `fix/data-integrity-small` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/data-integrity-small.patch` |
+| `fix/lsp-shared-startup-cancel` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/lsp-shared-startup-cancel.patch` |
+| `fix/main-ci` | `1e482546baa` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/main-ci.patch` |
+| `fix/mygo-git-ssh-integration` | `4ce020b7e2e` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-git-ssh-integration.patch` |
+| `fix/mygo-terminal-render-16` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-terminal-render-16.patch` |
+| `fix/next-subagent-main` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/next-subagent-main.patch` |
+| `fix/next-team-vibe` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/next-team-vibe.patch` |
+| `fix/next-tui-chrome` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/next-tui-chrome.patch` |
+| `fix/next-tui-rich` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/next-tui-rich.patch` |
+| `fix/notify-osc99-noise` | `e9ca00bc3f0` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/notify-osc99-noise.patch` |
+| `fix/omp-v19-8-6-verify` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/omp-v19-8-6-verify.patch` |
+| `fix/plugin-session-core` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/plugin-session-core.patch` |
+| `fix/pty-controller-fixes` | `3c9215996d2` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/pty-controller-fixes.patch` |
+| `fix/pty-native-fixes` | `315e7e389ce` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/pty-native-fixes.patch` |
+| `fix/resume-stable-order-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/resume-stable-order-20261220.patch` |
+| `fix/safe-attach-service-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/safe-attach-service-20261220.patch` |
+| `fix/snapcompact-frame-budget` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/snapcompact-frame-budget.patch` |
+| `fix/status-compaction-display-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/status-compaction-display-20261220.patch` |
+| `fix/status-session-isolation-20261220` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/status-session-isolation-20261220.patch` |
+| `fix/team-honeycomb-accept` | `0c174b0147c` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/team-honeycomb-accept.patch` |
+| `fix/team-mode-exit` | `38602fdbbe3` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/team-mode-exit.patch` |
+| `fix/terminal-grid-growth` | `c3285c69ff8` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/terminal-grid-growth.patch` |
+| `fix/tsp-page-close-parity` | `03b9fd5b440` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/tsp-page-close-parity.patch` |
+| `fix/tui-clickable-actions` | `21ff139615a` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/tui-clickable-actions.patch` |
+| `fix/tui-focus-drafts` | `bab385b243f` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/tui-focus-drafts.patch` |
+| `fix/wait-self-deadlock-audit` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/wait-self-deadlock-audit.patch` |
+| `model-config-unify` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/model-config-unify.patch` |
+| `modeler-preset` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/modeler-preset.patch` |
+| `mygo-beta15` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/mygo-beta15.patch` |
+| `omp-v19-8-6-lsp-restart` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/omp-v19-8-6-lsp-restart.patch` |
+| `stream-truncation-retry` | — | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/stream-truncation-retry.patch` |
+| `trial-shared-config` | `93bb631e97f` | 2026-12-24 | 已并入 main（ancestor 校验），worktree 与本地分支已删；未提交内容归档于 `temp/wt-evidence-2026-12-24/trial-shared-config.patch` |
 
 ## 定期动作
 

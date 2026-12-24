@@ -176,8 +176,9 @@ Resident 规则：
 
 - 归属仍是某个仓库/主代理；权限、tracking/taste/memory 按 home repo 隔离。
 - Room 只是成员资格，不改父子权限。
-- 消息由 Room 宿主中转；子代理回复给宿主。这样不必放宽“子代理只能找
-  spawning main”的全局规则。
+- Room 宿主负责群组成员、持久化顺序和重连投递；Room 是群聊与共享历史的路径，
+  不限制 Agent 在运行时许可范围内直接联系可见同级。父子关系仍管理 spawn、
+  interrupt、revive 和结果收集，不垄断消息通道。
 - 空闲可 park；parked 不耗模型；消息到来再 revive。
 - 一个 resident 有一个 home Room，可受邀加入其他 Room；跨 Room 不自动传播。
 - 不要把所有子代理都 resident；只显式提升/创建。
