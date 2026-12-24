@@ -269,6 +269,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 代码该放哪个目录、包与插件布局 | `document/agents/surface/code-locations.md`、`document/agents/surface/packages.md` |
 | 外部页面 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/pages-host/index.ts`、`document/agents/surface/web-app-performance.md` |
 | 共享视觉 token / 主题存储（TUI/TSP/Web/Stats/MyGo） | `document/agents/surface/design-tokens.md` |
+| 标签层级（Terminal tab / 会话标签条 / 页面导航）或要改标签渲染 | `document/agents/surface/tab-layers.md` |
 | 分支 / 推送 / 整合批次 / worktree | `document/agents/workflow/branches.md` |
 | 发布链、tag、更新日志、版本线 | `document/release.md`、`document/agents/workflow/release-publish.md` |
 | 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robomp.md` |

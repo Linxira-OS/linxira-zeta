@@ -36,6 +36,7 @@
 | `surface/code-locations.md` | 不确定代码该落哪个目录 | `retired/web-app/`（渲染器）/ `pages-host/`（`/api/v1/*`）/ `pages-web-app.ts`（静态服务）/ gateway / channel / main / termide 归属、依赖方向、退役前的内嵌架构、上游面 vs Zeta 自有面 |
 | `surface/surfaces.md` | 不确定某功能属于哪个产品面 / 名字对不对 | 三个产品面（`zetacode` / `zetaide` / Zeta Terminal）的入口、形态、代码落点与发布线；「不存在 Rust UI」、旧名 `zetawork` 的确切含义 |
 | `surface/packages.md` | 查包职责、插件目录约定 | 包清单表、`plugins/` 两层结构 |
+| `surface/tab-layers.md` | 分不清一级标签、二级会话标签、页面导航，或要改标签渲染 | L1 Terminal tab / L2 Session tab strip / L3 Page nav 的名称、所有者、单一渲染规则 |
 | `surface/design-tokens.md` | 改 TUI/TSP/Web/外部页面/Stats/MyGo 的视觉 token 或主题存储 | 共享语义 token/尺度、`zeta.theme` 契约与旧键迁移、各表面允许的私有调色板例外 |
 | `surface/web-app-performance.md` | 要测渲染器性能 / 复现前后对比 | `retired/web-app` 测量协议：六项基线指标、perf harness 的构建与启动、数字记录格式 |
 | `workflow/branches.md` | 开工前 / 推送前 / 清理 worktree | 并行子代理流程、feature branch、内部整合批次（一次推）、`dev/*`、工作树纪律、`temp/` 与安全清理 |

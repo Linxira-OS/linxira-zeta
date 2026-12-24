@@ -14,7 +14,7 @@ owns the TSP contract. The runtime tree is fixed at OMP
 ## Current upstream intake pointer
 
 - **Runtime baseline:** OMP `v19.3.0`; frozen by ADR-0108. No upstream tree/tag/PR is a source.
-- **Last upstream release reviewed:** `v19.8.9` (published 2026-12-22T02:20:57Z).
+- **Last upstream release reviewed:** `v19.8.14` (published 2026-12-24T04:57:55Z); intake recorded as R-19.
 - **Current migration batch:** OMP `v19.8.7`–`v19.8.9` → Zeta **1.5.37**, recorded by
   [ADR-0190](adr/0190-omp-19-8-7-19-8-9-migration-for-1-5-37.md) and R-18 below.
 - **Not yet fully itemized:** the `v19.8.5`/`v19.8.6` intake remains `[~]` in R-17; do not
@@ -160,8 +160,28 @@ Terminal + Linux suite, not the protocol alone.
 | R-16 | 2026-12-19 | 19.8.3/19.8.4 安全/工具项复核 | v19.8.3–v19.8.4 | 定位 5 个真实缺口（__zeta_fn 页面数据信任、MCP OAuth scheme、browser relay 注册、Windows smart quotes、auth broker token race）；其余等效/不适用/展示 lane；拆 Slice A/B | `[~]` |
 | R-17 | 2026-12-21 | Owner 查看 OMP 当前更新到多少 | v19.8.5–v19.8.6 release notes；基线仍为 v19.3.0（ADR-0108/0115） | GitHub 最新 published release 为 `v19.8.6`（2026-12-20T03:48:12Z），标签列表含 `v19.8.5`；19.8.5/19.8.6 尚未逐项完成只读 intake 分类与 B/C 表登记 | `[~]` |
 | R-18 | 2026-12-22 | Owner 复核 OMP 19.8.6 之后更新，并要求先汇报设置/样式与 Codex/OpenCode 调研 | v19.8.7–v19.8.9；v19.8.5 为 tag-only；基线仍为 v19.3.0（ADR-0108/0115） | 最新 published release 为 `v19.8.9`（2026-12-22T02:20:57Z）；已保存 19.8.6–19.8.9 release notes 与 repo tree 于 `temp/refs/`。初筛：高价值修复候选为循环 fallback、MCP 项目配置/Exa 隔离、MCP Unicode schema、后台 shell 输出留存、eval handle 留存、memory 跨项目、远端压缩/缓存生命周期、音频上限与 compaction 目标模型限制、history 修复与 resume 未答工具调用、LSP 行定位/取消、SQLite `+`、write 格式化漂移、RPC/ACP 事件补齐；功能候选为 `task.capEffortAtParent`、`modelRoleStorage: session`、`thinkingTitles`、aside fold、RPC `/loop`/`/goal`/`todo_updated`/`dictation_levels`。catalog/Stencil/SubQ/Neuralwatt/Grok/Opus 5.6 数据、Tern 展示层与 Agent 无模型 breaking API 不进入手工迁移；待 owner 选定后落 B/C 行与实现 | `[~]` |
+| R-19 | 2026-12-24 | Owner: pi-ai/pi-agent 是否随上游更新；新模型/服务商与别名不识别（DeepSeek flash / V4.1 Flash / 1214 快照） | v19.8.10–v19.8.14 release notes（基线仍 v19.3.0，ADR-0108） | 只读 intake 完成，逐项见 F 表；结论：不整包升级，按模型/provider 缺口手工移植；待 owner 批准计划 | `[~]` |
 
-### B. 关键修复与兼容项统一表（19.4–19.8.4）
+### F. v19.8.10–v19.8.14 intake (2026-12-24, read-only)
+
+Baseline remains OMP v19.3.0 (ADR-0108). These rows are release-note intake only; no upstream
+source, test or patch was imported. Status: `[ ]` not started, `[~]` planned/intake, `[x]` implemented.
+
+| ID | 上游项 | 价值 | 落点建议 | 状态 |
+|---|---|---|---|---|
+| E-01 | v19.8.10 dated DeepSeek V4.1 Flash snapshots on Alibaba Token Plan get 1M context / 384K output | 高（owner 的 1214 别名直接相关） | `packages/catalog` 日期后缀规则 + `deepseek`/第三方 provider rules | `[~]` |
+| E-02 | 模型 id 归一：大小写/空格/点号 → 连字符；`DeepSeek V4.1 Flash`、`deepseek flash` 识别为 deepseek/flash | 高 | `packages/catalog/src/compat/taxonomy` 前置 normalize + 测试 | `[~]` |
+| E-03 | v19.8.10 Fireworks Nexus provider、Kimi K3.2 Flash、`ollama-systemone` judgment API、role 默认模型换代 | 中 | `packages/catalog` 规则/种子；仅采用 owner 实际使用的 provider 子集 | `[ ]` |
+| E-04 | v19.8.11 恢复 V2 OpenAI/Codex 远程压缩的 `prompt_cache_key` | 高（缓存成本） | `packages/ai` OpenAI/Codex 压缩请求 | `[~]` |
+| E-05 | v19.8.11 catalog 轴 `side-turn-cache` / `handoff-session`；阈值 handoff 复用热缓存 | 中 | `packages/catalog` + `packages/agent` handoff 策略 | `[~]` |
+| E-06 | v19.8.12 文本工具调用默认不执行（`textToolCalls` 显式开关）；`thinkingSavings` 语义 | 高（安全/行为） | `packages/agent` + `packages/ai` | `[~]` |
+| E-07 | v19.8.12 OpenAI Responses thinking token 重复计数修复 | 高（usage 准确性；与 8.1B/12.5B 统计口径相关） | `packages/ai` usage 归一 + 测试 | `[~]` |
+| E-08 | v19.8.13 `Agent.contextTools()`、`doses` 流选项、输出截断工具调用最多重试 3 次 | 中 | `packages/agent` + `packages/ai` | `[ ]` |
+| E-09 | v19.8.13 压缩按 `edit` 补丁跟踪移动/改名文件；读取按实际打开文件分组 | 高（上下文准确性） | `packages/agent/src/compaction` | `[~]` |
+| E-10 | v19.8.14 OpenAI 默认模型改 GPT-6.1 Sol；nix 预构建（不适用仓库） | 低 | `packages/catalog` 默认值 | `[ ]` |
+| E-11 | v19.8.6–19.8.9 未闭合的 R-17 行（`[~]`）继续保持未同步状态 | — | 见 R-17 | `[~]` |
+
+## B. 关键修复与兼容项统一表（19.4–19.8.4）
 
 | 状态 | 价值 | 版本 / 上游定位 | 事项 / 行为 | 怎么迁 / 结论 | 落点 / 测试 / Issue |
 |---|---|---|---|---|---|
