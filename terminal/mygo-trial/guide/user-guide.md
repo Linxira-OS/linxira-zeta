@@ -4,7 +4,7 @@ A short guide for everyday use. Full documentation: <https://linxira-os.github.i
 ## Supported platforms
 - **Windows 10/11 x64**: WebView2, Nushell or PowerShell 7+ (`pwsh.exe`). Windows PowerShell 5.1 and `cmd.exe` are not supported.
 - **Linux x64**: GTK 4 and WebKitGTK 6.0. Nushell is recommended; Bash, Zsh and Fish are also supported.
-- **Full packages** include a matching `zetacode` CLI and `zetaide` beside the Terminal host and prefer them. **Pure packages** omit both and use the matching commands from PATH or system packages (Arch/LinxiraOS may use system packages).
+- **Full packages** include a matching `zetacode` CLI and `zetaide` beside the Terminal host and prefer them. **Pure packages** omit both and use the matching commands from PATH or system packages (Arch/LinxiraOS may use system packages). The MyGo trial shares your `~/.zeta/agent` store with the npm `zetacode` CLI, so providers and sessions stay the same; `-agent-dir` isolates a trial and `-cli` (or `ZETACODE_PATH`) pins the CLI it launches.
 
 ## First launch
 Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a language dropdown that switches the whole shell and persists the choice; reopen the guide any time with `F1`. The starter workspace opens with a terminal and the right-side widget rail. The window uses Zeta Terminal's own top bar, tabs, workspace menu and minimize/maximize/close controls; there is no native menu bar. An empty workspace shows the start surface: the **Project** banner names the workspace (or the Git root) and its branch and working-tree counts when it is a repository; the tooltip carries the full path.

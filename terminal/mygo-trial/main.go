@@ -31,13 +31,23 @@ var fullscreen = mygo.NewEvent[bool]("zeta:fullscreen")
 func main() {
 	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/ (default: <exe>/dist)")
 	profile := flag.String("profile", "", "profile directory (default: the per-user zeta-terminal directory)")
-	agentDir := flag.String("agent-dir", "", "trial-only: Zeta agent data directory whose sessions Resume should list (default: <profile>/agent)")
+	agentDir := flag.String("agent-dir", "", "trial-only: Zeta agent data directory whose sessions Resume should list (default: the user's ~/.zeta/agent store, shared with zetacode)")
+	cli := flag.String("cli", "", "trial-only: zetacode executable agent panes launch (default: ZETACODE_PATH, else the bundled CLI, else PATH)")
 	smoke := flag.Bool("smoke-test", false, "check window/workspace startup in a hidden window and exit")
 	nativeTitlebar := flag.Bool("native-titlebar", false, "use MyGo's hidden title bar with native window controls")
 	legacyWebView := flag.Bool("legacy-webview", false, "roll back to the P1 React renderer in a system WebView")
 	flag.Parse()
 	if dir := strings.TrimSpace(*agentDir); dir != "" {
 		_ = os.Setenv("ZETA_TRIAL_AGENT_DIR", dir)
+	}
+	if path := strings.TrimSpace(*cli); path != "" {
+		// Exported before preferBundledZetacode so -cli wins over the bundled
+		// sidecar, and inherited by wavesrv so agent panes launch it too. wavesrv
+		// runs with the trial profile as cwd, so pin an absolute path.
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		_ = os.Setenv("ZETACODE_PATH", path)
 	}
 	preferBundledZetacode()
 	var err error

@@ -4,7 +4,7 @@
 ## 支持的平台
 - **Windows 10/11 x64**：需要 WebView2，以及 Nushell 或 PowerShell 7+（`pwsh.exe`）。不支持 Windows PowerShell 5.1 和 `cmd.exe`。
 - **Linux x64**：需要 GTK 4 和 WebKitGTK 6.0。推荐 Nushell，也支持 Bash、Zsh 和 Fish。
-- **全家桶安装包**会在 Terminal 宿主旁携带匹配版本的 `zetacode` CLI 与 `zetaide`，并优先使用它们。**纯 Terminal 包**不携带两者，使用 PATH 或系统包提供的匹配命令（Arch/LinxiraOS 可选择系统包）。
+- **全家桶安装包**会在 Terminal 宿主旁携带匹配版本的 `zetacode` CLI 与 `zetaide`，并优先使用它们。**纯 Terminal 包**不携带两者，使用 PATH 或系统包提供的匹配命令（Arch/LinxiraOS 可选择系统包）。MyGo 试用版与 npm `zetacode` CLI 共用 `~/.zeta/agent` 数据目录，provider 与会话保持一致；`-agent-dir` 可隔离试用环境，`-cli`（或 `ZETACODE_PATH`）可指定它启动的 CLI。
 
 ## 首次启动
 启动 Zeta Terminal。新配置首次打开会显示中英文欢迎指南，并带有语言下拉菜单：选择后立即切换整个界面并记住选择；之后可随时按 `F1` 重新打开。起始工作区会打开终端与右侧 Widget 栏。窗口使用 Zeta Terminal 自己的顶部栏、标签页、工作区菜单以及最小化/最大化/关闭按钮，不显示原生菜单栏。空工作区会显示起始面：顶部的**项目**横幅给出工作区名（未命名时用 Git 根目录名），是 Git 工作树时再显示分支与工作树计数；横幅提示里带完整路径。
