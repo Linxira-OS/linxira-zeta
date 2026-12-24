@@ -281,20 +281,26 @@ const (
 	SettingsBrowserSearchDesc          Key = "settings.browserSearchDesc"
 	SettingsTerminalSectionDesc        Key = "settings.terminalSectionDesc"
 	SettingsZetaSectionDesc            Key = "settings.zetaSectionDesc"
-	SettingsZetaModels                 Key = "settings.zetaModels"
-	SettingsZetaModelsDesc             Key = "settings.zetaModelsDesc"
-	SettingsModelsSearch               Key = "settings.modelsSearch"
-	SettingsModelsLoading              Key = "settings.modelsLoading"
-	SettingsModelsEmpty                Key = "settings.modelsEmpty"
-	SettingsModelsUnavailable          Key = "settings.modelsUnavailable"
-	SettingsModelsRefresh              Key = "settings.modelsRefresh"
-	SettingsModelsContext              Key = "settings.modelsContext"
-	SettingsModelsOutput               Key = "settings.modelsOutput"
-	SettingsModelsCost                 Key = "settings.modelsCost"
-	SettingsModelsReasoning            Key = "settings.modelsReasoning"
-	SettingsModelsCopy                 Key = "settings.modelsCopy"
-	SettingsModelsCopied               Key = "settings.modelsCopied"
-	SettingsModelsHint                 Key = "settings.modelsHint"
+	SettingsAgentFilesDescription      Key = "settings.agentFilesDescription"
+	SettingsAgentFilesSave             Key = "settings.agentFilesSave"
+	SettingsAgentFilesSaved            Key = "settings.agentFilesSaved"
+	SettingsAgentFilesSaveFailed       Key = "settings.agentFilesSaveFailed"
+	SettingsAgentFilesUnavailable      Key = "settings.agentFilesUnavailable"
+	SettingsAgentFilesMissing          Key = "settings.agentFilesMissing"
+	SettingsAgentModelsLabel           Key = "settings.agentModelsLabel"
+	SettingsAgentModelsPlaceholder     Key = "settings.agentModelsPlaceholder"
+	SettingsAgentEnvEmpty              Key = "settings.agentEnvEmpty"
+	SettingsAgentEnvValueSet           Key = "settings.agentEnvValueSet"
+	SettingsAgentEnvValueLabel         Key = "settings.agentEnvValueLabel"
+	SettingsAgentEnvValueLabelNamed    Key = "settings.agentEnvValueLabelNamed"
+	SettingsAgentEnvValuePlaceholder   Key = "settings.agentEnvValuePlaceholder"
+	SettingsAgentEnvReplace            Key = "settings.agentEnvReplace"
+	SettingsAgentEnvCancel             Key = "settings.agentEnvCancel"
+	SettingsAgentEnvAdd                Key = "settings.agentEnvAdd"
+	SettingsAgentEnvNewKey             Key = "settings.agentEnvNewKey"
+	SettingsAgentEnvInvalidKey         Key = "settings.agentEnvInvalidKey"
+	SettingsAgentEnvInvalidKeyNamed    Key = "settings.agentEnvInvalidKeyNamed"
+	SettingsAgentEnvHint               Key = "settings.agentEnvHint"
 	SettingsBlockMovedTitle            Key = "settings.blockMovedTitle"
 	SettingsBlockMovedDesc             Key = "settings.blockMovedDesc"
 	SettingsOpen                       Key = "settings.open"
@@ -668,21 +674,27 @@ var catalog = map[string]map[Key]string{
 		SettingsBrowserSearch:              "Search URL",
 		SettingsBrowserSearchDesc:          "Search template used by browser blocks; {query} is replaced by the search text. When this remains the built-in Google template, Chinese uses Bing and English uses Google; custom templates are used as-is.",
 		SettingsTerminalSectionDesc:        "Control terminal sessions, startup behavior, and the system browser engine.",
-		SettingsZetaSectionDesc:            "Control Zeta Code sessions and inspect the model catalog reported by Zeta Code.",
-		SettingsZetaModels:                 "Zeta models",
-		SettingsZetaModelsDesc:             "Providers, context windows and pricing.",
-		SettingsModelsSearch:               "Search models or providers",
-		SettingsModelsLoading:              "Loading models…",
-		SettingsModelsEmpty:                "No matching models.",
-		SettingsModelsUnavailable:          "Could not load Zeta Code models: %s",
-		SettingsModelsRefresh:              "Refresh models",
-		SettingsModelsContext:              "Context %s",
-		SettingsModelsOutput:               "Output %s",
-		SettingsModelsCost:                 "%s in / %s out per 1M tokens",
-		SettingsModelsReasoning:            "Reasoning",
-		SettingsModelsCopy:                 "Copy selector",
-		SettingsModelsCopied:               "Copied",
-		SettingsModelsHint:                 "Use a selector in Zeta Code or paste it into the model picker.",
+		SettingsZetaSectionDesc:            "Control Zeta Code sessions and edit the user-level model configuration files.",
+		SettingsAgentFilesDescription:      "These are the user-level model configuration files that Zeta Code reads: models.yml defines custom providers and models, and .env holds provider keys. Values in .env stay hidden; replace one explicitly to change it.",
+		SettingsAgentFilesSave:             "Save files",
+		SettingsAgentFilesSaved:            "Configuration files saved",
+		SettingsAgentFilesSaveFailed:       "Could not save %s: %s",
+		SettingsAgentFilesUnavailable:      "Could not read the model configuration: %s",
+		SettingsAgentFilesMissing:          "This file does not exist yet; saving creates it.",
+		SettingsAgentModelsLabel:           "models.yml contents",
+		SettingsAgentModelsPlaceholder:     "# Custom providers and models for Zeta Code",
+		SettingsAgentEnvEmpty:              "No variables yet.",
+		SettingsAgentEnvValueSet:           "Set",
+		SettingsAgentEnvValueLabel:         "Value",
+		SettingsAgentEnvValueLabelNamed:    "Value of %s",
+		SettingsAgentEnvValuePlaceholder:   "Value",
+		SettingsAgentEnvReplace:            "Replace",
+		SettingsAgentEnvCancel:             "Cancel",
+		SettingsAgentEnvAdd:                "Add variable",
+		SettingsAgentEnvNewKey:             "KEY",
+		SettingsAgentEnvInvalidKey:         "Variable names use letters, digits, dots, dashes and underscores.",
+		SettingsAgentEnvInvalidKeyNamed:    "%s is not a valid variable name; it uses letters, digits, dots, dashes and underscores.",
+		SettingsAgentEnvHint:               "Values are never shown. Saving keeps untouched values exactly as they are.",
 		SettingsBlockMovedTitle:            "Settings opens in a window",
 		SettingsBlockMovedDesc:             "Use the Settings button to open Terminal and Zeta Code preferences.",
 		SettingsOpen:                       "Open settings",
@@ -1046,21 +1058,27 @@ var catalog = map[string]map[Key]string{
 		SettingsBrowserSearch:              "搜索 URL",
 		SettingsBrowserSearchDesc:          "浏览器区块使用的搜索模板；{query} 会替换为搜索文本。保持内置 Google 模板时，中文默认使用必应、英文使用 Google；自定义模板按原样使用。",
 		SettingsTerminalSectionDesc:        "控制系统终端、启动行为与系统浏览器内核。",
-		SettingsZetaSectionDesc:            "控制 Zeta Code 会话，并查看 Zeta Code 报告的模型目录。",
-		SettingsZetaModels:                 "Zeta 模型",
-		SettingsZetaModelsDesc:             "提供商、上下文窗口与价格。",
-		SettingsModelsSearch:               "搜索模型或提供商",
-		SettingsModelsLoading:              "正在加载模型…",
-		SettingsModelsEmpty:                "没有匹配的模型。",
-		SettingsModelsUnavailable:          "无法加载 Zeta Code 模型：%s",
-		SettingsModelsRefresh:              "刷新模型",
-		SettingsModelsContext:              "上下文 %s",
-		SettingsModelsOutput:               "输出 %s",
-		SettingsModelsCost:                 "输入 %s / 输出 %s（每百万 token）",
-		SettingsModelsReasoning:            "推理",
-		SettingsModelsCopy:                 "复制选择器",
-		SettingsModelsCopied:               "已复制",
-		SettingsModelsHint:                 "在 Zeta Code 中使用该选择器，或粘贴到模型选择器。",
+		SettingsZetaSectionDesc:            "控制 Zeta Code 会话，并编辑用户级模型配置文件。",
+		SettingsAgentFilesDescription:      "这里是 Zeta Code 读取的用户级模型配置文件：models.yml 定义自定义提供商与模型，.env 保存提供商密钥。.env 中的值始终隐藏，需要替换时请显式操作。",
+		SettingsAgentFilesSave:             "保存文件",
+		SettingsAgentFilesSaved:            "配置文件已保存",
+		SettingsAgentFilesSaveFailed:       "无法保存 %s：%s",
+		SettingsAgentFilesUnavailable:      "无法读取模型配置：%s",
+		SettingsAgentFilesMissing:          "该文件尚不存在，保存时会创建。",
+		SettingsAgentModelsLabel:           "models.yml 内容",
+		SettingsAgentModelsPlaceholder:     "# 为 Zeta Code 自定义提供商与模型",
+		SettingsAgentEnvEmpty:              "还没有变量。",
+		SettingsAgentEnvValueSet:           "已设置",
+		SettingsAgentEnvValueLabel:         "值",
+		SettingsAgentEnvValueLabelNamed:    "%s 的值",
+		SettingsAgentEnvValuePlaceholder:   "值",
+		SettingsAgentEnvReplace:            "替换",
+		SettingsAgentEnvCancel:             "取消",
+		SettingsAgentEnvAdd:                "添加变量",
+		SettingsAgentEnvNewKey:             "键名",
+		SettingsAgentEnvInvalidKey:         "变量名只能包含字母、数字、点、短横线和下划线。",
+		SettingsAgentEnvInvalidKeyNamed:    "%s 不是有效的变量名；变量名只能包含字母、数字、点、短横线和下划线。",
+		SettingsAgentEnvHint:               "值不会显示。保存时未修改的值会原样保留。",
 		SettingsBlockMovedTitle:            "设置在窗口中打开",
 		SettingsBlockMovedDesc:             "使用“设置”按钮打开终端与 Zeta Code 偏好设置。",
 		SettingsOpen:                       "打开设置",

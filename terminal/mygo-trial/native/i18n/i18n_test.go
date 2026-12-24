@@ -80,3 +80,41 @@ func TestAgentLanguage(t *testing.T) {
 		t.Fatalf("unknown agent language = %q", got)
 	}
 }
+
+func TestAgentConfigKeysCoverBothLocales(t *testing.T) {
+	keys := []Key{
+		SettingsAgentFilesDescription,
+		SettingsAgentFilesSave,
+		SettingsAgentFilesSaved,
+		SettingsAgentFilesSaveFailed,
+		SettingsAgentFilesUnavailable,
+		SettingsAgentFilesMissing,
+		SettingsAgentModelsLabel,
+		SettingsAgentModelsPlaceholder,
+		SettingsAgentEnvEmpty,
+		SettingsAgentEnvValueSet,
+		SettingsAgentEnvValueLabel,
+		SettingsAgentEnvValueLabelNamed,
+		SettingsAgentEnvValuePlaceholder,
+		SettingsAgentEnvReplace,
+		SettingsAgentEnvCancel,
+		SettingsAgentEnvAdd,
+		SettingsAgentEnvNewKey,
+		SettingsAgentEnvInvalidKey,
+		SettingsAgentEnvInvalidKeyNamed,
+		SettingsAgentEnvHint,
+		SettingsNavZetaModels,
+		SettingsZetaSectionDesc,
+		SettingsUnsaved,
+	}
+	for _, locale := range []string{LocaleEnglish, LocaleChinese} {
+		for _, key := range keys {
+			if text := T(locale, key); text == "" || text == string(key) {
+				t.Errorf("%s is missing in %s", key, locale)
+			}
+		}
+	}
+	if en, zh := T(LocaleEnglish, SettingsAgentFilesSave), T(LocaleChinese, SettingsAgentFilesSave); en == zh {
+		t.Errorf("agent file save label is not translated: %q", en)
+	}
+}
