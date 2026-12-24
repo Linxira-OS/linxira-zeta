@@ -232,8 +232,11 @@ test("the turn footer paints its Copy glyph, metrics and exact title on the term
 		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
 			.rows.map(row => stripEscapes(row).trimEnd())
 			.join("\n");
-		expect(text).toContain("⧉ · Δ 12.4s · 20K tok · 3 steps this turn");
-		expect(text).not.toContain("⧉ · ·");
+		// One footer row: Copy at the left, the metrics centered, Fork at the row's end.
+		const footer = text.split("\n").at(-1)!;
+		expect(footer).toContain("Δ 12.4s · 20K tok · 3 steps this turn");
+		expect(footer.trimStart().startsWith("⧉")).toBe(true);
+		expect(footer.trimEnd().endsWith("⑂")).toBe(true);
 	} finally {
 		transcript.clear();
 	}
@@ -259,6 +262,7 @@ test("the turn footer paints Copy only when both settings are off", () => {
 			.rows.map(row => stripEscapes(row).trimEnd())
 			.join("\n");
 		expect(text).toContain("⧉");
+		expect(text).toContain("⑂");
 		expect(text).not.toContain("tok");
 		expect(text).not.toContain("steps");
 		expect(text).not.toContain("Δ");

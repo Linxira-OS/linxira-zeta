@@ -189,14 +189,21 @@ export class AppFrame {
 	/** Bumped when a non-reactive sidebar source (observer registry, MCP sets) changes. */
 	readonly #sidebarRevision = signal(0);
 	/**
-	 * Whether the side rail is actually drawn this frame: `tui.sidebar` is on,
-	 * a session sidebar is mounted, and the terminal is wide enough to keep
-	 * the main column usable. Both Tern and the plain terminal renderer draw
-	 * the rail; the width gate keeps narrow terminals single-column.
+	 * Whether the rail is configured to show: `tui.sidebar` is on, a session
+	 * sidebar is mounted, and the terminal is wide enough to keep the main
+	 * column usable. The width gate keeps narrow terminals single-column. The
+	 * dock keeps the rail's own HUDs out while this holds, even when the start
+	 * screen hides the rail itself.
 	 */
-	readonly sidebarVisible: Accessor<boolean> = computed(
+	readonly #railShown: Accessor<boolean> = computed(
 		() => this.#sidebarEnabled() && this.#sidebar() !== undefined && this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
 	);
+	/**
+	 * Whether the side rail is actually drawn this frame: {@link #railShown}
+	 * and no start screen. Both Tern and the plain terminal renderer draw the
+	 * rail; it returns on the first real turn (or after a `/clear`).
+	 */
+	readonly sidebarVisible: Accessor<boolean> = computed(() => this.#railShown() && !this.startScreen.active());
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
 	readonly frameInterval: Signal<number> = signal(16);
@@ -222,7 +229,14 @@ export class AppFrame {
 	#sessionTabsUnsubscribe: (() => void) | undefined;
 	readonly copyOnSelect: Signal<boolean> = signal(true);
 	readonly wheelLines: Signal<number> = signal(0);
+	/** `tui.scrollbar`: whether the fullscreen transcript may keep a scrollbar lane. */
 	readonly scrollbar: Signal<boolean> = signal(true);
+	/**
+	 * What the renderer draws: the configured lane, minus the start screen. An
+	 * empty conversation has nothing to scroll, so the first screen owns every
+	 * column; the lane returns with the first real turn (or after a `/clear`).
+	 */
+	readonly #scrollbarShown: Accessor<boolean> = computed(() => this.scrollbar() && !this.startScreen.active());
 	readonly exitTranscript: Signal<boolean> = signal(true);
 	readonly fullscreenMouse: Signal<boolean> = signal(true);
 	readonly #shape: Signal<string>;
@@ -331,7 +345,7 @@ export class AppFrame {
 			screen: this.screen,
 			copyOnSelect: this.copyOnSelect,
 			wheelLines: this.wheelLines,
-			scrollbar: this.scrollbar,
+			scrollbar: this.#scrollbarShown,
 			exitTranscript: this.exitTranscript,
 			fullscreenMouse: this.fullscreenMouse,
 			...(this.#terminal?.clock ? { clock: this.#terminal.clock } : {}),
@@ -654,6 +668,7 @@ export class AppFrame {
 			status: this.startScreen.status(),
 			...meta,
 			...(git ? { git } : {}),
+			...(facts?.remotePath ? { remotePath: true } : {}),
 			framed: !composerShape(this.#shape()).sideBorders,
 		};
 	}
@@ -722,13 +737,15 @@ export class AppFrame {
 		const hud = this.hud;
 		dock.slot("pendingShell").set(() => <PendingShellRuns runs={this.pendingShellRuns} />);
 		dock.slot("pendingMessages").set(() => <QueuedMessages model={hud.queue} />);
-		// The side rail owns todos and agents while it is drawn; plain terminals
-		// (and narrow/native-off frames) keep the dock HUDs instead. The returned
+		// The side rail owns todos and agents while it may show; plain terminals
+		// (and narrow/native-off frames) keep the dock HUDs instead. The start
+		// screen hides the rail itself, so the rail's own HUDs stay out while it
+		// is open rather than stacking over the first screen. The returned
 		// accessor keeps the visibility reactive without rebuilding either node.
 		const todoHud = <TodoHud model={hud.todo} />;
-		dock.slot("todo").set(() => () => (this.sidebarVisible() ? undefined : todoHud));
+		dock.slot("todo").set(() => () => (this.#railShown() ? undefined : todoHud));
 		const subagentHud = <SubagentHud model={hud.subagents} />;
-		dock.slot("subagents").set(() => () => (this.sidebarVisible() ? undefined : subagentHud));
+		dock.slot("subagents").set(() => () => (this.#railShown() ? undefined : subagentHud));
 		dock.slot("modelCycle").set(() => <ModelCycleTrack model={hud.modelCycle} />);
 		dock.slot("deferredCommand").set(() => <DeferredCommand model={hud.deferred} />);
 		dock.slot("progress").set(() => <ProgressHud model={hud.progress} />);

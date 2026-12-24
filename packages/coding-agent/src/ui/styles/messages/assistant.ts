@@ -31,7 +31,7 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@linxiraos/pi-tui/text/markdown/index";
-import { replaceTabs, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
@@ -200,29 +200,54 @@ function mixHex(from: string, to: string, share: number): string {
 }
 
 /**
- * The turn footer: its dim metrics, with the Copy glyph leading when the
- * answer has one. Both surfaces show it; this is the terminal painter.
+ * The turn footer: one row with Copy leading, its metrics centered between the
+ * glyphs, then Fork at the row's end. Both surfaces show it; this is the
+ * terminal painter, which composes the glyph/text gaps itself.
  */
 function turnUsageRows(cx: PaintContext, node: UiNode): Block {
-	const copy = node.children().find(child => propsOf<{ role?: string }>(child).role === "zeta.turn.copy");
-	// Skip the Copy separator dot: the painter composes its own glyph/text gap.
-	const text = node.children().find(child => {
-		if (child.kind !== "text") return false;
-		const props = propsOf<{ text?: string; spans?: readonly { t: string }[] }>(child);
-		return (props.spans?.length ?? 0) > 0 || (props.text !== undefined && props.text !== "·");
-	});
+	const children = node.children();
+	const roleOf = (child: UiNode): string | undefined => propsOf<{ role?: string }>(child).role;
+	const copy = children.find(child => roleOf(child) === "zeta.turn.copy");
+	const fork = children.find(child => roleOf(child) === "zeta.turn.fork");
+	const text = children.find(child => child.kind === "text");
 	const textProps = text === undefined ? {} : propsOf<{ text?: string; spans?: readonly { t: string }[] }>(text);
-	const bodyText = textProps.spans?.map(span => span.t).join("") ?? textProps.text ?? "";
-	const glyph = copy === undefined ? "" : cx.theme.symbols.icon(propsOf<{ name?: string }>(copy).name ?? "copy");
-	const body = [glyph, bodyText].filter(part => part !== "").join(" · ");
-	if (body === "") return { rows: [] };
-	const rows = paddedText(cx.theme.fg("dim", body), cx.width);
-	if (copy === undefined || glyph === "") return { rows };
+	const metrics = textProps.spans?.map(span => span.t).join("") ?? textProps.text ?? "";
+	const glyphOf = (child: UiNode | undefined, fallback: string): string =>
+		child === undefined ? "" : cx.theme.symbols.icon(propsOf<{ name?: string }>(child).name ?? fallback);
+	const copyGlyph = glyphOf(copy, "copy");
+	const forkGlyph = glyphOf(fork, "fork");
+	if (copyGlyph === "" && forkGlyph === "" && metrics === "") return { rows: [] };
 	const paddingX = terminalPaddingX();
-	return {
-		rows,
-		hits: [{ row: 0, col: paddingX, width: visibleWidth(glyph), height: 1, node: copy, act: "copy-answer" }],
-	};
+	const inner = Math.max(1, cx.width - paddingX * 2);
+	const leadText = copyGlyph === "" ? "" : cx.theme.fg("text", copyGlyph);
+	const tailText = forkGlyph === "" ? "" : cx.theme.fg("text", forkGlyph);
+	const leadWidth = visibleWidth(leadText);
+	const tailWidth = visibleWidth(tailText);
+	const leadGap = leadText === "" ? 0 : 1;
+	const tailGap = tailText === "" ? 0 : 1;
+	const room = Math.max(0, inner - leadWidth - leadGap - tailWidth - tailGap);
+	const body = metrics === "" ? "" : truncate(metrics, room, "");
+	// The metrics sit centered in the room the glyphs leave.
+	const slack = Math.max(0, room - visibleWidth(body));
+	const before = leadGap + Math.floor(slack / 2);
+	const after = tailGap + (slack - Math.floor(slack / 2));
+	const row = padTo(
+		`${" ".repeat(paddingX)}${leadText}${" ".repeat(before)}${cx.theme.fg("dim", body)}${" ".repeat(after)}${tailText}`,
+		cx.width,
+	);
+	const hits: Hit[] = [];
+	if (copy !== undefined && leadText !== "")
+		hits.push({ row: 0, col: paddingX, width: leadWidth, height: 1, node: copy, act: "copy-answer" });
+	if (fork !== undefined && tailText !== "")
+		hits.push({
+			row: 0,
+			col: paddingX + inner - tailWidth,
+			width: tailWidth,
+			height: 1,
+			node: fork,
+			act: "fork-turn",
+		});
+	return { rows: [row], ...(hits.length > 0 ? { hits } : {}) };
 }
 
 function imageRows(cx: PaintContext, image: UiNode): readonly string[] {
@@ -332,16 +357,6 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 		} else if (role.startsWith("zeta.marker.")) {
 			pulse();
 			rows.push(...cx.paint(child, cx.width).rows);
-		} else if (role === "zeta.turn.actions") {
-			pulse();
-			const bar = cx.paint(child, cx.width);
-			if (bar.rows.length > 0) {
-				if (rendered) rows.push("");
-				const top = rows.length;
-				rows.push(...bar.rows);
-				for (const hit of bar.hits ?? []) hits.push({ ...hit, row: hit.row + top });
-				rendered = true;
-			}
 		} else if (role === "zeta.turn.usage") {
 			pulse();
 			const footer = turnUsageRows(cx, child);

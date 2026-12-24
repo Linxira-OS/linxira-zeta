@@ -639,53 +639,41 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			}}
 			{() => rewound() && <badge key="rewound" text="↺ rewound" tone="muted" role="zeta.assistant.rewound-tag" />}
 			{() => {
-				if (!answered() || !flag(model.finalized, false) || !actions() || rewound()) return undefined;
-				// Copy and Fork only: Retry, Rewind and the rest stay on the turn's hold menu.
-				return (
-					<row key="turn-actions" role="zeta.turn.actions" gap="sm" align="center">
-						<button
-							key="copy"
-							text="Copy"
-							role="zeta.turn.action"
-							title="Copy answer"
-							aria="Copy answer"
-							variant="quiet"
-							actions={{ click: "copy-answer" }}
-						/>
-						<button
-							key="fork"
-							text="Fork"
-							role="zeta.turn.action"
-							title="Fork from here into a new session"
-							aria="Fork from here"
-							variant="quiet"
-							actions={{ click: "fork-turn" }}
-						/>
-					</row>
-				);
-			}}
-			{() => {
 				const summary = usage();
 				if (!summary) return undefined;
 				const line = formatTurnUsage(summary, {
 					showTokenUsage: model.showTokenUsage === undefined ? undefined : read(model.showTokenUsage),
 					showTurnTime: model.showTurnTime === undefined ? undefined : read(model.showTurnTime),
 				});
+				// One footer row: Copy at the left, the metrics centered between, Fork at the
+				// row's end. The hold menu keeps Retry, Rewind and the rest; this row only
+				// advertises the two.
+				const controls = answered() && flag(model.finalized, false) && actions() && !rewound();
 				return (
 					<row key="turn-usage" role="zeta.turn.usage" gap="xs" align="center" title={line.title}>
-						{answered() &&
-							actions() && [
-								<icon
-									key="copy"
-									name="copy"
-									role="zeta.turn.copy"
-									title="Copy answer"
-									aria="Copy answer"
-									actions={{ click: "copy-answer" }}
-								/>,
-								<text key="dot" text="·" />,
-							]}
+						{controls && (
+							<icon
+								key="copy"
+								name="copy"
+								role="zeta.turn.copy"
+								title="Copy answer"
+								aria="Copy answer"
+								actions={{ click: "copy-answer" }}
+							/>
+						)}
+						{controls && <row key="lead" grow={1} />}
 						{line.text !== "" && <text key="text" spans={[{ s: "dim", t: line.text }]} />}
+						{controls && <row key="tail" grow={1} />}
+						{controls && (
+							<icon
+								key="fork"
+								name="branch"
+								role="zeta.turn.fork"
+								title="Fork from here into a new session"
+								aria="Fork from here"
+								actions={{ click: "fork-turn" }}
+							/>
+						)}
 					</row>
 				);
 			}}
