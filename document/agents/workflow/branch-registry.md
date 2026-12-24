@@ -84,6 +84,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-database` | feat | Built-in database viewer block | main/DatabaseView | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
 | `feat/update-page-194-core` | feat | ADR-0194/REQ-278 backend core: versioned update status v1/v2, verifying/method/detail progress, one bounded restore point, detached restore worker, install-lock suppression | main/UpdatePageCore | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
 | `feat/update-page-194-ui` | feat | ADR-0194/REQ-278 in-app `zeta.update` page/overlay: phases with bytes/speed/ETA or honest indeterminate steps, install/restore/restart actions, busy-lock refusal, start-screen and welcome entry, EN/zh-CN strings | main/UpdatePageUi | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/terminal-grid-growth` | fix | Resize the PTY only on a real grid change; dedupe `Conn.Resize`；测试固定按键零 termsize（`c3285c69ff8`，已并 main） | main/GridGrowth | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/settings-env-editor` | feat | 设置「模型」页直接编辑 `models.yml` 与掩码 `.env`（`9ffadd6866f`，已并 main） | main/SettingsEnv | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/remote-hosts-ui` | feat | Remote SSH 主机增删改 + 只读 `remote.hosts.list` 页面与手机入口（`c1517cd4513`，已并 main） | main/RemoteHosts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/pty-controller-fixes` | fix | PTY controller 侧：同尺寸去重、resize 合并、shell 退出标记、malformed offset（进行中） | main/PtyController | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/pty-native-fixes` | fix | PTY native 侧：transport 生命周期、restart 重置、offset 重同步、termSizes 并发、输入队列不致命（进行中） | main/PtyNative | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
 
 
 ## 已退役（删除前登记）

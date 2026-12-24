@@ -73,7 +73,7 @@
 - **General**：开机启动、关闭到托盘和界面语言。
 - **Appearance / Editor / Terminal**：原生主题、编辑器和终端行为（如回滚行数、内联图片）。
 - **Agent**：智能体渲染器（`tui` 或 `tsp`）及相关 Zeta Code 选项。
-- **Models**：从 `zetacode models --json` 加载可用的 Zeta Code 模型目录，可搜索、查看上下文/输出/价格/推理信息并复制模型选择器；刷新可重新加载目录。
+- **模型**：编辑 `ZETA_CODING_AGENT_DIR` 或 `~/.zeta/agent` 下的 agent 文件：`models.yml` 按文本、`.env` 一行一个键；已存值只显示掩码，点 **替换** 才写入。未改动的行保持原字节；**保存文件** 按文件原子写入；`zetacode` 与 `serve` 读取同一组文件。
 - **Settings**：高级用户在 Settings（`waveconfig`）块中直接编辑 `settings.json`；常用已知键会在普通分组中以带标签的控件呈现。
 
 `app:language` 接受 `en` 或 `zh-CN`，会应用到原生界面和托盘，并与已配置的智能体会话共享。`agent:renderer` 选择新智能体窗格使用 `tui` 还是 `tsp`。内置帮助指南和欢迎引导也可以在英文和简体中文之间切换。原生 MyGo 界面目前统一使用不透明主题表面；窗口亚克力/半透明暂时关闭。

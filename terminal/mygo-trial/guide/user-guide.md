@@ -73,7 +73,7 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **General**: start at login, close to tray and interface language.
 - **Appearance / Editor / Terminal**: native theme, editor and terminal behavior such as scrollback and inline images.
 - **Agent**: agent renderer (`tui` or `tsp`) and related Zeta Code options.
-- **Models**: loads the available Zeta Code model catalog from `zetacode models --json` and lets you search, inspect context/output/cost/reasoning metadata and copy a model selector. Refresh reloads the catalog.
+- **Models**: edits the agent files in `ZETA_CODING_AGENT_DIR` or `~/.zeta/agent`: `models.yml` as text and `.env` one row per key. Stored values are masked; **Replace** sets a new one. Untouched lines keep their bytes; **Save files** is atomic per file. `zetacode` and `serve` read the same files.
 - **Settings**: raw `settings.json` access for advanced keys; only known keys are shown with labels in the regular sections.
 
 `app:language` accepts `en` or `zh-CN`; it applies to the native UI and tray, and is shared with configured agent sessions. `agent:renderer` selects `tui` or `tsp` for new agent panes. The built-in Help guide and welcome tutorial can be switched between English and Simplified Chinese. Native MyGo surfaces currently use opaque theme surfaces; window acrylic/translucency is disabled.
