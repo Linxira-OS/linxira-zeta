@@ -117,6 +117,13 @@ export interface SettingsDisplayEntry {
 	/** Untranslated `ui.group`; ordering uses this when `ui.group` is localized. */
 	groupKey?: string;
 	enumValues?: readonly string[];
+	/**
+	 * Localized display text for an `enum` setting's values, in `enumValues`
+	 * order. An `enum` declares values but no `ui.options`, so this is the only
+	 * place its row value and menu labels can come from; a value without an
+	 * entry keeps its raw token.
+	 */
+	enumOptions?: readonly SubmenuOption[];
 	credential?: boolean;
 	condition?: () => boolean;
 }
@@ -160,12 +167,19 @@ export interface BooleanSettingDef extends BaseSettingDef {
 	type: "boolean";
 }
 
+type OptionList = ReadonlyArray<SubmenuOption>;
+
 export interface EnumSettingDef extends BaseSettingDef {
 	type: "enum";
 	values: readonly string[];
+	/**
+	 * Display text for `values`, in the same order (localized when the host
+	 * supplies it). An entry keeps its raw `value`; its `label` is what the row
+	 * and the choice menu show, so both read one vocabulary. Absent for a host
+	 * that supplies no text, where the raw token is the label.
+	 */
+	options?: OptionList;
 }
-
-type OptionList = ReadonlyArray<SubmenuOption>;
 
 export interface SubmenuSettingDef extends BaseSettingDef {
 	type: "submenu";
@@ -232,7 +246,7 @@ function entryToSettingDef(entry: SettingsDisplayEntry): SettingDef | null {
 
 	if (schemaType === "enum") {
 		if (options === undefined) {
-			return { ...base, type: "enum", values: entry.enumValues ?? [] };
+			return { ...base, type: "enum", values: entry.enumValues ?? [], options: entry.enumOptions };
 		}
 		// "runtime" is not a valid sentinel for enums — schema types prevent this,
 		// but treat defensively as an empty submenu.

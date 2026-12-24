@@ -21,7 +21,9 @@
  *      - tabs    -> `ZH_TAB_LABELS[ui.tab]`             (SettingTab id)
  *      - groups  -> `ZH_GROUP_LABELS[ui.group]`         (raw English group id)
  *      - settings-> `ZH_SETTING_TEXTS[path]`            (SettingPath)
- *      - options -> `ZH_OPTION_TEXTS[`${path}::${option.value}`]
+ *      - options -> `ZH_OPTION_TEXTS[`${path}::${option.value}`]`
+ *      - enum values -> the same table: an `enum` declares values, not
+ *        options, and the panel labels its row value and menu from this table
  *    An option's English display text lives in `option.label`, but the zh key
  *    uses `option.value` — so option keys are built from `value`, never from
  *    `label`. `ui.options === "runtime"` is a sentinel (values are computed at
@@ -39,7 +41,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { orderedSettings } from "@linxiraos/zeta/config/all-settings";
-import { getUi, SETTINGS_SCHEMA } from "@linxiraos/zeta/config/settings-schema";
+import { getEnumValues, getType, getUi, SETTINGS_SCHEMA } from "@linxiraos/zeta/config/settings-schema";
 import { ZH_GROUP_LABELS, ZH_OPTION_TEXTS, ZH_SETTING_TEXTS } from "@linxiraos/zeta/config/settings-zh";
 
 /**
@@ -94,6 +96,18 @@ function collect(): { missing: Missing[]; checked: number } {
 		if (ui.description) require(`${path} (description)`, texts?.description, `${path} = "${ui.description}"`);
 
 		const options = ui.options;
+		// An `enum` declares values but no `ui.options`; the panel labels the
+		// row's value and its menu from this table, so a value without an entry
+		// shows the raw English token beside a Chinese label — the mismatch this
+		// guard exists to catch. Values the schema lists but a platform hides
+		// (e.g. `apple` off macOS) are covered too, so the check is not platform
+		// dependent.
+		if (getType(path) === "enum") {
+			for (const value of getEnumValues(path) ?? []) {
+				const valueKey = `${path}::${value}`;
+				require(valueKey, ZH_OPTION_TEXTS[valueKey]?.label, `${valueKey} = "${value}" (enum value)`);
+			}
+		}
 		if (options === undefined || options === "runtime") continue;
 		for (const option of options) {
 			const optionKey = `${path}::${option.value}`;

@@ -194,8 +194,13 @@ interface Item {
 	readonly def?: SettingDef;
 	readonly description?: string;
 	readonly warning?: string;
-	/** The value the row shows. */
+	/** The value the row shows: an option's label when the setting names one. */
 	readonly shown: string;
+	/**
+	 * The stored token `shown` renders (`concise` where `shown` is `简洁`).
+	 * Choice controls, cycling and menu seeds compare values, never labels.
+	 */
+	readonly value: string;
 	/** Values Enter cycles through (booleans, plain enums). */
 	readonly cycle?: readonly string[];
 	readonly changed?: boolean;
@@ -248,6 +253,7 @@ function prefsLine(text: string): string {
 
 function searchText(item: Item): string {
 	let text = `${item.label} ${item.id} ${item.shown}`;
+	if (item.value !== item.shown) text += ` ${item.value}`;
 	if (item.description) text += ` ${item.description}`;
 	if (item.def?.searchAliases) text += ` ${item.def.searchAliases}`;
 	if (item.warning) text += ` ${item.warning}`;
@@ -384,15 +390,33 @@ export function SettingsWindow(props: {
 		}));
 	};
 
-	const submenuValue = (path: string, value: unknown): string => {
+	const submenuToken = (path: string, value: unknown): string => {
 		const raw = String(value ?? "");
 		if (
 			(path === "compaction.thresholdPercent" || path === "compaction.thresholdTokens") &&
 			(raw === "-1" || raw === "")
 		)
 			return "default";
-		return context.runtimeOptions?.has(path) ? sanitizeDisplaySingleLine(raw) : raw;
+		return raw;
 	};
+
+	/**
+	 * The text a submenu row shows: the label of the option its stored token
+	 * names, else the token itself (a hand-written value or a runtime list).
+	 */
+	const submenuValue = (def: SettingDef & { type: "submenu" }, token: string): string => {
+		const label = submenuOptions(def).find(option => option.value === token)?.label;
+		if (label !== undefined) return label;
+		return context.runtimeOptions?.has(def.path) ? sanitizeDisplaySingleLine(token) : token;
+	};
+
+	/** The choices an enum row offers: its localized labels when the host supplied them. */
+	const enumChoices = (def: SettingDef & { type: "enum" }): readonly SubmenuOption[] =>
+		def.options ?? def.values.map(value => ({ value, label: value }));
+
+	/** The text an enum row shows for one of its values. */
+	const enumValue = (def: SettingDef & { type: "enum" }, token: string): string =>
+		def.options?.find(option => option.value === token)?.label ?? token;
 
 	const textValue = (value: unknown): string => {
 		if (value === undefined || value === null) return "";
@@ -424,10 +448,10 @@ export function SettingsWindow(props: {
 		switch (def.type) {
 			case "boolean":
 				return value ? M.settingsWhileOn : M.settingsWhileOff;
-			case "submenu": {
-				const raw = submenuValue(def.path, value);
-				return submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
-			}
+			case "submenu":
+				return submenuValue(def, submenuToken(def.path, value));
+			case "enum":
+				return enumValue(def, String(value ?? ""));
 			case "multiselect":
 				return multiValue(def, value);
 			case "text":
@@ -452,17 +476,32 @@ export function SettingsWindow(props: {
 		};
 		switch (def.type) {
 			case "boolean":
-				return { ...base, shown: value ? "true" : "false", cycle: ["true", "false"] };
-			case "enum":
-				return { ...base, shown: String(value ?? ""), cycle: [...def.values] };
-			case "submenu":
-				return { ...base, shown: submenuValue(def.path, value) };
-			case "text":
-				return { ...base, shown: def.secret ? (value ? "••••••••" : "") : textValue(value) };
-			case "providerLimits":
-				return { ...base, shown: limitsValue(value) };
-			case "multiselect":
-				return { ...base, shown: multiValue(def, value) };
+				return {
+					...base,
+					shown: value ? "true" : "false",
+					value: value ? "true" : "false",
+					cycle: ["true", "false"],
+				};
+			case "enum": {
+				const token = String(value ?? "");
+				return { ...base, shown: enumValue(def, token), value: token, cycle: [...def.values] };
+			}
+			case "submenu": {
+				const token = submenuToken(def.path, value);
+				return { ...base, shown: submenuValue(def, token), value: token };
+			}
+			case "text": {
+				const text = def.secret ? (value ? "••••••••" : "") : textValue(value);
+				return { ...base, shown: text, value: text };
+			}
+			case "providerLimits": {
+				const text = limitsValue(value);
+				return { ...base, shown: text, value: text };
+			}
+			case "multiselect": {
+				const text = multiValue(def, value);
+				return { ...base, shown: text, value: text };
+			}
 		}
 	};
 
@@ -473,7 +512,7 @@ export function SettingsWindow(props: {
 			const item = toItem(def);
 			if (!item) continue;
 			if (def.group && def.group !== group) {
-				items.push({ id: `__heading:${def.group}`, label: def.group, heading: true, shown: "" });
+				items.push({ id: `__heading:${def.group}`, label: def.group, heading: true, shown: "", value: "" });
 				group = def.group;
 			}
 			items.push(item);
@@ -486,6 +525,7 @@ export function SettingsWindow(props: {
 					label: page.label,
 					description: page.description,
 					shown: "",
+					value: "",
 					action: page.id,
 				});
 			}
@@ -512,7 +552,7 @@ export function SettingsWindow(props: {
 		const items: Item[] = [];
 		for (const result of results) {
 			const page = settingsPage(result.tab);
-			items.push({ id: `__tab:${result.tab}`, label: page.label, heading: true, shown: "" });
+			items.push({ id: `__tab:${result.tab}`, label: page.label, heading: true, shown: "", value: "" });
 			items.push(...result.items);
 		}
 		return { items, counts };
@@ -723,7 +763,7 @@ export function SettingsWindow(props: {
 			return;
 		}
 		select(id);
-		if (cycle.length > 0) applyCycle(item, cycle[(cycle.indexOf(item.shown) + 1) % cycle.length]!);
+		if (cycle.length > 0) applyCycle(item, cycle[(cycle.indexOf(item.value) + 1) % cycle.length]!);
 	};
 
 	/** Open row `id`'s editor (a plain enum opens its choices as a menu; a switch has none). */
@@ -737,14 +777,16 @@ export function SettingsWindow(props: {
 		}
 		if (!item.def) return;
 		const def = item.def;
+		/** The option value an open menu highlights: numeric steps compare their number (`default` is -1). */
+		const seed = numberSteps(def) ? String(numericOption(item.value) ?? item.value) : item.value;
 		switch (def.type) {
 			case "boolean":
 				return;
 			case "enum":
-				editing.set({ kind: "menu", row: id, option: item.shown });
+				editing.set({ kind: "menu", row: id, option: item.value });
 				return;
 			case "submenu":
-				editing.set({ kind: "menu", row: id, option: item.shown });
+				editing.set({ kind: "menu", row: id, option: seed });
 				return;
 			case "text": {
 				const text = textValue(settings.get(def.path));
@@ -1228,8 +1270,14 @@ export function SettingsWindow(props: {
 		switch (def.type) {
 			case "boolean":
 				return { k: "switch", on: value === true };
-			case "enum":
-				return { k: "choice", value: item.shown, options: def.values.map(v => ({ value: v, label: v })) };
+			case "enum": {
+				const options = enumChoices(def).map(option => ({
+					value: option.value,
+					label: option.label,
+					detail: option.description,
+				}));
+				return { k: "choice", value: item.value, options };
+			}
 			case "submenu": {
 				const labels = numberSteps(def);
 				if (labels) {
@@ -1243,7 +1291,7 @@ export function SettingsWindow(props: {
 				}));
 				return {
 					k: "choice",
-					value: item.shown,
+					value: item.value,
 					options,
 					style: PREVIEWED_SETTINGS[def.path] || options.some(option => option.detail) ? "menu" : "auto",
 					mono: options.every(option => option.label === option.value),

@@ -1,5 +1,5 @@
 import { SETTING_TABS, type SettingsDisplayEntry, type SettingsHost } from "./settings-defs";
-import { localizeSettingUi } from "./settings-zh";
+import { localizeEnumOptions, localizeSettingUi } from "./settings-zh";
 import { isSettingsInitialized, Settings, settings } from "./settings";
 import { orderedSettings } from "./all-settings";
 import { type AnySetting, lookup } from "./registry";
@@ -87,6 +87,12 @@ export function createSettingsHost(): SettingsHost {
 					searchAliases: `${alternate.label} ${alternate.description}`,
 					groupKey: ui.group,
 					enumValues: setting.enumValues,
+					// An enum has values but no `ui.options`: its labels come from the same
+					// option table a submenu reads, so the row, the menu and the value agree.
+					enumOptions:
+						language === "zh" && setting.type === "enum" && ui.options === undefined
+							? localizeEnumOptions(setting.id, setting.enumValues ?? [])
+							: undefined,
 					credential: setting.isCredential,
 					condition: ui.condition ? CONDITIONS[ui.condition] : undefined,
 				});

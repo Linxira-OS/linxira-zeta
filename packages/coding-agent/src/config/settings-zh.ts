@@ -6,15 +6,19 @@
  * `ui.options` text and English group/tab names. This
  * module is the zh overlay: it maps every tab, every TAB_GROUPS group, every
  * setting with a `ui:` block, and every submenu option to natural Simplified
- * Chinese. The TUI selector consumes these maps through
- * `localizeSettingUi` (applied by `config/settings-ui.ts`), and the web
- * settings panel consumes them directly via the gateway; both fall back to
- * the schema text for any key that is missing here.
+ * Chinese. An `enum` declares bare values and no `ui.options`, so its values
+ * are keyed here too: one table names a setting's label, every choice, and the
+ * value its row shows. The TUI selector consumes these maps through
+ * `localizeSettingUi` and `localizeEnumOptions` (applied by
+ * `config/settings-ui.ts`), and the web settings panel consumes them directly
+ * via the gateway; both fall back to the schema text for any key that is
+ * missing here.
  *
  * Keep this file in lockstep with the registry: the completeness test asserts
- * that every tab, group, ui-blocked path, and ui.options entry is covered.
+ * that every tab, group, ui-blocked path, ui.options entry, and enum value is
+ * covered.
  */
-import type { AnyUiMetadata, SettingTab } from "./settings-defs";
+import type { AnyUiMetadata, SettingTab, SubmenuOption } from "./settings-defs";
 import type { SettingPath } from "./settings-schema";
 
 /** Tab labels for the settings tab bar (zh). */
@@ -2785,7 +2789,9 @@ const ZH_PHONON_VOICE_LABELS = {
 };
 
 /**
- * Submenu option label/description texts, keyed by `${path}::${optionValue}`.
+ * Option label/description texts, keyed by `${path}::${optionValue}`. Both a
+ * submenu's `ui.options` and an enum's bare `values` read this one table, so a
+ * setting's label, its choices and its current value share one vocabulary.
  * `description` is omitted only when the schema entry has no description.
  */
 export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; description?: string }>> = {
@@ -6362,7 +6368,82 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 		label: "无",
 		description: "一直阻塞，直到任务或服务结束或收到消息",
 	},
+	"tui.hyperlinks::off": { label: "关闭", description: "不生成 OSC 8 超链接，路径与 URL 保持纯文本" },
+	"tui.hyperlinks::auto": { label: "自动", description: "终端支持 OSC 8 时启用（默认）" },
+	"tui.hyperlinks::always": { label: "始终", description: "无条件生成超链接" },
+	"terminal.imageMode::auto": { label: "自动", description: "检测终端是否支持 Kitty 图片协议" },
+	"terminal.imageMode::on": { label: "开启", description: "始终解码并绘制 Kitty 图片" },
+	"terminal.imageMode::off": { label: "关闭", description: "从不绘制；APC 只剥离不解码" },
+	"steeringMode::all": { label: "全部", description: "智能体工作时一次性处理队列中的全部引导消息" },
+	"steeringMode::one-at-a-time": { label: "逐条", description: "每次只处理一条引导消息" },
+	"followUpMode::all": { label: "全部", description: "回合结束后一次性处理全部后续消息" },
+	"followUpMode::one-at-a-time": { label: "逐条", description: "回合结束后逐条处理后续消息" },
+	"interruptMode::immediate": { label: "立即", description: "引导消息立即打断正在执行的工具" },
+	"interruptMode::wait": { label: "等待", description: "等当前工具执行完再处理引导消息" },
+	"doubleEscapeAction::rewind": { label: "回溯选择器", description: "打开转录回溯选择器" },
+	"doubleEscapeAction::tree": { label: "会话树", description: "打开会话树" },
+	"doubleEscapeAction::none": { label: "无操作", description: "连续按两次 Esc 不执行任何操作" },
+	"treeFilterMode::default": { label: "默认", description: "打开会话树时使用默认过滤" },
+	"treeFilterMode::no-tools": { label: "无工具", description: "不显示工具调用与结果" },
+	"treeFilterMode::user-only": { label: "仅用户", description: "只显示用户消息节点" },
+	"treeFilterMode::labeled-only": { label: "仅已标记", description: "只显示带标记的消息" },
+	"treeFilterMode::all": { label: "全部", description: "不做过滤" },
+	"completion.notify::on": { label: "开启", description: "回合完成时发出通知" },
+	"completion.notify::off": { label: "关闭", description: "不发送完成通知" },
+	"error.notify::on": { label: "开启", description: "智能体因错误停止时发出通知" },
+	"error.notify::off": { label: "关闭", description: "不发送错误通知" },
+	"ask.notify::on": { label: "开启", description: "ask 工具等待输入时发出通知" },
+	"ask.notify::off": { label: "关闭", description: "不发送 ask 通知" },
+	"pty.notify::on": { label: "开启", description: "交互控制台（bash `pty`）等待你操作时发出通知" },
+	"pty.notify::off": { label: "关闭", description: "不发送控制台通知" },
+	"advisor.syncBacklog::off": { label: "关闭", description: "不等待顾问追赶积压" },
+	"advisor.syncBacklog::1": { label: "1 条", description: "积压低于 1 条时继续，最多等待 30 秒" },
+	"advisor.syncBacklog::3": { label: "3 条", description: "积压低于 3 条时继续，最多等待 30 秒" },
+	"advisor.syncBacklog::5": { label: "5 条", description: "积压低于 5 条时继续，最多等待 30 秒" },
+	"advisor.syncBacklog::strict": { label: "严格", description: "等待所有已排期审查完成，不设时间上限" },
+	"ttsr.contextMode::discard": { label: "丢弃", description: "TTSR 触发时丢弃已产生的部分输出" },
+	"ttsr.contextMode::keep": { label: "保留", description: "保留已产生的部分输出" },
+	"ttsr.repeatMode::once": { label: "仅一次", description: "每条规则每个会话只触发一次" },
+	"ttsr.repeatMode::after-gap": { label: "间隔后重复", description: "消息间隔后规则可再次触发" },
+	"edit.mode::apply_patch": {
+		label: "应用补丁",
+		description: "`apply_patch`：OpenAI 风格的 `*** Begin Patch` 整文件补丁",
+	},
+	"edit.mode::hashline": { label: "行哈希替换", description: "`hashline`：按行号与内容哈希锚定改动（默认）" },
+	"edit.mode::patch": { label: "diff 补丁", description: "`patch`：标准 unified diff" },
+	"edit.mode::replace": { label: "整段替换", description: "`replace`：旧的整段文本替换为新的" },
+	"edit.mode::sloppy": { label: "宽松替换", description: "`sloppy`：容忍空白与缩进差异的整段替换" },
+	"edit.mode::magic": { label: "magic 描述式", description: "由快速模型把描述性改动写成补丁" },
+	"edit.mode::none": { label: "关闭", description: "移除 edit 工具，仅保留 bash" },
+	"bash.direnv::auto": { label: "自动", description: "存在 `.envrc` 时加载 direnv 环境" },
+	"bash.direnv::off": { label: "关闭", description: "不加载 direnv 环境" },
+	"shellMinimizer.sourceOutlineLevel::default": { label: "默认", description: "常规源码大纲" },
+	"shellMinimizer.sourceOutlineLevel::aggressive": {
+		label: "激进",
+		description: "`aggressive`：更激进地压缩源码大纲，只保留签名与关键结构",
+	},
+	"python.kernelMode::session": { label: "会话内复用", description: "多次 eval 共用一个 IPython 内核，变量保留" },
+	"python.kernelMode::per-call": { label: "每次新建", description: "每次 eval 都启动新的内核" },
+	"spelling.autocomplete::apple": { label: "Apple 词典", description: "macOS 系统词典补全（仅 macOS）" },
 };
+
+/**
+ * Choice text for an `enum` setting, in its `values` order. `enum` settings
+ * declare values but no `ui.options`, so this table is their only vocabulary:
+ * without it the row's label is Chinese while its value and menu stay raw
+ * tokens. A value with no entry keeps its token, and a list with no entries at
+ * all stays `undefined` so the host leaves the raw tokens in place.
+ */
+export function localizeEnumOptions(path: string, values: readonly string[]): SubmenuOption[] | undefined {
+	const texts = values.map(value => ZH_OPTION_TEXTS[`${path}::${value}`]);
+	if (!texts.some(text => text !== undefined)) return undefined;
+	return values.map((value, index) => {
+		const text = texts[index];
+		return text
+			? { value, label: text.label, ...(text.description === undefined ? {} : { description: text.description }) }
+			: { value, label: value };
+	});
+}
 
 /**
  * Apply the zh overlay to one schema ui block: label, description, group
