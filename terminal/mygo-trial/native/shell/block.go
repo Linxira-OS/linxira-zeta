@@ -940,9 +940,16 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 			a.onTerminalExit(host, code)
 		},
 		OnResize: func(cols, rows int) {
+			// MyGo calls this after every view update, not only on a size
+			// change, and its Conn already carries each real resize to
+			// wavesrv. Recording the grid and telling the TSP surface is all
+			// this may do: a second termsize RPC per keypress would make the
+			// shell redraw its prompt on a new line.
+			if current := a.termBlocks[block.OID]; current != nil && current.Conn() != conn {
+				return // a replaced terminal's view still reports its last grid
+			}
 			a.rememberTermSize(block.OID, cols, rows)
 			host.Resize(cols)
-			_ = conn.Resize(cols, rows)
 		},
 	})
 	if err != nil {
