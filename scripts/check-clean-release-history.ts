@@ -13,6 +13,7 @@
  * - a required license, notice or branch document is missing from the tree.
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export const DEFAULT_OWNER_EMAIL = "65199880+BOHUYESHAN-APB@users.noreply.github.com";
@@ -36,6 +37,13 @@ export interface CleanHistoryCheckOptions {
 	upstreamBaseline?: string | null;
 	expectedTree?: string;
 	requiredPaths?: readonly string[];
+	/**
+	 * Enforce owner-only identity and upstream-free ancestry. Defaults to true
+	 * only from the 2.0 line: ADR-0197 moves the ADR-0161 clean-history rebuild
+	 * to the 2.0 gate, so 1.5.x releases keep the structural/path checks but do
+	 * not fail on the predecessor history the rebuild will replace.
+	 */
+	enforceOwnerHistory?: boolean;
 }
 
 export interface CleanHistoryCheckResult {
@@ -74,10 +82,28 @@ function git(repoDir: string, args: string[], allowFail = false): GitResult {
 	}
 }
 
+/**
+ * Whether this tree is on the 2.0 line. Unreadable/malformed metadata fails
+ * closed so a broken release tree cannot silently skip the owner-only gate.
+ */
+function readsTwoPointOhLine(repoDir: string): boolean {
+	try {
+		const manifest = JSON.parse(readFileSync(resolve(repoDir, "packages/coding-agent/package.json"), "utf8")) as {
+			version?: unknown;
+		};
+		const match = typeof manifest.version === "string" ? /^(\d+)\./.exec(manifest.version) : null;
+		if (!match) return true;
+		return Number.parseInt(match[1], 10) >= 2;
+	} catch {
+		return true;
+	}
+}
+
 /** Structural check used by both the CLI and unit tests. */
 export function checkCleanReleaseHistory(options: CleanHistoryCheckOptions = {}): CleanHistoryCheckResult {
 	const repoDir = resolve(options.repoDir ?? process.cwd());
 	const ref = options.ref ?? "HEAD";
+	const enforceOwnerHistory = options.enforceOwnerHistory ?? readsTwoPointOhLine(repoDir);
 	const ownerEmail = (options.ownerEmail ?? DEFAULT_OWNER_EMAIL).toLowerCase();
 	const upstreamBaseline =
 		options.upstreamBaseline === undefined ? DEFAULT_UPSTREAM_BASELINE : options.upstreamBaseline;
@@ -108,7 +134,7 @@ export function checkCleanReleaseHistory(options: CleanHistoryCheckOptions = {})
 		if (email) emails.add(email);
 	}
 	const badEmails = [...emails].filter(email => email !== ownerEmail).sort();
-	if (badEmails.length > 0) {
+	if (enforceOwnerHistory && badEmails.length > 0) {
 		problems.push(
 			`non-owner author/committer emails: ${badEmails.slice(0, 10).join(", ")}${
 				badEmails.length > 10 ? ` (+${badEmails.length - 10} more)` : ""
@@ -123,11 +149,11 @@ export function checkCleanReleaseHistory(options: CleanHistoryCheckOptions = {})
 		const email = match[2].trim().toLowerCase();
 		if (email && email !== ownerEmail) badCoauthors.add(email);
 	}
-	if (badCoauthors.size > 0) {
+	if (enforceOwnerHistory && badCoauthors.size > 0) {
 		problems.push(`non-owner Co-Authored-By trailers: ${[...badCoauthors].sort().join(", ")}`);
 	}
 
-	if (upstreamBaseline) {
+	if (enforceOwnerHistory && upstreamBaseline) {
 		const exists = git(repoDir, ["cat-file", "-e", `${upstreamBaseline}^{commit}`], true);
 		if (exists.status === 0) {
 			const ancestor = git(repoDir, ["merge-base", "--is-ancestor", upstreamBaseline, ref], true);
@@ -178,13 +204,14 @@ if (import.meta.main) {
 		upstreamBaseline,
 		expectedTree: argValue(args, "--expect-tree"),
 	});
+	const enforceOwnerHistory = readsTwoPointOhLine(process.cwd());
 	if (!result.ok) {
-		console.error("Clean release history guard failed:");
+		console.error(`Clean release history guard failed${enforceOwnerHistory ? "" : " (1.5 line, advisory)"}:`);
 		for (const problem of result.problems) console.error(`  - ${problem}`);
 		process.exit(1);
 	}
 	console.log(
-		`Clean release history guard: clean (${result.commitCount} commits, root ${
+		`Clean release history guard: ${enforceOwnerHistory ? "clean" : "advisory (ADR-0197 moves the rebuild to 2.0)"} (${result.commitCount} commits, root ${
 			result.root?.slice(0, 12) ?? "none"
 		}, tree ${result.tree?.slice(0, 12) ?? "none"}, owner ${ownerEmail})`,
 	);
