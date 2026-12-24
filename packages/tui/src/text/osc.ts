@@ -27,6 +27,21 @@ export function hasHyperlink(text: string): boolean {
 	return text.includes(OSC8);
 }
 
+/**
+ * Whether `text` leaves an OSC 8 link open at its end (`BEL`- or `ST`-terminated sequences alike):
+ * such a row paints its padding, and the next cells on the line, as part of the link.
+ */
+export function hasOpenHyperlink(text: string): boolean {
+	if (!text.includes(OSC8)) return false;
+	let open = false;
+	for (const token of tokens(text)) {
+		if (!token.escape || !token.text.startsWith(OSC8)) continue;
+		const body = token.text.slice(OSC8.length, token.text.endsWith("\x07") ? -1 : -2);
+		open = body.slice(body.indexOf(";") + 1) !== "";
+	}
+	return open;
+}
+
 /** The target of the first OSC 8 link in `text`. */
 export function hyperlinkTarget(text: string): string | undefined {
 	for (const token of tokens(text)) {
