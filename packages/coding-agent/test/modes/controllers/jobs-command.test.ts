@@ -212,7 +212,8 @@ describe("/jobs in the native terminal", () => {
 			await term.waitFor(screen => screen.join("\n").includes("Background Jobs"));
 			const report = term
 				.screen()
-				.map(line => line.replace(/^│ ?|\s*│$/g, "").trimEnd())
+				// The report box ends in its own border, then the sidebar divider column; strip both.
+				.map(line => line.replace(/^│ ?|\s*│+$/g, "").trimEnd())
 				.filter(line => /\S/.test(line));
 			const at = (text: string) => report.findIndex(line => line.includes(text));
 			// Worker's branch (Deep's header and job, then its own job) leads; main's own leaf trails.
