@@ -2768,19 +2768,34 @@ export class VibeSessionRegistry {
 	}
 
 	/**
-	 * Send one message to every live direct worker in scope. In an active Team
-	 * scope, when no live worker accepts it directly, record one room-only
-	 * fallback event so revived workers can read it from the Team room.
+	 * Send one message to every live direct worker in scope, or to an explicit
+	 * `sessions` subset. In an active Team scope, when no live worker accepts it
+	 * directly, record one room-only fallback event so revived workers can read
+	 * it from the Team room; an explicit subset never widens to that fallback.
 	 */
-	async broadcast(session: ToolSession, message: string): Promise<VibeBroadcastOutcome> {
+	async broadcast(session: ToolSession, message: string, sessions?: readonly string[]): Promise<VibeBroadcastOutcome> {
 		const scope = this.ownerScope(session);
 		const text = message.trim();
 		if (!text) throw new ToolError("Message must not be empty.");
-		const records = [...this.#records.values()].filter(
-			record => matchesScope(record, scope) && record.state !== "dead" && !record.killed && !record.terminating,
-		);
 		const delivered: Array<VibeBroadcastOutcome["delivered"][number]> = [];
 		const failed: Array<{ id: string; error: string }> = [];
+		let records: VibeRecord[];
+		if (sessions === undefined) {
+			records = [...this.#records.values()].filter(
+				record => matchesScope(record, scope) && record.state !== "dead" && !record.killed && !record.terminating,
+			);
+		} else {
+			const ids = [...new Set(sessions.map(id => id.trim()).filter(id => id !== ""))];
+			if (ids.length === 0) throw new ToolError("Broadcast sessions must name at least one worker.");
+			records = [];
+			for (const id of ids) {
+				try {
+					records.push(this.#record(scope, id));
+				} catch (error) {
+					failed.push({ id, error: error instanceof Error ? error.message : String(error) });
+				}
+			}
+		}
 		for (const record of records) {
 			try {
 				delivered.push(await this.send(session, { session: record.id, message: text }));
@@ -2789,7 +2804,12 @@ export class VibeSessionRegistry {
 			}
 		}
 		let roomEventSeq: number | undefined;
-		if (delivered.length === 0 && this.#teamScopes.has(scopeKey(scope, "")) && isActiveTeamScope(scope)) {
+		if (
+			delivered.length === 0 &&
+			sessions === undefined &&
+			this.#teamScopes.has(scopeKey(scope, "")) &&
+			isActiveTeamScope(scope)
+		) {
 			const posted = await postTeamRoom(scope, scope.ownerId, text, "team");
 			roomEventSeq = posted.event.seq;
 		}

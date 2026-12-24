@@ -14,6 +14,8 @@ export interface VibeToolDetails {
 	hiddenKilled?: string[];
 	spawned?: { id: string; cli: VibeCli; jobId: string };
 	send?: VibeSendOutcome;
+	/** Per-target results of a `vibe_send` batch (`sessions`); single-target sends use `send`. */
+	sendBatch?: VibeBatchSendOutcome;
 	broadcast?: VibeBroadcastOutcome;
 	wait?: {
 		settled: Array<{ id: string; jobId: string; status: "completed" | "failed" | "cancelled" }>;
@@ -23,6 +25,8 @@ export interface VibeToolDetails {
 		waiting?: boolean;
 	};
 	killed?: VibeKillOutcome;
+	/** Per-target results of a `vibe_kill` batch (`sessions`); single-target kills use `killed`. */
+	killBatch?: VibeBatchKillOutcome;
 	goal?: VibeGoalOutcome;
 }
 
@@ -85,6 +89,28 @@ export interface VibeSendOutcome {
 	 */
 	mode: "turn" | "steered" | "queued";
 	jobId?: string;
+}
+
+/** One target's outcome inside a multi-target call (`delivered` or `failed`). */
+export interface VibeTargetFailure {
+	readonly id: string;
+	readonly error: string;
+}
+
+/** Per-target results of a `vibe_send` batch: one delivery per named session. */
+export interface VibeBatchSendOutcome {
+	/** Sessions that accepted the message, in requested order. */
+	readonly delivered: readonly VibeSendOutcome[];
+	/** Requested sessions that could not be reached, in requested order. */
+	readonly failed: readonly VibeTargetFailure[];
+}
+
+/** Per-target results of a `vibe_kill` batch: one termination per named session. */
+export interface VibeBatchKillOutcome {
+	/** Sessions that terminated, in requested order. */
+	readonly killed: readonly VibeKillOutcome[];
+	/** Requested sessions that could not be terminated, in requested order. */
+	readonly failed: readonly VibeTargetFailure[];
 }
 
 /** One-call broadcast results: direct worker deliveries plus an optional room-only fallback. */

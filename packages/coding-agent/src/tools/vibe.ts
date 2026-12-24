@@ -25,7 +25,15 @@ import vibeSendDescription from "../prompts/tools/vibe-send.md" with { type: "te
 import vibeSpawnDescription from "../prompts/tools/vibe-spawn.md" with { type: "text" };
 import vibeWaitDescription from "../prompts/tools/vibe-wait.md" with { type: "text" };
 
-import { type VibeGoalOp, type VibeGoalOutcome, type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
+import {
+	type VibeGoalOp,
+	type VibeGoalOutcome,
+	type VibeKillOutcome,
+	type VibeScreenSnapshot,
+	type VibeSendOutcome,
+	type VibeTargetFailure,
+	type VibeWaitOutcome,
+} from "./details/vibe";
 import { VibeSessionRegistry, type VibeConfigureOutcome } from "../vibe/runtime";
 import { configureWorkerSession, spawnWorkerSession } from "../team/worker-service";
 import { TeamConfigTool } from "./team-config";
@@ -84,21 +92,29 @@ const vibeSpawnSchema = type({
 });
 
 const vibeSendSchema = type({
-	session: type("string > 0").describe("session id from vibe_spawn / vibe_list"),
-	message: type("string > 0").describe("message for the session; steers mid-turn, else runs as its next turn"),
+	"session?": type("string > 0").describe(
+		"one session id from vibe_spawn / vibe_list; use this or sessions, never both",
+	),
+	"sessions?": type("string[]").describe(
+		"batch: session ids that all receive the same message, sent concurrently; mutually exclusive with session and single-target-only with outputSchema/handoffTo",
+	),
+	message: type("string > 0").describe("message for each session; steers mid-turn, else runs as its next turn"),
 	"outputSchema?": outputSchemaInputSchema.describe(
-		"optional structured verdict schema for a new turn; omitted keeps the prose result contract",
+		"single-target only: optional structured verdict schema for a new turn; omitted keeps the prose result contract",
 	),
 	"schemaMode?": type("'permissive' | 'strict'").describe(
 		"validation policy for outputSchema: permissive warns after retries; strict fails (default permissive)",
 	),
 	"handoffTo?": type("string > 0").describe(
-		"optional live direct verifier worker session id; when this new turn settles, its compact result is delivered there directly (rejected mid-turn; one-shot, no chains)",
+		"single-target only: optional live direct verifier worker session id; when this new turn settles, its compact result is delivered there directly (rejected mid-turn; one-shot, no chains)",
 	),
 });
 
 const vibeBroadcastSchema = type({
-	message: type("string > 0").describe("message for every live direct worker"),
+	message: type("string > 0").describe("message for every live direct worker, or for each named session"),
+	"sessions?": type("string[]").describe(
+		"optional subset of session ids to target; omit to reach every live direct worker in scope",
+	),
 });
 
 const vibeGoalSchema = type({
@@ -114,7 +130,10 @@ const vibeWaitSchema = type({
 });
 
 const vibeKillSchema = type({
-	session: type("string > 0").describe("session id to terminate"),
+	"session?": type("string > 0").describe("one session id to terminate; use this or sessions, never both"),
+	"sessions?": type("string[]").describe(
+		"batch: session ids to terminate concurrently, each with the normal kill teardown; mutually exclusive with session",
+	),
 });
 
 const vibeListSchema = type({});
@@ -159,6 +178,46 @@ function wallOf(
 
 function textResult(text: string, details: VibeToolDetails): AgentToolResult<VibeToolDetails> {
 	return { content: [{ type: "text", text }], details: { ...details, capturedAt: Date.now() } };
+}
+
+/**
+ * Resolve `session` (one worker) versus `sessions` (many) for a tool that takes
+ * either, never both. Batch ids are trimmed, deduplicated, and keep caller
+ * order so per-target results line up with the request.
+ */
+function targetIds(
+	tool: string,
+	params: { session?: string; sessions?: string[] },
+): { session: string } | { sessions: string[] } {
+	const single = params.session?.trim() ?? "";
+	const batch = params.sessions?.map(id => id.trim()).filter(id => id !== "");
+	if (single !== "" && batch !== undefined) {
+		throw new ToolError(`${tool} takes either session (one worker) or sessions (many), not both.`);
+	}
+	if (batch !== undefined) {
+		if (batch.length === 0) throw new ToolError(`${tool} sessions must name at least one worker.`);
+		return { sessions: [...new Set(batch)] };
+	}
+	if (single === "") throw new ToolError(`${tool} requires session (one worker) or sessions (many).`);
+	return { session: single };
+}
+
+/** One `- id: failed — reason` line per batch failure; errors collapse to one bounded line. */
+function failureLines(failed: readonly { readonly id: string; readonly error: string }[], max = 160): string[] {
+	return failed.map(failure => {
+		const text = failure.error.replace(/\s+/g, " ").trim();
+		return `- \`${failure.id}\`: failed — ${text.length > max ? `${text.slice(0, max - 1)}…` : text}`;
+	});
+}
+
+/** Trailing ` — id: reason; …` tail for a batch headline; empty when nothing failed. */
+function failureTail(failed: readonly { readonly id: string; readonly error: string }[], max = 120): string {
+	if (failed.length === 0) return "";
+	const parts = failed.map(failure => {
+		const text = failure.error.replace(/\s+/g, " ").trim();
+		return `${failure.id}: ${text.length > max ? `${text.slice(0, max - 1)}…` : text}`;
+	});
+	return ` — ${parts.join("; ")}`;
 }
 
 /** Refuse a spawn that would create a second worker for the same durable role. */
@@ -207,7 +266,7 @@ export class VibeBroadcastTool implements AgentTool<typeof vibeBroadcastSchema, 
 	readonly name = "vibe_broadcast";
 	readonly approval = "exec" as const;
 	readonly label = "Vibe Broadcast";
-	readonly summary = "Send one message to every live direct worker";
+	readonly summary = "Send one message to every live direct worker, or a named subset";
 	readonly description: string;
 	readonly parameters = vibeBroadcastSchema;
 	readonly strict = true;
@@ -219,7 +278,13 @@ export class VibeBroadcastTool implements AgentTool<typeof vibeBroadcastSchema, 
 		_toolCallId: string,
 		params: typeof vibeBroadcastSchema.infer,
 	): Promise<AgentToolResult<VibeToolDetails>> {
-		const outcome = await VibeSessionRegistry.global().broadcast(this.session, params.message);
+		const ids = params.sessions?.map(id => id.trim()).filter(id => id !== "");
+		if (ids !== undefined && ids.length === 0) {
+			throw new ToolError(
+				"vibe_broadcast sessions must name at least one worker; omit sessions to reach every live worker.",
+			);
+		}
+		const outcome = await VibeSessionRegistry.global().broadcast(this.session, params.message, ids);
 		const lines: string[] = [];
 		if (outcome.delivered.length > 0) {
 			lines.push(
@@ -228,15 +293,17 @@ export class VibeBroadcastTool implements AgentTool<typeof vibeBroadcastSchema, 
 					.join(", ")}.`,
 			);
 		} else if (outcome.roomEventSeq === undefined) {
-			lines.push("No live direct workers to broadcast to.");
+			lines.push(
+				ids === undefined ? "No live direct workers to broadcast to." : "No named worker accepted the broadcast.",
+			);
 		}
-		for (const failure of outcome.failed) lines.push(`- ${failure.id}: failed — ${failure.error}`);
+		lines.push(...failureLines(outcome.failed));
 		if (outcome.roomEventSeq !== undefined) {
 			lines.push(`Recorded room-only fallback as #${outcome.roomEventSeq} in the Team room.`);
 		}
 		return textResult(lines.join("\n"), {
 			op: "broadcast",
-			...wallOf(this.session),
+			...wallOf(this.session, ids),
 			broadcast: outcome,
 		});
 	}
@@ -246,7 +313,7 @@ export class VibeSendTool implements AgentTool<typeof vibeSendSchema, VibeToolDe
 	readonly name = "vibe_send";
 	readonly approval = "exec" as const;
 	readonly label = "Vibe Send";
-	readonly summary = "Message a worker session (steer or next turn)";
+	readonly summary = "Message worker sessions (steer or next turn); one session or many";
 	readonly description: string;
 	readonly parameters = vibeSendSchema;
 	readonly strict = true;
@@ -255,7 +322,15 @@ export class VibeSendTool implements AgentTool<typeof vibeSendSchema, VibeToolDe
 	}
 
 	async execute(_toolCallId: string, params: typeof vibeSendSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
-		const outcome = await VibeSessionRegistry.global().send(this.session, params);
+		const target = targetIds("vibe_send", params);
+		if ("sessions" in target) return this.#sendBatch(params, target.sessions);
+		const outcome = await VibeSessionRegistry.global().send(this.session, {
+			session: target.session,
+			message: params.message,
+			...(params.outputSchema === undefined ? {} : { outputSchema: params.outputSchema }),
+			...(params.schemaMode === undefined ? {} : { schemaMode: params.schemaMode }),
+			...(params.handoffTo === undefined ? {} : { handoffTo: params.handoffTo }),
+		});
 		const handoffNote =
 			params.handoffTo && outcome.mode === "turn"
 				? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.`
@@ -267,6 +342,68 @@ export class VibeSendTool implements AgentTool<typeof vibeSendSchema, VibeToolDe
 					? `Steered \`${outcome.id}\` mid-turn — the running turn sees your message at its next step.`
 					: `\`${outcome.id}\` is mid-turn; your message is queued and runs automatically as the next turn.`;
 		return textResult(ack, { op: "send", ...wallOf(this.session), send: outcome });
+	}
+
+	/**
+	 * One message to many workers: every target goes through the same
+	 * per-target path as the single form (steer / queue / new turn), issued
+	 * concurrently and settled independently, so one dead target never
+	 * suppresses delivery to the rest.
+	 */
+	async #sendBatch(
+		params: typeof vibeSendSchema.infer,
+		sessions: string[],
+	): Promise<AgentToolResult<VibeToolDetails>> {
+		if (params.outputSchema !== undefined || params.schemaMode !== undefined) {
+			throw new ToolError(
+				"vibe_send outputSchema/schemaMode apply to one new turn; send the schema to a single session or drop it in batch mode.",
+			);
+		}
+		if (params.handoffTo !== undefined) {
+			throw new ToolError(
+				"vibe_send handoffTo names one verifier for one turn; send a batch without handoffTo, or hand off a single session.",
+			);
+		}
+		const registry = VibeSessionRegistry.global();
+		const settled = await Promise.allSettled(
+			sessions.map(session => registry.send(this.session, { session, message: params.message })),
+		);
+		const delivered: VibeSendOutcome[] = [];
+		const failed: VibeTargetFailure[] = [];
+		for (const [index, result] of settled.entries()) {
+			if (result.status === "fulfilled") delivered.push(result.value);
+			else {
+				failed.push({
+					id: sessions[index]!,
+					error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+				});
+			}
+		}
+		const batch = { delivered, failed };
+		const counts = { turn: 0, steered: 0, queued: 0 };
+		for (const item of delivered) counts[item.mode] += 1;
+		const parts = [
+			counts.turn > 0 ? `${counts.turn} turn` : "",
+			counts.steered > 0 ? `${counts.steered} steered` : "",
+			counts.queued > 0 ? `${counts.queued} queued` : "",
+			failed.length > 0 ? `${failed.length} failed` : "",
+		].filter(part => part !== "");
+		const lines = [
+			`Sent to ${delivered.length}/${sessions.length} workers: ${parts.join(", ")}.${failureTail(failed)}`,
+		];
+		for (const item of delivered) {
+			lines.push(
+				item.mode === "turn"
+					? `- \`${item.id}\`: new turn (job \`${item.jobId}\`)`
+					: `- \`${item.id}\`: ${item.mode}`,
+			);
+		}
+		lines.push(...failureLines(failed));
+		return textResult(lines.join("\n"), {
+			op: "send",
+			...wallOf(this.session, sessions),
+			sendBatch: batch,
+		});
 	}
 }
 
@@ -398,7 +535,7 @@ export class VibeKillTool implements AgentTool<typeof vibeKillSchema, VibeToolDe
 	readonly name = "vibe_kill";
 	readonly approval = "read" as const;
 	readonly label = "Vibe Kill";
-	readonly summary = "Terminate a worker session";
+	readonly summary = "Terminate one or many worker sessions";
 	readonly description: string;
 	readonly parameters = vibeKillSchema;
 	readonly strict = true;
@@ -407,7 +544,10 @@ export class VibeKillTool implements AgentTool<typeof vibeKillSchema, VibeToolDe
 	}
 
 	async execute(_toolCallId: string, params: typeof vibeKillSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
-		const outcome = await VibeSessionRegistry.global().kill(this.session, params.session);
+		const target = targetIds("vibe_kill", params);
+		if ("sessions" in target) return this.#killBatch(target.sessions);
+		// The single-target path keeps its exact outcome shape.
+		const outcome = await VibeSessionRegistry.global().kill(this.session, target.session);
 		const cancelNote = outcome.cancelledTurn ? " Its in-flight turn was cancelled." : "";
 		return textResult(
 			`Killed session \`${outcome.id}\`.${cancelNote} Transcript remains at history://${outcome.id}.`,
@@ -417,6 +557,43 @@ export class VibeKillTool implements AgentTool<typeof vibeKillSchema, VibeToolDe
 				killed: outcome,
 			},
 		);
+	}
+
+	/**
+	 * Many workers at once: every id runs the unchanged per-target kill (owned
+	 * tombstone, turn cancel, bounded teardown) issued concurrently, and each
+	 * settles independently so one failed teardown never skips the others. The
+	 * registry's per-scope termination lock still serializes the teardowns
+	 * themselves, exactly as N sequential single-target calls would.
+	 */
+	async #killBatch(sessions: string[]): Promise<AgentToolResult<VibeToolDetails>> {
+		const registry = VibeSessionRegistry.global();
+		const settled = await Promise.allSettled(sessions.map(session => registry.kill(this.session, session)));
+		const killed: VibeKillOutcome[] = [];
+		const failed: VibeTargetFailure[] = [];
+		for (const [index, result] of settled.entries()) {
+			if (result.status === "fulfilled") killed.push(result.value);
+			else {
+				failed.push({
+					id: sessions[index]!,
+					error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+				});
+			}
+		}
+		const batch = { killed, failed };
+		const lines: string[] = [
+			`Killed ${killed.length}/${sessions.length} sessions.${failureTail(failed)}`,
+			...killed.map(
+				item =>
+					`- \`${item.id}\`: killed${item.cancelledTurn ? " (in-flight turn cancelled)" : ""} — transcript at history://${item.id}`,
+			),
+			...failureLines(failed),
+		];
+		return textResult(lines.join("\n"), {
+			op: "kill",
+			...wallOf(this.session),
+			killBatch: batch,
+		});
 	}
 }
 

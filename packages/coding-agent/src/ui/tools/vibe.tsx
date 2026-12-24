@@ -69,6 +69,10 @@ export interface VibeDetails {
 		readonly waiting?: boolean;
 	};
 	readonly killed?: { readonly id: string; readonly cancelledTurn: boolean };
+	/** `vibe_send` with `sessions`: validated at render time, so an older or malformed payload falls back. */
+	readonly sendBatch?: unknown;
+	/** `vibe_kill` with `sessions`: validated at render time, so an older or malformed payload falls back. */
+	readonly killBatch?: unknown;
 }
 
 export interface VibeArgs {
@@ -98,7 +102,7 @@ function callLabel(op: VibeOp, args: VibeArgs | undefined, cut: boolean): string
 		case "spawn":
 			return `spawn ${args?.cli ?? "?"}${args?.name ? ` · ${name(args.name, NAME_MAX)}` : ""}`;
 		case "send":
-			return `send → ${args?.session ? name(args.session, NAME_MAX) : "?"}`;
+			return `send → ${batchTarget(args)}`;
 		case "broadcast":
 			return "broadcast";
 		case "wait":
@@ -106,7 +110,7 @@ function callLabel(op: VibeOp, args: VibeArgs | undefined, cut: boolean): string
 				? `wait on ${name(args.sessions.join(", "), LIST_MAX)}`
 				: "wait on running sessions";
 		case "kill":
-			return `kill ${args?.session ? name(args.session, NAME_MAX) : "?"}`;
+			return `kill ${batchTarget(args)}`;
 		case "list":
 			return "sessions";
 	}
@@ -120,6 +124,83 @@ function vibeHead(detail: string, note?: string): TspSpan[] {
 
 function composerMessage(op: VibeOp, args: VibeArgs | undefined): string {
 	return op === "spawn" ? (args?.prompt ?? "") : op === "send" || op === "broadcast" ? (args?.message ?? "") : "";
+}
+
+/** The call's target: one session, or a batch's named sessions. */
+function batchTarget(args: VibeArgs | undefined, max = NAME_MAX): string {
+	const sessions = args?.sessions?.filter(id => typeof id === "string" && id !== "") ?? [];
+	if (sessions.length === 0) return args?.session ? oneLine(args.session, max) : "?";
+	const listed = sessions.map(id => oneLine(id, max));
+	return listed.length <= 3 ? listed.join(", ") : `${listed.slice(0, 3).join(", ")} +${listed.length - 3}`;
+}
+
+/** One target's row in a batch receipt. */
+interface BatchRow {
+	readonly id: string;
+	/** `steered`, `queued`, `turn`, `killed`, `killed (turn cancelled)`, or `failed`. */
+	readonly outcome: string;
+	readonly jobId?: string;
+	readonly error?: string;
+}
+
+/** A batch receipt as the transcript draws it: one headline, one row per target. */
+interface BatchReceipt {
+	readonly headline: string;
+	readonly rows: readonly BatchRow[];
+}
+
+/** Send delivery modes as rows word them, in headline order. */
+const SEND_OUTCOME_LABEL: Record<string, string> = { steered: "steered", queued: "queued", turn: "turn" };
+
+/**
+ * Read `details.sendBatch` / `details.killBatch` defensively: results replayed
+ * from older or foreign transcripts may carry nothing, a partial write, or a
+ * shape this build does not know, and those fall back to the generic receipt.
+ */
+function batchReceipt(kind: "send" | "kill", value: unknown): BatchReceipt | undefined {
+	if (value === null || typeof value !== "object") return undefined;
+	const record = value as Record<string, unknown>;
+	const ok = record[kind === "send" ? "delivered" : "killed"];
+	const failed = record.failed;
+	if (!Array.isArray(ok) || !Array.isArray(failed)) return undefined;
+	const rows: BatchRow[] = [];
+	const counts: Record<string, number> = {};
+	for (const item of ok) {
+		if (item === null || typeof item !== "object") return undefined;
+		const entry = item as Record<string, unknown>;
+		if (typeof entry.id !== "string") return undefined;
+		let outcome: string;
+		if (kind === "send") {
+			const mode = typeof entry.mode === "string" ? SEND_OUTCOME_LABEL[entry.mode] : undefined;
+			if (mode === undefined) return undefined;
+			outcome = mode;
+		} else outcome = entry.cancelledTurn === true ? "killed (turn cancelled)" : "killed";
+		counts[outcome] = (counts[outcome] ?? 0) + 1;
+		rows.push({
+			id: entry.id,
+			outcome,
+			...(kind === "send" && typeof entry.jobId === "string" ? { jobId: entry.jobId } : {}),
+		});
+	}
+	for (const item of failed) {
+		if (item === null || typeof item !== "object") return undefined;
+		const entry = item as Record<string, unknown>;
+		if (typeof entry.id !== "string" || typeof entry.error !== "string") return undefined;
+		rows.push({ id: entry.id, outcome: "failed", error: entry.error });
+	}
+	if (rows.length === 0) return undefined;
+	const total = rows.length;
+	if (kind === "kill") {
+		return {
+			headline: `Killed ${ok.length}/${total} sessions${failed.length > 0 ? ` — ${failed.length} failed` : ""}`,
+			rows,
+		};
+	}
+	const parts = ["steered", "queued", "turn"]
+		.filter(mode => (counts[mode] ?? 0) > 0)
+		.map(mode => `${counts[mode]} ${mode}`);
+	if (failed.length > 0) parts.push(`${failed.length} failed`);
+	return { headline: `Sent to ${ok.length}/${total} workers: ${parts.join(", ")}`, rows };
 }
 
 function Composer(props: { readonly message: string }): JSXNode {
@@ -291,6 +372,30 @@ function resultView(
 			label: vibeHead(label),
 			body: fallback ? <NoteText message={fallback} /> : undefined,
 			term: { look: "vibe", frame: "line", line },
+		};
+	}
+	const batch = batchReceipt(op === "kill" ? "kill" : "send", op === "kill" ? details.killBatch : details.sendBatch);
+	if (batch && (op === "send" || op === "kill")) {
+		const failed = batch.rows.some(row => row.error !== undefined);
+		const rows = batch.rows.map(row =>
+			row.error === undefined
+				? [
+						{ s: "muted", t: `${cleanText(row.id)} · ${row.outcome}` },
+						...(row.jobId ? [{ s: "dim", t: ` (job ${cleanText(row.jobId)})` }] : []),
+					]
+				: [
+						{ s: "error", t: `${cleanText(row.id)} · failed` },
+						{ s: "dim", t: ` — ${cleanText(row.error)}` },
+					],
+		);
+		return {
+			// The terminal's line frame draws the headline from `term`; other renderers read it here.
+			label: [...vibeHead(label), { s: "muted", t: ` ${batch.headline}` }],
+			tone: failed ? "warning" : undefined,
+			body: rows.map(spans => <text spans={spans} wrap="word" />),
+			// The line frame paints the receipt's rows itself (one row per target, expandable).
+			preview: "none",
+			term: { look: "vibe", frame: "line", line, headline: batch.headline, rows },
 		};
 	}
 	if (op === "spawn" || op === "send") {

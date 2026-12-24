@@ -25,7 +25,7 @@ import { formatDuration } from "@linxiraos/pi-utils";
 import type { TspElapsedProps, TspSpan } from "@linxiraos/pi-wire";
 import { oneLine } from "../../tools/agent-common";
 import { nodePlain, nodeStyle, plainText, spansOf } from "./agent-common";
-import { bracketed, isActive, spinnerGlyph } from "./frame";
+import { bracketed, isActive, moreLinesHint, spinnerGlyph } from "./frame";
 import { defineToolLook, isExpanded, type ToolProps, toolProps } from "./look";
 
 /** Longest composer line. */
@@ -47,6 +47,10 @@ interface VibeTerm {
 	readonly running?: number;
 	/** The call's view (still pending). */
 	readonly call?: boolean;
+	/** A short summary after the line (`Sent to 2/3 workers …`); batch receipts head with it. */
+	readonly headline?: string;
+	/** A batch receipt's per-target rows (each row's spans painted as given). */
+	readonly rows?: readonly (readonly TspSpan[])[];
 }
 
 /** `╭─ head`, `│ row`…, `╰─ foot`. */
@@ -66,6 +70,13 @@ function cutRows(rows: readonly string[], width: number): string[] {
 	return rows.map(row => truncate(row, width));
 }
 
+/** Lines of a batch receipt's rows, each row in the styles its view asked for. */
+function receiptRows(term: VibeTerm, cx: PaintContext): string[] {
+	const theme = cx.theme;
+	const hook = theme.fg("dim", theme.symbols.symbol("tree.hook"));
+	return (term.rows ?? []).map(row => truncate(`${hook} ${styledText(theme, row)}`, cx.width));
+}
+
 function paintLine(node: UiNode, props: ToolProps, term: VibeTerm, cx: PaintContext): string[] {
 	const theme = cx.theme;
 	const warn = props.tone === "warning";
@@ -77,6 +88,7 @@ function paintLine(node: UiNode, props: ToolProps, term: VibeTerm, cx: PaintCont
 				? theme.fg("error", theme.symbols.symbol("status.error"))
 				: theme.fg("success", theme.symbols.symbol("status.success"));
 	let head = `${mark} ${theme.fg("accent", term.line ?? "")}`;
+	if (term.headline !== undefined) head += ` ${theme.fg("muted", oneLine(term.headline, TV_LINE_MAX))}`;
 	if (warn && term.gist !== undefined) {
 		const meta = [theme.fg("dim", oneLine(term.gist, 60))];
 		const spans = spansOf(props.title);
@@ -84,13 +96,17 @@ function paintLine(node: UiNode, props: ToolProps, term: VibeTerm, cx: PaintCont
 		if (killed) meta.push(theme.fg("dim", killed.t.replace(/^ · /, "")));
 		head += ` ${theme.fg("dim", meta.join(theme.fg("dim", " · ")))}`;
 	}
-	let text = head;
-	const child = node.children()[0];
-	if (child) {
-		const color = nodeStyle(child) === "error" ? "error" : "dim";
-		text += `\n  ${theme.fg(color, oneLine(nodePlain(child), TV_LINE_MAX))}`;
+	const headRows = wrap(head, cx.width);
+	// A batch receipt: one headline row collapsed, one row per target expanded.
+	if (term.rows !== undefined) {
+		if (term.rows.length === 0) return headRows;
+		if (isExpanded(props)) return [...headRows, ...receiptRows(term, cx)];
+		return [...headRows, `  ${moreLinesHint(theme, term.rows.length)}`];
 	}
-	return wrap(text, cx.width);
+	const child = node.children()[0];
+	if (!child) return headRows;
+	const color = nodeStyle(child) === "error" ? "error" : "dim";
+	return [...headRows, ...wrap(`  ${theme.fg(color, oneLine(nodePlain(child), TV_LINE_MAX))}`, cx.width)];
 }
 
 function paintComposer(node: UiNode, props: ToolProps, term: VibeTerm, cx: PaintContext): string[] {
