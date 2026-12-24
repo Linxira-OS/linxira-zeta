@@ -99,7 +99,13 @@ describe("turn states", () => {
 		mode.presentAssistant(message);
 		await using ui = await nativeShell(mode.shell);
 		const reply = parentOf(ui.node("section"));
-		const kinds = () => ui.get(reply).c.map(child => ui.get(child).k);
+		// The finished reply also carries its Copy/Fork action row (1.5.39);
+		// this test is about the thinking block, so compare content nodes.
+		const kinds = () =>
+			ui
+				.get(reply)
+				.c.map(child => ui.get(child).k)
+				.filter(kind => kind !== "row");
 		expect(kinds()).toEqual(["section", "md"]);
 		mode.hideThinkingBlock = true;
 		expect(kinds()).toEqual(["md"]);
@@ -132,7 +138,12 @@ describe("turn states", () => {
 		});
 		await using ui = await nativeShell(mode.shell);
 		const reply = parentOf(ui.node("md"));
-		expect(ui.get(reply).c.map(child => ui.get(child).k)).toEqual(["md"]);
+		expect(
+			ui
+				.get(reply)
+				.c.map(child => ui.get(child).k)
+				.filter(kind => kind !== "row"),
+		).toEqual(["md"]);
 		expect(ui.node("md").p.text).toBe("Answer after thinking.");
 	});
 
