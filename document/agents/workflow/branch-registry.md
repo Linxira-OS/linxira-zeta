@@ -49,28 +49,28 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 |---|---|---|---|---|---|
 
 
-| `fix/cwd-mode` | fix | ADR-0198：attached `/cd` 与路径点击改为连接会话切换（reattach/新建），standalone 保持工作路径门 | main/CwdMode | 2026-12-24 | 已合入 main（`70fb48e6491`），待删，删前记 SHA |
-| `fix/ui-start-footer` | fix | 起始页隐藏滚动条/侧边栏；回答页脚单 copy 图标 + 右侧 branch Fork | main/UiStartFooter | 2026-12-24 | 已合入 main（`03d88a9c7e2`），待删，删前记 SHA |
-| `fix/stats-unpriced` | fix | 缺失 catalog 价格时标记 unpriced，不再静默 $0 | main/StatsUnpriced | 2026-12-24 | 已合入 main（`f5eb2a59c2b`），待删，删前记 SHA |
-| `fix/paste-escape-injection` | fix | 括号粘贴期间吞掉鼠标/焦点上报，所有粘贴入口 stripControl（终端崩溃根因） | main/PasteEscape | 2026-12-24 | 已合入 main（`93d9e32064e`），待删，删前记 SHA |
-| `fix/acp-load-replay` | fix | ACP host 模式 `session/load` 重放宿主 transcript（2000 条上限 + 显式省略提示） | main/AcpLoadReplay | 2026-12-24 | 已合入 main（`8fc40f7ae93`），待删，删前记 SHA |
-| `fix/catalog-refresh` | fix | 刷新 catalog 快照：Claude Opus/Sonnet 5.6、Gemini Helium 可选 | main/CatalogRefresh | 2026-12-24 | 已合入 main（`f5eb2a59c2b`），待删，删前记 SHA |
-| `fix/vibe-batch` | fix | `vibe_send`/`vibe_kill`/`vibe_broadcast` 批量目标 + 逐目标回执 + 渲染 | main/VibeBatch | 2026-12-24 | 已合入 main（`c15e93b045a`），待删，删前记 SHA |
-| `fix/composer-force` | fix | `app.message.force` 默认 Ctrl+Enter，作为 steering 发送 | main/ComposerForce | 2026-12-24 | 已合入 main（`412ed628a69`），待删，删前记 SHA |
-| `feat/sidebar-panels` | feat | 侧栏 TODO 改用 HUD tree（层级 + 可展开）、提交行打开 `/git` 定位到该 commit | main/SidebarPanels | 2026-12-24 | 已合入 main（`199d175bf2e`），待删，删前记 SHA |
-| `feat/sidebar-shell` | feat | 侧栏 selectedBg 面板底、可拖拽分隔线（`Hit.drag`）、左上/右上开关（区分 attached/TSP） | main/SidebarShell | 2026-12-24 | 已合入 main（`25824929b86`），待删，删前记 SHA |
-| `refactor/robomp-to-robzeta` | refactor | robomp → robzeta 一刀切改名（包/脚本/容器/环境变量/契约守卫） | main/RobzetaRename | 2026-12-24 | 已合入 main（`a16f7027fcc`），待删，删前记 SHA |
-| `docs/readme-restructure` | docs | README 首屏重写，产品矩阵迁入 `rep-docs/product.md` | main/ReadmeRestructure | 2026-12-24 | 已合入 main（`688a832eea3`），待删，删前记 SHA |
-| `chore/root-cleanup` | chore | 删除无引用的根 `conf.txt`，其余候选项逐条记录为 load-bearing | main/RootCleanup | 2026-12-24 | 已合入 main，待删，删前记 SHA |
-| `docs/acp-surface-gaps` | docs | ACP 外部 agent 能力/缺口记录 + 待调查台账行 + `docs/acp.md` 小节 | main/AcpGapDoc | 2026-12-24 | 已合入 main，待删，删前记 SHA |
-| `docs/fix-deleted-team-md-links` | docs | 15 处死链改指向真实文档；ADR-0038 转 Superseded（by 0112）；PM/Leader 层级纠偏 | main/TeamMdLinks | 2026-12-24 | 已合入 main（`5aa33fdf619`），待删，删前记 SHA |
-| `docs/adr-0199-bot-team-integration` | docs | ADR-0199（Proposed，暂挂）：bot 的 Team 集成 = 一 issue 一 Team 会话 | main/BotTeamAdr | 2026-12-24 | 已合入 main（`5aa33fdf619`），待删，删前记 SHA |
-| `fix/settings-zh-option-labels` | fix | 设置项词汇一致性：enum 选项可翻译、当前值显示选项 label（在飞） | main/SettingsZh | 2026-12-25 | 合入后删，删前记 SHA |
 
 ## 已退役（删除前登记）
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `fix/cwd-mode` | `4c2d05d943d` | 2026-12-24 | 并入 main（ADR-0198：attached `/cd` 与路径点击改为连接会话切换（reattach/新建），standalone 保持工作路径门…）；worktree 已删，本地分支已删 |
+| `fix/ui-start-footer` | `4c2d05d943d` | 2026-12-24 | 并入 main（起始页隐藏滚动条/侧边栏；回答页脚单 copy 图标 + 右侧 branch Fork…）；worktree 已删，本地分支已删 |
+| `fix/stats-unpriced` | `4c2d05d943d` | 2026-12-24 | 并入 main（缺失 catalog 价格时标记 unpriced，不再静默 $0…）；worktree 已删，本地分支已删 |
+| `fix/paste-escape-injection` | `4c2d05d943d` | 2026-12-24 | 并入 main（括号粘贴期间吞掉鼠标/焦点上报，所有粘贴入口 stripControl（终端崩溃根因）…）；worktree 已删，本地分支已删 |
+| `fix/acp-load-replay` | `4c2d05d943d` | 2026-12-24 | 并入 main（ACP host 模式 `session/load` 重放宿主 transcript（2000 条上限 + 显式省略提示）…）；worktree 已删，本地分支已删 |
+| `fix/catalog-refresh` | `4c2d05d943d` | 2026-12-24 | 并入 main（刷新 catalog 快照：Claude Opus/Sonnet 5.6、Gemini Helium 可选…）；worktree 已删，本地分支已删 |
+| `fix/vibe-batch` | `4c2d05d943d` | 2026-12-24 | 并入 main（`vibe_send`/`vibe_kill`/`vibe_broadcast` 批量目标 + 逐目标回执 + 渲染…）；worktree 已删，本地分支已删 |
+| `fix/composer-force` | `4c2d05d943d` | 2026-12-24 | 并入 main（`app.message.force` 默认 Ctrl+Enter，作为 steering 发送…）；worktree 已删，本地分支已删 |
+| `feat/sidebar-panels` | `4c2d05d943d` | 2026-12-24 | 并入 main（侧栏 TODO 改用 HUD tree（层级 + 可展开）、提交行打开 `/git` 定位到该 commit…）；worktree 已删，本地分支已删 |
+| `feat/sidebar-shell` | `4c2d05d943d` | 2026-12-24 | 并入 main（侧栏 selectedBg 面板底、可拖拽分隔线（`Hit.drag`）、左上/右上开关（区分 attached/TSP）…）；worktree 已删，本地分支已删 |
+| `refactor/robomp-to-robzeta` | `4c2d05d943d` | 2026-12-24 | 并入 main（robomp → robzeta 一刀切改名（包/脚本/容器/环境变量/契约守卫）…）；worktree 已删，本地分支已删 |
+| `docs/readme-restructure` | `4c2d05d943d` | 2026-12-24 | 并入 main（README 首屏重写，产品矩阵迁入 `rep-docs/product.md`…）；worktree 已删，本地分支已删 |
+| `chore/root-cleanup` | `4c2d05d943d` | 2026-12-24 | 并入 main（删除无引用的根 `conf.txt`，其余候选项逐条记录为 load-bearing…）；worktree 已删，本地分支已删 |
+| `docs/acp-surface-gaps` | `4c2d05d943d` | 2026-12-24 | 并入 main（ACP 外部 agent 能力/缺口记录 + 待调查台账行 + `docs/acp.md` 小节…）；worktree 已删，本地分支已删 |
+| `docs/fix-deleted-team-md-links` | `4c2d05d943d` | 2026-12-24 | 并入 main（15 处死链改指向真实文档；ADR-0038 转 Superseded（by 0112）；PM/Leader 层级纠偏…）；worktree 已删，本地分支已删 |
+| `docs/adr-0199-bot-team-integration` | `4c2d05d943d` | 2026-12-24 | 并入 main（ADR-0199（Proposed，暂挂）：bot 的 Team 集成 = 一 issue 一 Team 会话…）；worktree 已删，本地分支已删 |
+| `fix/settings-zh-option-labels` | `4c2d05d943d` | 2026-12-24 | 并入 main（设置项词汇一致性：enum 选项可翻译、当前值显示选项 label（在飞）…）；worktree 已删，本地分支已删 |
 | `feat/im-registry-wire-20261205` | `72b254684f` | 2026-12-05 | 并入 `main`（merge/`8446de3cbe`），worktree `temp/im-registry` 已删；内置 adapter registry |
 | `feat/im-discovery-surface-20261205` | `68f42c794f` | 2026-12-05 | 并入 `main`（merge/`0954406dc9`），worktree `temp/im-discovery` 已删；chatName/自动 entrance |
 | `feat/im-persona-memory-20261205` | `c184a78556` | 2026-12-05 | 并入 `main`（merge/`3332087e64`），worktree `temp/im-memory-persona` 已删；ADR-0114 scope resolver |
