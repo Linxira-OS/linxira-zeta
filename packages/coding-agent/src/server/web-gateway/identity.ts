@@ -51,6 +51,7 @@ export interface ServeIdentity {
 		board: string;
 		plugins: string;
 		settings: string;
+		remote: string;
 	};
 }
 
@@ -97,6 +98,7 @@ export function serveIdentity(): ServeIdentity {
 						board: page("board"),
 						plugins: page("plugins"),
 						settings: page("settings"),
+						remote: page("remote"),
 					},
 				}
 			: {}),

@@ -330,6 +330,27 @@ terminal block that runs the bundled CLI's `remote attach <host>` through its
 managed tunnel. Native remote TSP/agent blocks and host-grouped Resume are not
 part of this first slice.
 
+The same dialog is the host inventory editor. **Add host** records a name,
+address, user, SSH port, identity key path and remote cwd by running the
+bundled `zetacode remote add` with an argv (never a shell string); **Edit**
+updates the same entry through `remote add` — the name is fixed, and a field
+left empty keeps its stored value, so a key path the list never carries is
+preserved; **Remove** asks for confirmation and runs
+`zetacode remote remove <name> --scope <scope>`. MyGo validates names with the
+CLI's `validateHostName` rules, rejects option-looking hosts and users, and
+bounds ports to 1–65535. The key field is a path only: MyGo never opens,
+copies or prints key file contents, and the listed rows come from
+`remote list --json`, which omits `keyPath`.
+
+A paired phone (or any pages client) reads the same inventory without SSH:
+`zetacode serve` answers the Pages query `remote.hosts.list`, exposed as the
+read-only **Remote hosts** page at `/remote` (also reachable from the Android
+overflow menu). The read model carries name, address, user, ports, remote cwd,
+description and `ssh.json` scope only. Key paths and credentials never leave
+the serve host, and the phone never opens an SSH connection or edits the
+registry; attaching and host management stay in Zeta Terminal on the machine
+that owns the registry.
+
 ```bash
 # loopback only (default): open http://127.0.0.1:43141
 zetacode serve

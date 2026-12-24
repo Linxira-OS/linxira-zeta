@@ -413,13 +413,20 @@ class MainActivity : AppCompatActivity() {
     private fun showMenu() {
         val menu = PopupMenu(this, overflow)
         menu.menu.add(0, MENU_SESSIONS, 0, getString(R.string.session_resume))
-        menu.menu.add(0, MENU_VERIFY, 1, getString(R.string.session_verify_2fa))
-        menu.menu.add(0, MENU_DISCONNECT, 2, getString(R.string.session_disconnect))
-        menu.menu.add(0, MENU_PAIR_ANOTHER, 3, getString(R.string.session_pair_another))
+        menu.menu.add(0, MENU_REMOTE_HOSTS, 1, getString(R.string.session_remote_hosts))
+        menu.menu.add(0, MENU_VERIFY, 2, getString(R.string.session_verify_2fa))
+        menu.menu.add(0, MENU_DISCONNECT, 3, getString(R.string.session_disconnect))
+        menu.menu.add(0, MENU_PAIR_ANOTHER, 4, getString(R.string.session_pair_another))
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_SESSIONS -> {
                     openPagesRoute("resume")
+                    true
+                }
+                MENU_REMOTE_HOSTS -> {
+                    // Read-only inventory served by the paired host; the phone
+                    // never opens SSH itself.
+                    openPagesRoute("remote")
                     true
                 }
                 MENU_VERIFY -> {
@@ -556,8 +563,9 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val MENU_SESSIONS = 0
-        const val MENU_VERIFY = 1
-        const val MENU_DISCONNECT = 2
-        const val MENU_PAIR_ANOTHER = 3
+        const val MENU_REMOTE_HOSTS = 1
+        const val MENU_VERIFY = 2
+        const val MENU_DISCONNECT = 3
+        const val MENU_PAIR_ANOTHER = 4
     }
 }

@@ -1,0 +1,115 @@
+.remote-hosts-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-12);
+    max-width: 880px;
+    margin: 0 auto;
+    padding: var(--sp-16) var(--sp-12);
+}
+
+.remote-hosts-section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-12);
+}
+
+.remote-hosts-section-head h1 {
+    margin: 0 0 var(--sp-4);
+    font-size: var(--fs-22);
+}
+
+.remote-hosts-section-head p {
+    margin: 0;
+}
+
+.remote-hosts-note,
+.remote-hosts-hint {
+    margin: 0;
+}
+
+.remote-hosts-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-10);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.remote-hosts-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-8);
+    padding: var(--sp-12) var(--sp-14);
+}
+
+.remote-hosts-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-10);
+    flex-wrap: wrap;
+}
+
+.remote-hosts-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-8);
+    min-width: 0;
+}
+
+.remote-hosts-identity h2 {
+    margin: 0;
+    font-size: var(--fs-18);
+}
+
+.remote-hosts-target {
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+}
+
+.remote-hosts-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--sp-8);
+    margin: 0;
+}
+
+.remote-hosts-facts div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.remote-hosts-facts dt {
+    color: var(--text-3);
+    font-size: var(--fs-11);
+}
+
+.remote-hosts-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.remote-hosts-desc {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--fs-14);
+}
+
+.remote-hosts-empty {
+    margin: 0;
+    padding: var(--sp-16);
+    text-align: center;
+}
+
+.remote-hosts-error {
+    margin: 0;
+    padding: var(--sp-8) var(--sp-10);
+    border: 1px solid var(--red-border);
+    border-radius: var(--r-6);
+    background: var(--red-soft);
+    color: var(--red);
+}

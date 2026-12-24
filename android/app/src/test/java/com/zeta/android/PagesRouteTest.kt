@@ -11,6 +11,7 @@ class PagesRouteTest {
     fun buildsRootRelativePagesUrls() {
         assertEquals("https://zeta.example:8443/resume", host.pagesUrl("resume"))
         assertEquals("https://zeta.example:8443/team", host.pagesUrl("team"))
+        assertEquals("https://zeta.example:8443/remote", host.pagesUrl("remote"))
         assertEquals(true, host.isSameOrigin(host.pagesUrl("resume")))
     }
 

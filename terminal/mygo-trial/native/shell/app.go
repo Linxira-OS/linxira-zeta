@@ -94,6 +94,17 @@ type App struct {
 	remoteSSHHosts     *ui.Signal[[]remoteHostEntry]
 	remoteSSHLoading   *ui.Signal[bool]
 	remoteSSHError     *ui.Signal[string]
+	remoteSSHForm      *ui.Signal[remoteHostFormState]
+	remoteSSHFormError *ui.Signal[string]
+	remoteSSHMutating  *ui.Signal[bool]
+	remoteSSHRemove    *ui.Signal[remoteHostEntry]
+	remoteSSHRemoveErr *ui.Signal[string]
+	remoteSSHName      *ui.Signal[string]
+	remoteSSHAddress   *ui.Signal[string]
+	remoteSSHUser      *ui.Signal[string]
+	remoteSSHPort      *ui.Signal[string]
+	remoteSSHKeyPath   *ui.Signal[string]
+	remoteSSHCwd       *ui.Signal[string]
 	settingsSection    *ui.Signal[string]
 	settingsRev        *ui.Signal[int]
 	maximized          *ui.Signal[bool]
@@ -296,6 +307,17 @@ func NewApp(client *wavesrv.Client) *App {
 		remoteSSHHosts:       ui.NewSignalFunc([]remoteHostEntry{}, remoteHostsEqual),
 		remoteSSHLoading:     ui.NewSignal(false),
 		remoteSSHError:       ui.NewSignal(""),
+		remoteSSHForm:        ui.NewSignal(remoteHostFormState{}),
+		remoteSSHFormError:   ui.NewSignal(""),
+		remoteSSHMutating:    ui.NewSignal(false),
+		remoteSSHRemove:      ui.NewSignal(remoteHostEntry{}),
+		remoteSSHRemoveErr:   ui.NewSignal(""),
+		remoteSSHName:        ui.NewSignal(""),
+		remoteSSHAddress:     ui.NewSignal(""),
+		remoteSSHUser:        ui.NewSignal(""),
+		remoteSSHPort:        ui.NewSignal(""),
+		remoteSSHKeyPath:     ui.NewSignal(""),
+		remoteSSHCwd:         ui.NewSignal(""),
 		settingsSection:      ui.NewSignal("terminal-general"),
 		settingsRev:          ui.NewSignal(0),
 		maximized:            ui.NewSignal(false),

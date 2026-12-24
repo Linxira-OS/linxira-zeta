@@ -15,14 +15,24 @@ export type PageRoute =
 	| "models"
 	| "board"
 	| "plugins"
-	| "settings";
+	| "settings"
+	| "remote";
 
 /**
  * Owning Zeta domain for a page; drives navigation grouping and guidance.
  * Session history is a workspace surface (the same store the TUI `/resume`
  * picker reads), not a Team feature, so it gets its own owner.
  */
-export type PageOwner = "team" | "sessions" | "rooms" | "im" | "board" | "models" | "plugins" | "settings";
+export type PageOwner =
+	| "team"
+	| "sessions"
+	| "rooms"
+	| "im"
+	| "board"
+	| "models"
+	| "plugins"
+	| "settings"
+	| "remote";
 
 export interface PageLabel {
 	/** Existing terminal dictionary key when one already owns the copy. */
@@ -121,6 +131,15 @@ export const PAGE_DEFINITIONS: readonly PageDefinition[] = [
 		owner: "settings",
 		path: "/settings",
 		label: { key: "settings.nav", zh: "设置", en: "Settings" },
+		host: "serve",
+		requiresHost: true,
+		group: "workspace",
+	},
+	{
+		route: "remote",
+		owner: "remote",
+		path: "/remote",
+		label: { key: "remote.hosts.nav", zh: "远程主机", en: "Remote hosts" },
 		host: "serve",
 		requiresHost: true,
 		group: "workspace",

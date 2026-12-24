@@ -27,6 +27,10 @@ import (
 
 const remoteListTimeout = 10 * time.Second
 
+// remoteMutationTimeout bounds one `remote add`/`remote remove` write. The CLI
+// only rewrites ssh.json; it never opens a connection for these actions.
+const remoteMutationTimeout = 20 * time.Second
+
 // remoteHostEntry mirrors `zetacode remote list --json` (ADR-0195). The host
 // registry lives in the Zeta config; MyGo never stores SSH keys or addresses
 // a second time.
@@ -61,6 +65,162 @@ func validRemoteHostName(name string) bool {
 		}
 	}
 	return true
+}
+
+// validRemoteHostAddress accepts what the CLI accepts for `--host`: a bare
+// address, alias or IP. It rejects empty values, option-looking values the
+// SSH client could read as a flag, and whitespace/control characters that no
+// host name or address contains.
+func validRemoteHostAddress(host string) bool {
+	if host == "" || len(host) > 255 || strings.HasPrefix(host, "-") {
+		return false
+	}
+	for _, r := range host {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// validRemoteHostToken covers the optional `--user` value with the same
+// option-injection guard: an SSH username never starts with a dash or holds
+// whitespace.
+func validRemoteHostToken(value string, max int) bool {
+	if value == "" || len(value) > max || strings.HasPrefix(value, "-") {
+		return false
+	}
+	for _, r := range value {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// validRemoteHostPath accepts an optional identity-key path or remote cwd. The
+// path is only recorded in ssh.json for `ssh -i`/attach; MyGo never opens it,
+// so validation is limited to control characters that no OS path allows.
+func validRemoteHostPath(value string) bool {
+	if len(value) > 4096 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// remoteHostDraft is one editable inventory row. KeyPath is a path the CLI
+// records for `ssh -i`; file contents are never read, copied or rendered.
+type remoteHostDraft struct {
+	Name     string
+	Host     string
+	Username string
+	Port     string
+	KeyPath  string
+	Cwd      string
+}
+
+// normalizeRemoteHostDraft trims the fields and validates them with the CLI's
+// rules (validateHostName for the name, 1..65535 for ports). An empty optional
+// field means "leave the stored value"; the CLI omits that flag. The returned
+// key is empty on success, otherwise it names the field error for the form.
+func normalizeRemoteHostDraft(d remoteHostDraft) (remoteHostDraft, i18n.Key) {
+	d.Name = strings.TrimSpace(d.Name)
+	d.Host = strings.TrimSpace(d.Host)
+	d.Username = strings.TrimSpace(d.Username)
+	d.Port = strings.TrimSpace(d.Port)
+	d.KeyPath = strings.TrimSpace(d.KeyPath)
+	d.Cwd = strings.TrimSpace(d.Cwd)
+	if !validRemoteHostName(d.Name) {
+		return d, i18n.RemoteSSHInvalidName
+	}
+	if !validRemoteHostAddress(d.Host) {
+		return d, i18n.RemoteSSHInvalidHost
+	}
+	if d.Username != "" && !validRemoteHostToken(d.Username, 100) {
+		return d, i18n.RemoteSSHInvalidUser
+	}
+	if d.Port != "" {
+		port, err := strconv.Atoi(d.Port)
+		if err != nil || port < 1 || port > 65535 {
+			return d, i18n.RemoteSSHInvalidPort
+		}
+		d.Port = strconv.Itoa(port)
+	}
+	if !validRemoteHostPath(d.KeyPath) || !validRemoteHostPath(d.Cwd) {
+		return d, i18n.RemoteSSHInvalidPath
+	}
+	return d, ""
+}
+
+// remoteHostAddArgs builds `zetacode remote add <name> --host <address>` with
+// one argv element per value. `remote add` also promotes or updates an
+// existing account, so the edit path reuses it; omitted optional flags keep
+// the stored value, and the CLI keeps the host's existing scope on update.
+func remoteHostAddArgs(d remoteHostDraft) []string {
+	args := []string{"remote", "add", d.Name, "--host", d.Host}
+	if d.Username != "" {
+		args = append(args, "--user", d.Username)
+	}
+	if d.Port != "" {
+		args = append(args, "--port", d.Port)
+	}
+	if d.KeyPath != "" {
+		args = append(args, "--key", d.KeyPath)
+	}
+	if d.Cwd != "" {
+		args = append(args, "--cwd", d.Cwd)
+	}
+	return args
+}
+
+// remoteHostRemoveArgs builds `zetacode remote remove <name>`. The scope the
+// listed host came from is passed through so a project-scope host is removed
+// from the project file even when a user-scope entry of the same name exists.
+func remoteHostRemoveArgs(name, scope string) []string {
+	args := []string{"remote", "remove", name}
+	if scope == "project" || scope == "user" {
+		args = append(args, "--scope", scope)
+	}
+	return args
+}
+
+// remoteMutationCommand builds one inventory write with an argv, never a shell
+// string. The CLI resolves project-scope hosts from its working directory, so
+// the active workspace is pinned exactly as `remote list` is.
+func remoteMutationCommand(ctx context.Context, dir string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, remoteCLIPath(), args...)
+	if dir = strings.TrimSpace(dir); dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.WaitDelay = 2 * time.Second
+	hideDatabaseWindow(cmd)
+	return cmd
+}
+
+// runRemoteMutationCLI is replaceable in tests.
+var runRemoteMutationCLI = func(ctx context.Context, dir string, args []string) error {
+	cmd := remoteMutationCommand(ctx, dir, args)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		if compat := remoteCLIUnsupportedError(remoteCLIPath(), msg); compat != nil {
+			return compat
+		}
+		return errors.New(msg)
+	}
+	if ctx.Err() != nil {
+		return errors.New("zetacode remote command timed out")
+	}
+	return err
 }
 
 func parseRemoteSshHosts(raw []byte) ([]remoteHostEntry, error) {
@@ -234,6 +394,117 @@ func (a *App) openRemoteSSHSelector() {
 	a.loadRemoteSSHHosts()
 }
 
+// remoteHostFormState drives the add/edit dialog. The zero value is closed;
+// Editing names the host being changed and is empty when adding a new one.
+type remoteHostFormState struct {
+	Open    bool
+	Editing string
+}
+
+func (a *App) openRemoteSSHAddForm() {
+	if a.remoteSSHForm == nil {
+		return
+	}
+	a.remoteSSHName.Set("")
+	a.remoteSSHAddress.Set("")
+	a.remoteSSHUser.Set("")
+	a.remoteSSHPort.Set("")
+	a.remoteSSHKeyPath.Set("")
+	a.remoteSSHCwd.Set("")
+	a.remoteSSHFormError.Set("")
+	a.remoteSSHForm.Set(remoteHostFormState{Open: true})
+}
+
+// openRemoteSSHEditForm fills the form from the listed row. The identity key
+// path stays blank on purpose: `remote list --json` never carries it (ADR-0195)
+// and MyGo never reads the file, so an empty field keeps the stored path.
+func (a *App) openRemoteSSHEditForm(host remoteHostEntry) {
+	if a.remoteSSHForm == nil {
+		return
+	}
+	a.remoteSSHName.Set(host.Name)
+	a.remoteSSHAddress.Set(host.Host)
+	a.remoteSSHUser.Set(host.Username)
+	port := ""
+	if host.Port > 0 {
+		port = strconv.Itoa(host.Port)
+	}
+	a.remoteSSHPort.Set(port)
+	a.remoteSSHKeyPath.Set("")
+	a.remoteSSHCwd.Set(host.Cwd)
+	a.remoteSSHFormError.Set("")
+	a.remoteSSHForm.Set(remoteHostFormState{Open: true, Editing: host.Name})
+}
+
+// runRemoteMutation runs one inventory write off the UI thread and reports the
+// outcome on it. The busy flag makes a double click a no-op instead of a
+// second concurrent `ssh.json` write.
+func (a *App) runRemoteMutation(args []string, done func(error)) {
+	if a.remoteSSHMutating == nil || a.remoteSSHMutating.Get() {
+		return
+	}
+	a.remoteSSHMutating.Set(true)
+	dir := strings.TrimSpace(a.workspaceDir())
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), remoteMutationTimeout)
+		defer cancel()
+		err := runRemoteMutationCLI(ctx, dir, args)
+		a.post(func() {
+			if a.remoteSSHMutating == nil {
+				return
+			}
+			a.remoteSSHMutating.Set(false)
+			done(err)
+		})
+	}()
+}
+
+func (a *App) submitRemoteSSHForm() {
+	if a.remoteSSHForm == nil || a.remoteSSHMutating == nil {
+		return
+	}
+	form := a.remoteSSHForm.Peek()
+	if !form.Open || a.remoteSSHMutating.Get() {
+		return
+	}
+	draft, fieldErr := normalizeRemoteHostDraft(remoteHostDraft{
+		Name:     a.remoteSSHName.Get(),
+		Host:     a.remoteSSHAddress.Get(),
+		Username: a.remoteSSHUser.Get(),
+		Port:     a.remoteSSHPort.Get(),
+		KeyPath:  a.remoteSSHKeyPath.Get(),
+		Cwd:      a.remoteSSHCwd.Get(),
+	})
+	if fieldErr != "" {
+		a.remoteSSHFormError.Set(a.t(fieldErr))
+		return
+	}
+	a.remoteSSHFormError.Set("")
+	a.runRemoteMutation(remoteHostAddArgs(draft), func(err error) {
+		if err != nil {
+			a.remoteSSHFormError.Set(a.tf(i18n.RemoteSSHMutationFailed, err.Error()))
+			return
+		}
+		a.remoteSSHForm.Set(remoteHostFormState{})
+		a.loadRemoteSSHHosts()
+	})
+}
+
+func (a *App) removeRemoteSSHHost(host remoteHostEntry) {
+	if host.Name == "" || a.remoteSSHRemoveErr == nil {
+		return
+	}
+	a.remoteSSHRemoveErr.Set("")
+	a.runRemoteMutation(remoteHostRemoveArgs(host.Name, host.Scope), func(err error) {
+		if err != nil {
+			a.remoteSSHRemoveErr.Set(a.tf(i18n.RemoteSSHMutationFailed, err.Error()))
+			return
+		}
+		a.remoteSSHRemove.Set(remoteHostEntry{})
+		a.loadRemoteSSHHosts()
+	})
+}
+
 func remoteHostMeta(host remoteHostEntry) string {
 	target := host.Host
 	if host.Port > 0 {
@@ -339,10 +610,155 @@ func (a *App) renderRemoteSSHDialog() {
 							ui.Text(remoteHostMeta(host)).Style(
 								s.FontSize(theme.FontSM), muted, s.SingleLine(true), s.Grow(1),
 							)
+							ui.Button(a.t(i18n.RemoteSSHEdit)).Label(a.tf(i18n.RemoteSSHEditHostFormat, host.Name)).
+								OnClick(func() { a.openRemoteSSHEditForm(host) })
+							ui.Button(a.t(i18n.RemoteSSHRemove)).Label(a.tf(i18n.RemoteSSHRemoveHostFormat, host.Name)).
+								OnClick(func() {
+									a.remoteSSHRemoveErr.Set("")
+									a.remoteSSHRemove.Set(host)
+								})
 						})
 					}
 				})
 			})
+		})
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center),
+			s.Justify(s.End), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.Text(a.t(i18n.RemoteSSHStoredHint)).Style(
+				s.FontSize(theme.FontXS), muted, s.SingleLine(true), s.Grow(1),
+			)
+			widgets.PrimaryButton(a.t(i18n.RemoteSSHAddHost), a.openRemoteSSHAddForm)
+		})
+	})
+	a.renderRemoteSSHHostForm()
+	a.renderRemoteSSHRemoveDialog()
+}
+
+// remoteSSHField stacks a small label over one input. The label is the input's
+// accessible name, so tests and assistive technology address the field by it.
+func remoteSSHField(label string, input ui.Element) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		ui.Text(label).Style(s.FontSize(theme.FontXS), muted, s.SingleLine(true))
+		input.Style(
+			s.Width(s.Fill), s.Height(theme.ControlMD), s.Padding(0, theme.SpaceSM),
+			s.Radius(theme.RadiusSM),
+		)
+	})
+}
+
+func (a *App) renderRemoteSSHHostForm() {
+	if a.remoteSSHForm == nil {
+		return
+	}
+	ui.DialogFor(a.remoteSSHForm, func(form remoteHostFormState, panel ui.Element) {
+		panel.Style(
+			s.Width(s.Px(480)), s.MaxWidth(s.Percent(92)), s.MaxHeight(s.Percent(92)),
+			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(theme.SpaceSM),
+			s.Padding(theme.SpaceLG), s.Background(s.Palette.Background),
+			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+			s.Radius(theme.RadiusLG),
+		).Label(a.t(i18n.RemoteSSHTitle))
+		title := a.t(i18n.RemoteSSHFormAddTitle)
+		if form.Editing != "" {
+			title = a.tf(i18n.RemoteSSHFormEditTitleFormat, form.Editing)
+		}
+		ui.Text(title).Style(s.FontSize(theme.FontLG), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Text(a.t(i18n.RemoteSSHFormHint)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
+		cancel := func() { a.remoteSSHForm.Set(remoteHostFormState{}) }
+		submit := func() { a.submitRemoteSSHForm() }
+		escape := func(k ui.TextKey) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				cancel()
+				return true
+			}
+			return false
+		}
+		// The name keys the ssh.json entry, so an edit keeps it fixed and the
+		// CLI updates the existing account instead of creating a second one.
+		nameInput := ui.TextInput(a.remoteSSHName).MaxLength(100).OnSubmit(submit).OnTextKey(escape)
+		nameInput.ReadOnly(form.Editing != "")
+		nameInput.Label(a.t(i18n.RemoteSSHNameLabel)).AutoFocus()
+		remoteSSHField(a.t(i18n.RemoteSSHNameLabel), nameInput.Element)
+		remoteSSHField(a.t(i18n.RemoteSSHHostLabel),
+			ui.TextInput(a.remoteSSHAddress).MaxLength(255).
+				OnSubmit(submit).OnTextKey(escape).Label(a.t(i18n.RemoteSSHHostLabel)))
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.End), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+				remoteSSHField(a.t(i18n.RemoteSSHUserLabel),
+					ui.TextInput(a.remoteSSHUser).MaxLength(100).
+						OnSubmit(submit).OnTextKey(escape).Label(a.t(i18n.RemoteSSHUserLabel)))
+			})
+			ui.Column().Style(s.Width(s.Px(120))).Children(func() {
+				remoteSSHField(a.t(i18n.RemoteSSHPortLabel),
+					ui.TextInput(a.remoteSSHPort).MaxLength(5).
+						OnSubmit(submit).OnTextKey(escape).Label(a.t(i18n.RemoteSSHPortLabel)))
+			})
+		})
+		remoteSSHField(a.t(i18n.RemoteSSHKeyPathLabel),
+			ui.TextInput(a.remoteSSHKeyPath).MaxLength(4096).OnSubmit(submit).OnTextKey(escape).
+				Label(a.t(i18n.RemoteSSHKeyPathLabel)).Placeholder(a.t(i18n.RemoteSSHKeyPlaceholder)))
+		remoteSSHField(a.t(i18n.RemoteSSHCwdLabel),
+			ui.TextInput(a.remoteSSHCwd).MaxLength(4096).
+				OnSubmit(submit).OnTextKey(escape).Label(a.t(i18n.RemoteSSHCwdLabel)))
+		ui.Text(func() string { return a.remoteSSHFormError.Get() }).Style(
+			s.FontSize(theme.FontXS), s.TextColor(s.Palette.Danger), s.Wrap(true),
+		)
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Justify(s.End),
+			s.Align(s.Center), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.ButtonBase().Label(a.t(i18n.CommonCancel)).OnClick(cancel).Disabled(a.remoteSSHMutating.Get).
+				Children(func() { ui.Text(a.t(i18n.CommonCancel)) })
+			ui.Dynamic(func() {
+				label := a.t(i18n.CommonSave)
+				if a.remoteSSHMutating.Get() {
+					label = a.t(i18n.CommonSaving)
+				}
+				widgets.PrimaryButton(label, submit).Disabled(a.remoteSSHMutating.Get)
+			})
+		})
+	})
+}
+
+func (a *App) renderRemoteSSHRemoveDialog() {
+	if a.remoteSSHRemove == nil {
+		return
+	}
+	ui.DialogFor(a.remoteSSHRemove, func(host remoteHostEntry, panel ui.Element) {
+		panel.Style(
+			s.Width(s.Px(420)), s.MaxWidth(s.Percent(92)),
+			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(theme.SpaceSM),
+			s.Padding(theme.SpaceLG), s.Background(s.Palette.Background),
+			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+			s.Radius(theme.RadiusLG),
+		).Label(a.t(i18n.RemoteSSHRemoveTitle))
+		ui.Text(a.t(i18n.RemoteSSHRemoveTitle)).Style(
+			s.FontSize(theme.FontLG), s.FontWeight(s.Semibold), s.SingleLine(true),
+		)
+		ui.Text(a.tf(i18n.RemoteSSHRemoveConfirmFormat, host.Name)).Style(
+			s.FontSize(theme.FontSM), s.Wrap(true),
+		)
+		ui.Dynamic(func() {
+			errText := strings.TrimSpace(a.remoteSSHRemoveErr.Get())
+			if errText == "" {
+				return
+			}
+			ui.Text(errText).Style(s.FontSize(theme.FontXS), s.TextColor(s.Palette.Danger), s.Wrap(true))
+		})
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Justify(s.End),
+			s.Align(s.Center), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.ButtonBase().Label(a.t(i18n.CommonCancel)).Disabled(a.remoteSSHMutating.Get).
+				OnClick(func() { a.remoteSSHRemove.Set(remoteHostEntry{}) }).
+				Children(func() { ui.Text(a.t(i18n.CommonCancel)) })
+			ui.ButtonBase().Label(a.t(i18n.RemoteSSHRemoveAction)).Disabled(a.remoteSSHMutating.Get).
+				OnClick(func() { a.removeRemoteSSHHost(host) }).
+				Children(func() { ui.Text(a.t(i18n.RemoteSSHRemoveAction)) })
 		})
 	})
 }

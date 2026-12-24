@@ -39,6 +39,7 @@ import type {
 } from "../protocol/index.js";
 
 import type { ConversationTranscriptReadPage } from "./conversation.js";
+import type { RemoteHostListReadModel } from "./remote-hosts.js";
 import type {
 	GitBranchListReadModel,
 	GitCommitChangesReadModel,
@@ -133,6 +134,8 @@ type ContextViewQueryMap = {
 export interface QueryInputMap
 	extends ContextViewQueryMap, EvaluationWorkspaceQueryInputMap, ComputerQueryInputMap, RuntimeViewQueryMap {
 	"extensions.links.list": ExtensionLinkListInput;
+	/** Read-only Remote SSH host inventory; no key paths or credentials. */
+	"remote.hosts.list": EmptyInput;
 	"session.compaction.read": { readonly sessionId: SessionId };
 	"artifacts.context": EmptyInput;
 	"artifacts.resource": { readonly artifactId: string };
@@ -246,6 +249,7 @@ export interface QueryInputMap
 export interface QueryResultMap
 	extends ContextViewResultMap, EvaluationWorkspaceQueryResultMap, ComputerQueryResultMap, RuntimeViewResultMap {
 	"extensions.links.list": ExtensionLinkQueryResultMap["extensions.links.list"];
+	"remote.hosts.list": RemoteHostListReadModel;
 	"session.compaction.read": SessionCompactionRead;
 	"artifacts.context": { readonly sessionId: string; readonly workspaceId: string; readonly contextId: string };
 	"artifacts.resource": { readonly url: string };

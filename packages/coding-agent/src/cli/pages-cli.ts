@@ -11,7 +11,18 @@ import { discoverServeInstance } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { openPath } from "../utils/open";
 
-export const PAGE_NAMES = ["home", "resume", "team", "rooms", "im", "models", "board", "plugins", "settings"] as const;
+export const PAGE_NAMES = [
+	"home",
+	"resume",
+	"team",
+	"rooms",
+	"im",
+	"models",
+	"board",
+	"plugins",
+	"settings",
+	"remote",
+] as const;
 export type PageName = (typeof PAGE_NAMES)[number];
 
 export function isPageName(value: string): value is PageName {

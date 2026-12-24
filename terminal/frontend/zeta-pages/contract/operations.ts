@@ -21,6 +21,7 @@ import type {
 import type {
 	ConversationOpenResult,
 	ConversationTarget,
+	RemoteHostListReadModel,
 	SessionHistoryReadModel,
 	SessionHistoryStatus,
 	SessionTabsView,
@@ -71,6 +72,8 @@ export interface QueryInputMap {
 	};
 	/** Latest transcript page for one session, read-only. */
 	"conversation.open": { readonly target: ConversationTarget; readonly limit?: number };
+	/** Read-only Remote SSH host inventory served by this host. */
+	"remote.hosts.list": EmptyInput;
 }
 
 export interface QueryResultMap {
@@ -96,6 +99,8 @@ export interface QueryResultMap {
 	"history.list": SessionHistoryReadModel;
 	/** Latest transcript page plus the resolved target identity. */
 	"conversation.open": ConversationOpenResult;
+	/** Remote SSH hosts visible to this serve host; never carries key paths. */
+	"remote.hosts.list": RemoteHostListReadModel;
 }
 
 export type QueryName = keyof QueryInputMap & keyof QueryResultMap;

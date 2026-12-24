@@ -40,6 +40,7 @@ import { mediaOps } from "./media.js";
 import { historyUtilitiesOps } from "./history-utilities.js";
 import { historyMetadataOps } from "./history-metadata.js";
 import { btwImagesOps } from "./btw-images.js";
+import { remoteHostsOps } from "./remote-hosts.js";
 
 export const PAGES_FAMILIES: readonly PagesFamily[] = [
 	sessionOps,
@@ -77,4 +78,5 @@ export const PAGES_FAMILIES: readonly PagesFamily[] = [
 	historyUtilitiesOps,
 	historyMetadataOps,
 	btwImagesOps,
+	remoteHostsOps,
 ];
