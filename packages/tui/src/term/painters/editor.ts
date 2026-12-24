@@ -21,6 +21,7 @@ import type { UiNode } from "../../node";
 import { fgSgr } from "../../theme/color";
 import type { Theme } from "../../theme/contract";
 import { hyperlink } from "../../text/osc";
+import { stripControl } from "../../text/sanitize";
 import { TAB_WIDTH, truncate, visibleWidth, widthEpoch } from "../../text/width";
 import { widgetState } from "../widgets";
 import { type Block, type Cell, definePainter, type PaintContext } from "../paint";
@@ -355,6 +356,9 @@ export function caretOf(props: EditorProps): number {
 	return Math.max(0, Math.min(text.length, props.cursor ?? text.length));
 }
 
+/** Control bytes a cell never holds; tab and line feed are layout, not controls. */
+const CONTROL_BYTE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+
 // ─── Painting ───────────────────────────────────────────────────────────────
 
 const BAR = "▏";
@@ -541,8 +545,11 @@ export function paintField(node: UiNode, cx: PaintContext, options?: { wrap?: bo
 	const props = node.props() as EditorProps;
 	const theme = cx.theme;
 	const term = props.term;
-	const text = props.text ?? "";
-	const caret = caretOf(props);
+	const raw = props.text ?? "";
+	// The program owns `text`; a control byte in it (a leaked terminal report) must still never be
+	// written as a cell, where the terminal would read it as its own sequence.
+	const text = CONTROL_BYTE.test(raw) ? stripControl(raw) : raw;
+	const caret = Math.max(0, Math.min(text.length, props.cursor ?? text.length));
 	const focused = cx.focused(node);
 	const editable = props.readonly !== true;
 

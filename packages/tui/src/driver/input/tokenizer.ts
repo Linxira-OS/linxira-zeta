@@ -91,6 +91,29 @@ const IN_BAND_TERMINATOR_GRACE_MS = 150;
 const PARTIAL: Match = { kind: "partial" };
 const LONE: Match = { kind: "lone" };
 
+/**
+ * A report only the terminal sends, arriving inside a bracketed paste: pointer motion (SGR
+ * `CSI < b ; x ; y M|m`, legacy X10 `CSI M` + three bytes) and focus in/out. The terminal injects
+ * them into the stream at any moment — with pointer tracking on, every move during a paste is one —
+ * so they are never paste text.
+ */
+const PASTED_REPORT = /^\x1b\[(?:<\d{1,4}(?:;\d{1,4}){2}[Mm]|M[\s\S]{3}|[IO])/;
+/** The head of one still arriving; a report is short, so the lookahead (and the hold) stays bounded. */
+const PASTED_REPORT_HEAD = /^\x1b\[(?:<\d{0,4}(?:;\d{0,4}){0,2}|M[\s\S]{0,2}|[IO]?)$/;
+/** Longest head {@link PASTED_REPORT} reads: enough for the widest coordinates a terminal reports. */
+const PASTED_REPORT_SCAN = 24;
+
+/**
+ * Where a terminal report starting at the ESC at `at` ends: its end index, `0` while its head is
+ * still arriving (hold it), `-1` when the ESC starts anything else (paste text, `PASTE_END`, TSP).
+ */
+function pastedReportEnd(text: string, at: number): number {
+	const head = text.slice(at, at + PASTED_REPORT_SCAN);
+	const report = PASTED_REPORT.exec(head);
+	if (report) return at + report[0]!.length;
+	return PASTED_REPORT_HEAD.test(head) ? 0 : -1;
+}
+
 /** How sure we are that a string head is a terminal reply (vs. an Alt chord plus typing). */
 function replyLike(head: string): "yes" | "maybe" | "no" {
 	const intro = head[1];
@@ -831,6 +854,15 @@ export class InputTokenizer {
 				[PASTE_END, PASTE_START, ...TSP_OPENERS].some(prefix => prefix.startsWith(tail)) ||
 				(this.win32 && isWin32RecordHead(tail))
 			) {
+				paste.pending = tail;
+				break;
+			}
+			const report = pastedReportEnd(text, k);
+			if (report > 0) {
+				i = report;
+				continue;
+			}
+			if (report === 0) {
 				paste.pending = tail;
 				break;
 			}

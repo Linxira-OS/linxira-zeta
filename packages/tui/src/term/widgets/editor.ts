@@ -31,6 +31,7 @@
  */
 import type { KeyEvent, PasteEvent, TextEdit } from "../../events";
 import type { UiNode } from "../../node";
+import { stripControl } from "../../text/sanitize";
 import { caretCell, caretOf, type EditorProps, graphemes, lastLayout, offsetAt, rowOf } from "../painters/editor";
 import { type WidgetAction, widgetActionOf, widgetKeyMatches } from "../keymap";
 import { defineWidget, type Widget, type WidgetContext } from "../widgets";
@@ -455,8 +456,11 @@ export const fieldWidget: Widget = {
 	paste(node, paste: PasteEvent, cx) {
 		const field = openField(node, cx);
 		if (field.props.readonly === true) return false;
-		const normalized = paste.text.replace(/\r\n?/g, "\n");
-		insertText(field, field.multiline ? normalized : normalized.replace(/\n/g, " "), { paste: true });
+		// A bracketed paste carries arbitrary bytes. The terminal interleaves its own reports
+		// (a mouse move while the paste streams in) and a clipboard can hold anything: a control
+		// byte in the draft would be written to the screen as a sequence the terminal obeys.
+		const text = stripControl(paste.text.replace(/\r\n?/g, "\n"));
+		insertText(field, field.multiline ? text : text.replace(/\n/g, " "), { paste: true });
 		settleField(field, "other");
 		return true;
 	},

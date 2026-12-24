@@ -345,6 +345,17 @@ function plainLine(text: string): string {
 	return flattenLine(stripControl(text));
 }
 
+/** Control bytes a draft never holds; tab and line feed are layout, not controls. */
+const DRAFT_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+
+/**
+ * `text` as the draft holds it: a control byte (a terminal report a paste carried, a clipboard's
+ * escapes) would be drawn in a cell, where the terminal reads it as its own sequence.
+ */
+function draftText(text: string): string {
+	return DRAFT_CONTROL.test(text) ? stripControl(text) : text;
+}
+
 /** What a draft holds besides its text: atoms and attached images (with their links). */
 interface DraftState {
 	readonly atoms: readonly Atom[];
@@ -667,11 +678,13 @@ export class Composer {
 
 	/** Attach `content` as a text chip at the caret; the submission carries `expansion` (default: the content). */
 	insertTextAttachment(content: string, expansion: string = content): void {
+		const body = draftText(content);
+		const sent = draftText(expansion);
 		const n = ++this.#counts.paste;
 		const label = this.chipLabel("paste", n);
 		this.#atoms.set([
 			...this.#atoms(),
-			{ label, kind: "paste", n, expansion, ...(expansion !== content ? { content } : {}) },
+			{ label, kind: "paste", n, expansion: sent, ...(sent !== body ? { content: body } : {}) },
 		]);
 		this.#insert(`${label} `);
 	}
@@ -952,7 +965,7 @@ export class Composer {
 	/** Insert `text` literally at the caret (no paste collapse). */
 	insertText(text: string): void {
 		this.#closeCompletion();
-		this.#insert(text);
+		this.#insert(draftText(text));
 	}
 
 	/** Move the caret to UTF-16 offset `offset` (clamped). */
@@ -2261,6 +2274,11 @@ export class Composer {
 
 	setDisableSubmit(disabled: boolean): void {
 		this.#disableSubmit.set(disabled);
+	}
+
+	/** Whether an STT capture owns the draft: user submit keys send nothing while it records. */
+	dictating(): boolean {
+		return this.#options.dictating?.() ?? false;
 	}
 
 	/** The app's status facts in the native composer. */

@@ -689,3 +689,26 @@ describe("bracketed paste into the composer", () => {
 		expect(spies.handleImagePaste).not.toHaveBeenCalled();
 	});
 });
+
+describe("paste never carries control bytes", () => {
+	// `55` is SGR move-no-button: what a terminal with pointer tracking on reports while the user
+	// pastes. One such report in the draft writes a raw ESC into the cells, which the terminal then
+	// reads as its own sequence.
+	const REPORT = "\x1b[<55;48;31M";
+
+	it("keeps a bracketed paste clean", () => {
+		const { composer, paste } = createWiredContext();
+		paste(`before${REPORT}${REPORT}after`);
+		expect(composer.text()).toBe("beforeafter");
+	});
+
+	it("keeps clipboard text clean", async () => {
+		const { ctx, composer } = createContext();
+		const controller = new InputController(ctx, {
+			readImage: async () => null,
+			readText: async () => `safe${REPORT}text`,
+		});
+		expect(await controller.handleImagePaste()).toBe(true);
+		expect(composer.text()).toBe("safetext");
+	});
+});

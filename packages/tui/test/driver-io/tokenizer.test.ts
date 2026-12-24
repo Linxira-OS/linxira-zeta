@@ -238,6 +238,26 @@ describe("InputTokenizer bracketed paste", () => {
 		expect(pastes).toEqual([""]);
 	});
 
+	it("keeps the pointer reports the terminal injects mid-paste out of the pasted text", () => {
+		// A paste in flight shares the stream with the terminal's own reports: with pointer tracking
+		// on, every mouse move is one. They are the terminal's, never the user's text.
+		const { pastes, feed } = setup();
+		feed("\x1b[200~before\x1b[<55;48;31M\x1b[<55;49;31M", "\x1b[M%55\x1b[I\x1b[Oafter\x1b[201~");
+		expect(pastes).toEqual(["beforeafter"]);
+	});
+
+	it("drops a pointer report the paste's reads split", () => {
+		const { pastes, feed } = setup();
+		feed("\x1b[200~a\x1b[<55;4", "8;31M", "b\x1b[201~");
+		expect(pastes).toEqual(["ab"]);
+	});
+
+	it("delivers an ESC that starts no report as the text it was pasted as", () => {
+		const { pastes, feed } = setup();
+		feed("\x1b[200~a\x1b[<zzb\x1b[201~");
+		expect(pastes).toEqual(["a\x1b[<zzb"]);
+	});
+
 	it("does not request a clipboard image when an empty wrapper times out", () => {
 		const { log, feed, clock } = setup({ pasteTimeout: 500 });
 		feed("\x1b[200~");

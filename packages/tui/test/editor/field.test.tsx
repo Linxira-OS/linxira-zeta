@@ -22,6 +22,8 @@ interface Field {
 	press(id: string, text?: string, raw?: string): boolean;
 	paste(text: string): void;
 	rows(width: number): string[];
+	/** The painted rows as written: escape sequences and all. */
+	rawRows(width: number): readonly string[];
 }
 
 function field(
@@ -78,6 +80,9 @@ function field(
 			},
 			rows(width: number) {
 				return plainRows([...paintNode(env, target, width).rows]);
+			},
+			rawRows(width: number) {
+				return paintNode(env, target, width).rows;
 			},
 		};
 	});
@@ -314,5 +319,37 @@ describe("editing", () => {
 		} finally {
 			setWidgetKeymap();
 		}
+	});
+});
+
+describe("control bytes", () => {
+	test("a terminal report in a paste never reaches the draft", () => {
+		// A bracketed paste carries arbitrary bytes; a mouse-motion report the terminal interleaved
+		// with it (`55` is SGR move-no-button) must not become text.
+		const f = field("editor", "ab", 1);
+		f.paste("\x1b[<55;48;31M");
+		f.paste("\x1b[<55;49;31M\x1b[<55;50;31M");
+		expect(f.text()).toBe("ab");
+	});
+	test("a report whose ESC the host already stripped stays plain text", () => {
+		// Without the ESC nothing here is a sequence: the draft and its cells stay printable.
+		const f = field("editor", "");
+		f.paste("[555;48;31M");
+		expect(f.text()).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+		expect(f.rows(20)).toEqual(["[555;48;31M▏"]);
+	});
+	test("pasted text keeps what a control byte was hiding", () => {
+		const f = field("editor", "");
+		f.paste("one\x1b[<55;48;31Mtwo\x07");
+		expect(f.text()).toBe("onetwo");
+	});
+	test("a control byte in the text prop never reaches a cell", () => {
+		// The program owns `text`; the painter still must not write a raw ESC to the terminal.
+		const f = field("editor", "\x1b[<55;48;31Mplain\x1b[?1003h");
+		expect(f.text()).toContain("\x1b[<55");
+		const rows = f.rawRows(40).join("");
+		expect(rows).toContain("plain");
+		expect(rows).not.toContain("\x1b[<55");
+		expect(rows).not.toContain("\x1b[?1003");
 	});
 });
