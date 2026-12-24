@@ -624,14 +624,19 @@ func (a *App) closeTSPPageBlock(blockID string) {
 	a.deleteBlockByID(blockID)
 }
 
-// closeTSPPage closes one detached page block, releasing the surface so the
-// terminal tab strip shows it again. The terminal block and the guest surface
-// are untouched: closing a page is presentation, not a guest close.
+// closeTSPPage closes one detached page block. A live closable surface is
+// closed from the page chrome first — the same `gone` the surface tab's ✕
+// sends — so a fullscreen guest app runs its page.onClose instead of
+// reappearing on the terminal viewport. Non-closable, kept and inline
+// surfaces keep the presentation-only close: their page claim is released so
+// the terminal tab strip shows them again. The terminal block is never
+// touched.
 func (a *App) closeTSPPage(state *tspPageState) {
 	if state == nil || state.closing {
 		return
 	}
 	state.closing = true
+	a.closeTSPPageGuestSurface(state)
 	a.releaseTSPPageClaim(state.blockID)
 	state.attached = false
 	state.live.Set(false)
@@ -640,6 +645,26 @@ func (a *App) closeTSPPage(state *tspPageState) {
 	hostID := state.hostID
 	a.closeTSPPageBlock(state.blockID)
 	a.restoreTSPOwnerFocus(hostID)
+}
+
+// closeTSPPageGuestSurface closes the page's surface on its host when the
+// guest made it closable, exactly as the surface tab's ✕ does. CloseSurface
+// is a no-op for unknown, non-closable, kept and inline surfaces, so the
+// presentation-only close keeps working for them.
+func (a *App) closeTSPPageGuestSurface(state *tspPageState) {
+	host := a.hostForTSPPage(state)
+	if host == nil {
+		return
+	}
+	sig := a.tspSnaps[state.hostID]
+	if sig == nil {
+		return
+	}
+	surface := findTSPSurface(sig.Peek(), state.surfaceID)
+	if surface == nil || !surface.Closable || surface.Kept || surface.Mode == tsp.SurfaceInline {
+		return
+	}
+	host.CloseSurface(state.surfaceID)
 }
 
 // releaseTSPPageClaim releases every surface the block owns on any live host,

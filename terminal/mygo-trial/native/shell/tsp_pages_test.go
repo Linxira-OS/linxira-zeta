@@ -756,7 +756,8 @@ func TestTSPPageDetachCloseReopenClosedLoop(t *testing.T) {
 		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
 	})
 
-	// Closing the page releases the surface and deletes only the page block.
+	// Closing the page is a guest close for a closable surface: the guest gets
+	// `gone`, and only the page block is deleted — never the terminal.
 	if err := tt.Click(i18n.T(i18n.LocaleEnglish, i18n.TspPageClose)); err != nil {
 		t.Fatalf("click page close: %v", err)
 	}
@@ -766,6 +767,9 @@ func TestTSPPageDetachCloseReopenClosedLoop(t *testing.T) {
 	})
 	if got := host.Snapshot().Detached["page"]; got != "" {
 		t.Fatalf("page close left the surface detached to %q", got)
+	}
+	if surface := findTSPSurface(host.Snapshot(), "page"); surface != nil {
+		t.Fatalf("page close left the closable guest surface open: %#v", *surface)
 	}
 	calls := fake.callsOf("deleteblock")
 	var payload struct {
@@ -791,8 +795,17 @@ func TestTSPPageDetachCloseReopenClosedLoop(t *testing.T) {
 		t.Fatalf("surface still detached after block removal: %q", got)
 	}
 
-	// Reopening the same surface creates exactly one new page block, which
-	// attaches again.
+	// The guest opens its page again after running its onClose; reopening
+	// detaches it into exactly one new page block, which attaches again.
+	acceptTSP(t, host, "o", map[string]any{
+		"id": "page", "mode": "screen", "title": "Page", "closable": true,
+	})
+	acceptTSPFrame(t, host, "page", 1,
+		[]any{"add", "body", "page", nil, map[string]any{
+			"id": "body", "k": "text", "p": map[string]any{"text": "Page body"},
+		}},
+	)
+	tt.Frame()
 	if err := tt.Click(detach); err != nil {
 		t.Fatalf("reopen detach: %v", err)
 	}
@@ -812,6 +825,233 @@ func TestTSPPageDetachCloseReopenClosedLoop(t *testing.T) {
 	if got := len(fake.callsOf("createblock")); got != 2 {
 		t.Fatalf("closed loop issued %d createblock calls, want 2", got)
 	}
+}
+
+// countTSPGoneFrames counts the `gone` events sent to the guest for surfaceID.
+func countTSPGoneFrames(frames []string, surfaceID string) int {
+	count := 0
+	for _, frame := range frames {
+		if strings.Contains(frame, `"ev":"gone"`) && strings.Contains(frame, `"sf":"`+surfaceID+`"`) {
+			count++
+		}
+	}
+	return count
+}
+
+// TestTSPPageCloseControlClosesGuestAndKeepsTerminal covers the close parity
+// defect: the page-header close must tell a closable guest its page closed —
+// the same `gone` the surface tab ✕ sends — so a fullscreen app runs its
+// onClose instead of reappearing on the terminal viewport. Only the page block
+// goes away and focus returns to the terminal.
+func TestTSPPageCloseControlClosesGuestAndKeepsTerminal(t *testing.T) {
+	app, fake, host, _, sent := tspPageFixture(t)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+
+	before := len(*sent)
+	if err := tt.Click(i18n.T(i18n.LocaleEnglish, i18n.TspPageClose)); err != nil {
+		t.Fatalf("click page close: %v", err)
+	}
+	tt.Frame()
+	waitForShellTest(t, "page close deleteblock", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+	if got := countTSPGoneFrames((*sent)[before:], "page"); got != 1 {
+		t.Fatalf("page close sent %d gone events, want 1: %v", got, (*sent)[before:])
+	}
+	if surface := findTSPSurface(host.Snapshot(), "page"); surface != nil {
+		t.Fatalf("page close left the closable guest surface open: %#v", *surface)
+	}
+	calls := fake.callsOf("deleteblock")
+	var payload struct {
+		BlockID string `json:"blockid"`
+	}
+	if err := json.Unmarshal(calls[0].Data, &payload); err != nil {
+		t.Fatalf("decode deleteblock: %v", err)
+	}
+	if payload.BlockID != "page-1" {
+		t.Fatalf("page close deleted %q, want page-1 (never the terminal)", payload.BlockID)
+	}
+	if got := len(fake.callsOf("controllerdestroy")); got != 0 {
+		t.Fatalf("page close destroyed %d terminal controllers", got)
+	}
+	if app.Snapshot.Peek().Blocks["block-1"] == nil {
+		t.Fatal("page close removed the terminal block")
+	}
+	if got := app.focusedNode.Peek(); got != "leaf" {
+		t.Fatalf("page close focused %q, want the terminal leaf", got)
+	}
+	for _, command := range fake.callCommands() {
+		if command != "deleteblock" {
+			t.Fatalf("page close issued %q; the page close must not touch the terminal", command)
+		}
+	}
+}
+
+// TestTSPPageCloseControlKeepsNonClosableSurface covers the presentation-only
+// half of the contract: a surface the guest did not mark closable must survive
+// the page close and simply return to the terminal tab strip.
+func TestTSPPageCloseControlKeepsNonClosableSurface(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	host, sig, sent := newTSPRenderFixture(t)
+	acceptTSPHello(t, host)
+	acceptTSP(t, host, "o", map[string]any{"id": "page", "mode": "screen", "title": "Page"})
+	acceptTSPFrame(t, host, "page", 1,
+		[]any{"add", "body", "page", nil, map[string]any{
+			"id": "body", "k": "text", "p": map[string]any{"text": "Page body"},
+		}},
+	)
+	registerTestTSPHost(app, "block-1", host, sig)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "non-closable page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+
+	before := len(*sent)
+	if err := tt.Click(i18n.T(i18n.LocaleEnglish, i18n.TspPageClose)); err != nil {
+		t.Fatalf("click page close: %v", err)
+	}
+	tt.Frame()
+	waitForShellTest(t, "non-closable page close deleteblock", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+	if got := len(*sent); got != before {
+		t.Fatalf("non-closable page close sent guest frames: %v", (*sent)[before:])
+	}
+	snapshot := host.Snapshot()
+	if surface := findTSPSurface(snapshot, "page"); surface == nil {
+		t.Fatal("non-closable page close closed the guest surface")
+	}
+	if got := snapshot.Detached["page"]; got != "" {
+		t.Fatalf("non-closable page close left the surface detached to %q", got)
+	}
+	if visible := visibleSurfaces(snapshot); len(visible) != 1 || visible[0].ID != "page" {
+		t.Fatalf("non-closable surface did not return to the terminal strip: %#v", visible)
+	}
+	var payload struct {
+		BlockID string `json:"blockid"`
+	}
+	if err := json.Unmarshal(fake.callsOf("deleteblock")[0].Data, &payload); err != nil {
+		t.Fatalf("decode deleteblock: %v", err)
+	}
+	if payload.BlockID != "page-1" {
+		t.Fatalf("page close deleted %q, want page-1 (never the terminal)", payload.BlockID)
+	}
+	if got := len(fake.callsOf("controllerdestroy")); got != 0 {
+		t.Fatalf("page close destroyed %d terminal controllers", got)
+	}
+}
+
+// TestTSPPageCloseIsIdempotent covers both orders of the close race: the page
+// header closing twice, and a guest that answers with its own `x` close. The
+// closing flag must make the second close a no-op, and the terminal block must
+// never be deleted.
+func TestTSPPageCloseIsIdempotent(t *testing.T) {
+	t.Run("header close twice", func(t *testing.T) {
+		app, fake, host, _, sent := tspPageFixture(t)
+		snap := tspPageWorkspace("page-1")
+		app.Snapshot.Set(snap)
+		tt := ui.NewTester(func() {
+			app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+		}, 700, 500)
+		defer tt.Close()
+		waitForShellTestUI(t, tt, "page attach", func() bool {
+			return host.Snapshot().Detached["page"] == "page-1"
+		})
+		state := app.tspPages["page-1"]
+		if state == nil {
+			t.Fatal("page state missing after attach")
+		}
+
+		before := len(*sent)
+		app.closeTSPPage(state)
+		app.closeTSPPage(state)
+		tt.Frame()
+		waitForShellTest(t, "page close deleteblock", func() bool {
+			return len(fake.callsOf("deleteblock")) == 1
+		})
+		if got := countTSPGoneFrames((*sent)[before:], "page"); got != 1 {
+			t.Fatalf("double page close sent %d gone events, want 1: %v", got, (*sent)[before:])
+		}
+		if got := len(fake.callsOf("deleteblock")); got != 1 {
+			t.Fatalf("double page close issued %d deleteblock calls, want 1", got)
+		}
+		var payload struct {
+			BlockID string `json:"blockid"`
+		}
+		if err := json.Unmarshal(fake.callsOf("deleteblock")[0].Data, &payload); err != nil {
+			t.Fatalf("decode deleteblock: %v", err)
+		}
+		if payload.BlockID != "page-1" {
+			t.Fatalf("page close deleted %q, want page-1 (never the terminal)", payload.BlockID)
+		}
+		if app.Snapshot.Peek().Blocks["block-1"] == nil {
+			t.Fatal("double page close removed the terminal block")
+		}
+	})
+
+	t.Run("guest close then header close", func(t *testing.T) {
+		app, fake, host, _, sent := tspPageFixture(t)
+		snap := tspPageWorkspace("page-1")
+		app.Snapshot.Set(snap)
+		tt := ui.NewTester(func() {
+			app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+		}, 700, 500)
+		defer tt.Close()
+		waitForShellTestUI(t, tt, "page attach", func() bool {
+			return host.Snapshot().Detached["page"] == "page-1"
+		})
+		state := app.tspPages["page-1"]
+		if state == nil {
+			t.Fatal("page state missing after attach")
+		}
+
+		// The guest closes its own surface; the page auto-closes once.
+		before := len(*sent)
+		acceptTSP(t, host, "x", map[string]any{"id": "page"})
+		tt.Frame()
+		waitForShellTest(t, "guest close deletes the page block", func() bool {
+			return len(fake.callsOf("deleteblock")) == 1
+		})
+		// A later page close is idempotent: no second delete and no guest frame.
+		app.closeTSPPage(state)
+		tt.Frame()
+		if got := len(fake.callsOf("deleteblock")); got != 1 {
+			t.Fatalf("close after guest close issued %d deleteblock calls, want 1", got)
+		}
+		if got := len(*sent); got != before {
+			t.Fatalf("close after guest close sent guest frames: %v", (*sent)[before:])
+		}
+		var payload struct {
+			BlockID string `json:"blockid"`
+		}
+		if err := json.Unmarshal(fake.callsOf("deleteblock")[0].Data, &payload); err != nil {
+			t.Fatalf("decode deleteblock: %v", err)
+		}
+		if payload.BlockID != "page-1" {
+			t.Fatalf("guest close deleted %q, want page-1 (never the terminal)", payload.BlockID)
+		}
+		if app.Snapshot.Peek().Blocks["block-1"] == nil {
+			t.Fatal("guest close removed the terminal block")
+		}
+	})
 }
 
 func TestTSPPageGuestCloseClosesBlock(t *testing.T) {
