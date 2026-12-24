@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Refreshed the pinned model catalog: Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium are selectable, and several Gemini rows carry corrected pricing.
+
 ## [1.5.39] - 2026-12-24
 
 - No user-visible changes in this release.

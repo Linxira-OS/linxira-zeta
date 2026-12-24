@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- `Hit.drag` and pointer-capture dragging in `TermBackend`: a left-button press on a drag hit raises its action with the pointer's screen column on motion and release (the sidebar divider resize).
+
+### Fixed
+
+- Bracketed paste consumes SGR/X10 mouse reports and focus in/out reports instead of pasting them into the draft, and the field, composer and editor strip control bytes before a draft or cell sees them.
+
 ## [1.5.39] - 2026-12-24
 
 ### Added
