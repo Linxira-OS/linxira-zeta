@@ -30,7 +30,11 @@ describe("stats sync worker timeout", () => {
 
 		const started = Date.now();
 		await expect(
-			__statsSyncInternalsForTests.dispatch(handle, { kind: "parse", sessionFile: "missing.jsonl", fromOffset: 0 }, 100),
+			__statsSyncInternalsForTests.dispatch(
+				handle,
+				{ kind: "parse", sessionFile: "missing.jsonl", fromOffset: 0 },
+				100,
+			),
 		).rejects.toThrow(/did not answer within 100ms/);
 		expect(Date.now() - started).toBeLessThan(5_000);
 		expect(terminated).toBe(true);

@@ -2226,6 +2226,7 @@ export const en = {
 	cmdPagesBoard: "Open the project Board HTML page",
 	cmdPagesPlugins: "Open the plugin management HTML page",
 	cmdPagesSettings: "Open the Settings HTML page",
+	cmdPagesRemote: "Open the Remote SSH hosts HTML page",
 	pagesUsageFmt: "Usage: /pages [%s] (default: home)",
 	pagesOpenedFmt: "Opening %s",
 	cmdFork: "Fork this session, or open it in a multiplexer pane or window",

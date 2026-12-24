@@ -38,6 +38,7 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 		{ name: "board", description: () => M.cmdPagesBoard },
 		{ name: "plugins", description: () => M.cmdPagesPlugins },
 		{ name: "settings", description: () => M.cmdPagesSettings },
+		{ name: "remote", description: () => M.cmdPagesRemote },
 	],
 	handle: async (command, runtime) => {
 		const page = parsePagesPage(command.args);

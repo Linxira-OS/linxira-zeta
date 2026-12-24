@@ -2196,6 +2196,7 @@ export const zh = {
 	cmdPagesBoard: "打开项目 Board HTML 页面",
 	cmdPagesPlugins: "打开插件管理 HTML 页面",
 	cmdPagesSettings: "打开设置 HTML 页面",
+	cmdPagesRemote: "打开远程 SSH 主机 HTML 页面",
 	pagesUsageFmt: "用法：/pages [%s]（默认：home）",
 	pagesOpenedFmt: "正在打开 %s",
 	cmdFork: "分叉此会话，或在新终端面板 / 多路复用窗口中打开",

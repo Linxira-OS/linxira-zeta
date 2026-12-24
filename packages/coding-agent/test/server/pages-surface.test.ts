@@ -162,7 +162,18 @@ describe("serve identity and the pages command", () => {
 		const pages = serveIdentity().pages;
 		expect(pages).toBeDefined();
 		const ids = PAGES_SURFACE_MANIFEST.map(entry => entry.id);
-		expect(ids).toEqual(["home", "resume", "team", "rooms", "im", "models", "board", "plugins", "settings", "remote"]);
+		expect(ids).toEqual([
+			"home",
+			"resume",
+			"team",
+			"rooms",
+			"im",
+			"models",
+			"board",
+			"plugins",
+			"settings",
+			"remote",
+		]);
 		expect(new Set(ids).size).toBe(ids.length);
 		expect([...PAGE_NAMES].sort()).toEqual([...ids].sort());
 		expect(Object.keys(pages ?? {}).sort()).toEqual([...ids].sort());
