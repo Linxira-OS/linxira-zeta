@@ -174,12 +174,13 @@ describe("extension shortcuts", () => {
 	});
 
 	it("reports the chord an emptied approve or follow-up binding falls back to", async () => {
-		// Approval and follow-up stay reachable on Ctrl+Enter when the user empties their key lists.
+		// Approval and follow-up stay reachable on Ctrl+Enter when the user empties their key lists,
+		// and the composer's force send holds the same chord by default.
 		const keymap = KeybindingsManager.inMemory({ "app.approval.approve": [], "app.message.followUp": [] });
 		const api = (await loadRunner(keymap, noop)).apis[0]!;
 		expect(api.getShortcutConflict("ctrl+enter")).toEqual({
 			kind: "keybinding",
-			keybindings: ["app.approval.approve", "app.message.followUp"],
+			keybindings: ["app.approval.approve", "app.message.followUp", "app.message.force"],
 		});
 	});
 

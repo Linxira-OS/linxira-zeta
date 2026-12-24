@@ -609,6 +609,12 @@ export class InputController {
 			this.handleCopyPrompt();
 			return true;
 		}
+		// Checked before the action table's follow-up entry, which takes the same Ctrl+Enter
+		// as its terminal-independent backup (#1903): in the composer that chord sends now.
+		if (km.matches(key, "app.message.force")) {
+			this.handleForceSend();
+			return true;
+		}
 		// Custom bindings keep precedence over retry so the default Alt+R does not steal them.
 		const custom = this.#customKeyHandler(key);
 		if (custom) {
@@ -2013,7 +2019,7 @@ export class InputController {
 					// Detached mode commands (plan/vibe/goal/guided-goal) rethrow so
 					// this caller — the one that took the draft's images out of the
 					// editor before dispatch — restores the submission and reports
-					// the error, mirroring `handleFollowUp`'s Ctrl+Enter path.
+					// the error, mirroring `handleFollowUp`'s follow-up-key path.
 					if (!draftDetached) throw error;
 					restoreDetachedDraft(this.ctx.composer, text, inputImages, inputImageLinks);
 					this.ctx.showError(error instanceof Error ? error.message : String(error));
@@ -2075,7 +2081,7 @@ export class InputController {
 			}
 
 			// Handle skill commands (/skill:name [args]). Enter ⇒ steer (matches the
-			// free-text Enter semantics below); Ctrl+Enter routes through `handleFollowUp`.
+			// free-text Enter semantics below); the follow-up key routes through `handleFollowUp`.
 			// During compaction, queue immediately so bash/python/loop-mode branches do
 			// not consume the skill before the compaction-resume path re-parses it.
 			if (text && isKnownSkillCommand(this.ctx, text)) {
@@ -2996,6 +3002,27 @@ export class InputController {
 		}
 	}
 
+	/**
+	 * Send the composer's draft now (`app.message.force`). It runs the ordinary submit path, so
+	 * every gate stays in force — an addressed draft, side file commands, slash and skill
+	 * commands, the backend and collab hosts, a running compaction, and a focused subagent view
+	 * — and it needs no steer flag of its own: that path already steers into a live turn and
+	 * starts a turn when idle. Unlike Enter, an empty draft sends nothing: this key never means
+	 * "deliver the queue".
+	 */
+	handleForceSend(): void {
+		const composer = this.ctx.composer;
+		// A clipboard image still landing is not in the draft yet: send after it, as Enter does.
+		if (this.#imagePastes > 0) {
+			this.#heldInput.push(() => this.handleForceSend());
+			return;
+		}
+		// Dictation owns the draft until it ends; the composer's own submit trigger sends, not the user.
+		if (composer.dictating()) return;
+		if (composer.text().trim() === "" && composer.pendingImages.length === 0) return;
+		composer.submit();
+	}
+
 	/** Send editor text as a follow-up message (queued behind current stream). */
 	async handleFollowUp(): Promise<void> {
 		// Sent with its attachments: one still loading holds the follow-up until it is in.
@@ -3015,7 +3042,7 @@ export class InputController {
 			return;
 		}
 
-		// Detach before the first await: another Ctrl+Enter cannot submit the
+		// Detach before the first await: another follow-up key cannot submit the
 		// same draft, and later typing belongs to the next submission.
 		this.#clearDraft();
 		// The conversation this was sent in; a queued `/compact` must not land in another one.
@@ -3066,7 +3093,7 @@ export class InputController {
 		origin: ConversationPosition,
 		admitted: () => void,
 	): Promise<void> {
-		// Ctrl+Enter detached the draft before the first await, so a side command
+		// The follow-up key detached the draft before the first await, so a side command
 		// has no editor state left to release; a render failure hands it back.
 		const restoreSideDraft = { restore: () => restoreDetachedDraft(this.ctx.composer, text, images, imageLinks) };
 
@@ -3128,7 +3155,7 @@ export class InputController {
 
 		// Skill commands invoke through the custom-message path regardless of
 		// which keybinding submitted them. Enter routes them as `steer`;
-		// Ctrl+Enter (this handler) routes them as `followUp`.
+		// the follow-up key (this handler) routes them as `followUp`.
 		if (text && (await this.#invokeSkillCommand(text, "followUp", images, imageLinks, true))) {
 			return;
 		}

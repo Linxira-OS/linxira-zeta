@@ -15,6 +15,7 @@
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { ImageContent } from "@linxiraos/pi-ai";
@@ -39,6 +40,7 @@ import { computeDefaultSessionDir } from "../session/session-paths";
 import { setSessionTerminalTitle } from "../utils/title-generator";
 import { ATTACH_SESSION_CLIENT, AttachWire } from "./attach-wire";
 import { BackendTabsController } from "./attach-tabs";
+import { type AttachedWorkspaceSwitch, switchAttachedWorkspace } from "./attach-workspace";
 import { mirrorSubagents } from "./subagent-mirror";
 import { workspaceBranch } from "../session/workspace-branch";
 import {
@@ -143,6 +145,16 @@ function backendIsLoopback(baseUrl: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Whether the serving process runs on this machine. A Remote SSH tunnel is a
+ * loopback URL to another computer, so the URL alone cannot answer; the
+ * identity's hostname can (an older server without it keeps the URL's answer).
+ */
+function backendIsThisMachine(identity: { hostname?: string }): boolean {
+	const hostname = identity.hostname?.trim();
+	return hostname === undefined || hostname === "" || hostname === os.hostname();
 }
 
 /** Read the session header id without loading the whole replica. */
@@ -297,7 +309,7 @@ export class BackendAttachLink {
 	}
 
 	get isLocal(): boolean {
-		return backendIsLoopback(this.client.baseUrl);
+		return backendIsLoopback(this.client.baseUrl) && backendIsThisMachine(this.#target.backend.identity);
 	}
 
 	/** Whether this launch started and will stop the serving backend. */
@@ -453,6 +465,8 @@ export class BackendAttachLink {
 		await this.#restartSubagentMirror(sessionId);
 		this.#joined = true;
 		this.#ctx.backendAttach = this;
+		// Host paths are not local ones: the status bar and file actions must say so.
+		this.#ctx.statusLine.setRemotePath?.(!this.isLocal);
 		// Pick up state that is not part of the transcript snapshot (an active
 		// loop, todos, the backend model, the queue) before `join` returns and
 		// the UI presents the attached session as live.
@@ -641,7 +655,7 @@ export class BackendAttachLink {
 
 	/**
 	 * Send user input to the backend. Enter steers a live turn (matching the
-	 * TUI's streaming semantics); Ctrl+Enter queues a follow-up.
+	 * TUI's streaming semantics); the follow-up key queues a follow-up.
 	 */
 	sendPrompt(
 		text: string,
@@ -868,10 +882,32 @@ export class BackendAttachLink {
 		return { seq: result.seq };
 	}
 
-	/** Move the backend session and reattach the local replica to its new cwd. */
+	/**
+	 * Explicitly relocate the host session (ADR-0198): `/move` only. `/cd` and
+	 * path clicks switch the connected session instead and never reach this.
+	 */
 	async changeCwd(cwd: string): Promise<void> {
 		await this.client.send(this.#sessionId, { type: "change_cwd", cwd });
 		await this.reattach(this.#sessionId);
+	}
+
+	/**
+	 * Switch this client's workspace (ADR-0198): reattach the host session bound
+	 * to `target`, or create one there and attach it. The previously displayed
+	 * host session keeps running. This never relocates a session — `/move` and
+	 * `changeCwd` own that.
+	 */
+	async switchWorkspace(target: string): Promise<AttachedWorkspaceSwitch> {
+		const switched = await switchAttachedWorkspace(
+			{
+				client: this.client,
+				currentSessionId: () => this.#sessionId,
+				currentWorkspace: () => this.#ctx.sessionManager.getCwd(),
+				reattach: sessionId => this.reattach(sessionId),
+			},
+			target,
+		);
+		return switched;
 	}
 
 	/** Resolve a listed id prefix before disconnecting from the visible session. */
@@ -976,6 +1012,7 @@ export class BackendAttachLink {
 		if (!this.#switching) {
 			this.#ctx.backendAttach = undefined;
 			this.#ctx.setBackendTabs?.(undefined);
+			this.#ctx.statusLine.setRemotePath?.(false);
 			this.#tabKeysDispose?.();
 			this.#tabKeysDispose = undefined;
 			this.#canonicalSessionPath = undefined;

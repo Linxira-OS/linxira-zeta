@@ -27,11 +27,13 @@ export interface KeybindingConflict {
  * binding claims one and the user left this action at its defaults, the
  * chord is dropped from it. Ctrl+Q backs up Ctrl+Enter for follow-up, which
  * Windows Terminal cannot deliver (#1903); Shift+Up backs up Alt+Up for
- * dequeue, which macOS Terminal.app consumes.
+ * dequeue, which macOS Terminal.app consumes; Ctrl+Enter is also what a
+ * force send takes in the composer, so a remap of it elsewhere wins there.
  */
 const YIELDING_DEFAULTS: Partial<Record<Keybinding, KeyId>> = {
 	"app.message.followUp": "ctrl+q",
 	"app.message.dequeue": "shift+up",
+	"app.message.force": "ctrl+enter",
 };
 
 /** Chords lowercased (config chords are case-insensitive) and deduplicated, in configured order. */

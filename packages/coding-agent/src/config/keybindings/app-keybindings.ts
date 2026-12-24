@@ -25,6 +25,7 @@ interface AppKeybindings {
 	"app.editor.external": true;
 	"app.local.open": true;
 	"app.message.followUp": true;
+	"app.message.force": true;
 	"app.retry": true;
 	"app.message.dequeue": true;
 	"app.message.promote": true;
@@ -173,6 +174,13 @@ export const KEYBINDINGS = {
 		// first so the default binding works there without remapping (#1903).
 		defaultKeys: ["ctrl+q", "ctrl+enter"],
 		description: "Send follow-up message",
+	},
+	"app.message.force": {
+		// A direct send, not a queue: the composer submits the draft now and a live
+		// turn steers it in. Ctrl+Enter also backs up approval and follow-up, so the
+		// composer decides by state (follow-up keeps Ctrl+Q everywhere; #1903).
+		defaultKeys: "ctrl+enter",
+		description: "Send composer text now as steering (interrupts the current turn's queue)",
 	},
 	"app.retry": {
 		// F5 leads: it is delivered verbatim by every terminal, unlike modified

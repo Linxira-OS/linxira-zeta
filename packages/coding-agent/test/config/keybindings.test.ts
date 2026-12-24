@@ -149,6 +149,18 @@ describe("default keymap", () => {
 		expect(getKeybindings().keysFor("app.retry")).toEqual(["f5", "alt+r"]);
 	});
 
+	it("defaults force send to Ctrl+Enter, the chord follow-up also answers to in dialogs", () => {
+		expect(getKeybindings().keysFor("app.message.force")).toEqual(["ctrl+enter"]);
+		expect(getKeybindings().keysFor("app.message.followUp")).toEqual(["ctrl+q", "ctrl+enter"]);
+	});
+
+	it("removes the Ctrl+Enter force-send default when a user remap already claims it", () => {
+		const manager = KeybindingsManager.inMemory({ "app.plan.toggle": "ctrl+enter" });
+
+		expect(manager.keysFor("app.message.force")).toEqual([]);
+		expect(manager.keysFor("app.plan.toggle")).toEqual(["ctrl+enter"]);
+	});
+
 	it("defaults follow-up promotion to Alt+Down", () => {
 		expect(getKeybindings().keysFor("app.message.promote")).toEqual(["alt+down"]);
 	});

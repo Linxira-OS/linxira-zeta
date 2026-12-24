@@ -2,6 +2,8 @@
 
 ## 下一版本（Unreleased）
 
+- 输入框力送（`app.message.force`，默认 `Ctrl+Enter`）：在 composer 里按下即把当前草稿立刻发出——主会话正在流式时以 `steer` 送入当前回合（打断队列），空闲时按普通发送开始一回合；空草稿不发送，也不复用 `/btw` 或 promote 队列的语义。`Ctrl+Q` 仍是 `app.message.followUp` 的排队键，且在所有终端可用；Windows Terminal 不投递 `Ctrl+Enter`，需要时重映射 `app.message.force` 即可。
+
 ### Zeta 1.5.39
 
 - 统计后端修复：stats 同步 worker 的每次解析请求现在有 10 分钟硬超时；worker 加载失败或静默不回复时会终止该 worker 并以可见错误结束本次同步，live sync 自动重试，不再把 `phase: syncing` 和同步锁永久占住（此前会让 12-17 之后的会话完全不进 `stats.db`，页面显示的是截断数据）。新增回归测试 `packages/stats/test/sync-worker-timeout.test.ts`。

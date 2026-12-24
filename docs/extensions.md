@@ -155,7 +155,7 @@ Register shortcuts in the extension factory; omp binds them before `session_star
 `getShortcutConflict(chord)` returns `undefined` for a free chord, otherwise the first holder of:
 
 - `{ kind: "reserved" }`: omp keeps the chord (see [Constraints and pitfalls](#constraints-and-pitfalls)); a shortcut on it is never bound.
-- `{ kind: "keybinding", keybindings }`: keymap actions bound to it in the editor (Ctrl+Enter counts for approve and follow-up when their bindings are emptied). `app.*` actions usually take the key first where they apply; editing keys (`tui.editor.*`, `tui.input.*`, e.g. `alt+y` yank-pop) lose it to the shortcut.
+- `{ kind: "keybinding", keybindings }`: keymap actions bound to it in the editor (Ctrl+Enter counts for approve and follow-up when their bindings are emptied, and for the composer's force send `app.message.force`). `app.*` actions usually take the key first where they apply; editing keys (`tui.editor.*`, `tui.input.*`, e.g. `alt+y` yank-pop) lose it to the shortcut.
 - `{ kind: "extension", extensionPath }`: another extension's shortcut. When several extensions register one chord, in any spelling, only the last one loaded is bound.
 
 Chords compare as the TUI matches them: `alt+ctrl+x` is `ctrl+alt+x`, and `?` also covers `shift+?`. The caller's own registrations don't count. Keybindings come from the session's TUI keymap, user remaps included; sessions without a TUI (print, RPC, ACP, SDK) use omp's defaults.
@@ -688,7 +688,7 @@ prompt-template expansion, and queue insertion:
 
 | Submission                                                                  | `source`        |
 | --------------------------------------------------------------------------- | --------------- |
-| Main-session Enter or Ctrl+Enter                                            | `"interactive"` |
+| Main-session Enter, Ctrl+Enter (force send), or Ctrl+Q (follow-up)           | `"interactive"` |
 | `prompt`, `steer`, `follow_up`, or `abort_and_prompt` in RPC or RPC UI mode | `"rpc"`         |
 
 Handlers run in extension/registration order. Returned `text` and `images`
@@ -705,7 +705,7 @@ synthetic continuations do not automatically emit `input`. Main-session Enter's
 input retains its chat-only routing and does not invoke main-session input hooks.
 Print and ACP input are outside this interception contract.
 
-Ctrl+Enter detaches the submitted draft before awaiting native handlers, so
+The follow-up key (`Ctrl+Q`) detaches the submitted draft before awaiting native handlers, so
 another submission cannot reuse it and ordinary later typing remains a new draft.
 Handled/empty input consumes only the detached submission. Dispatch failures
 restore its text and attachments alongside any newer draft. This does not make

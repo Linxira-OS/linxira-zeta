@@ -20,7 +20,7 @@ import { Composer } from "../src/ui/composer/composer";
 import { createInputHarness } from "./helpers/input-harness";
 
 const ENTER = "enter";
-const FOLLOW_UP = "ctrl+enter";
+const FOLLOW_UP = "ctrl+q";
 const originalImage: ImageContent = { type: "image", mimeType: "image/png", data: "b3JpZ2luYWw=" };
 const newerImage: ImageContent = { type: "image", mimeType: "image/jpeg", data: "bmV3ZXI=" };
 const transformedImage: ImageContent = { type: "image", mimeType: "image/jpeg", data: "cmVwbGFjZW1lbnQ=" };
@@ -145,7 +145,7 @@ function replaceImages(composer: Composer, images: ImageContent[], links: (strin
 afterEach(() => vi.restoreAllMocks());
 
 describe("interactive native input ingress", () => {
-	it("Ctrl+Enter chains partial text/image transforms and restores materialized images after rejection", async () => {
+	it("Ctrl+Q chains partial text/image transforms and restores materialized images after rejection", async () => {
 		const seen: InputEvent[] = [];
 		const h = await createHarness(pi => {
 			pi.on("input", event => {
@@ -182,7 +182,7 @@ describe("interactive native input ingress", () => {
 		expect(h.ctx.showError).toHaveBeenCalledWith("queue rejected");
 	});
 
-	it("Ctrl+Enter detaches its draft before hooks so repeat submission and later typing cannot reuse it", async () => {
+	it("Ctrl+Q detaches its draft before hooks so repeat submission and later typing cannot reuse it", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const seen: string[] = [];
@@ -208,7 +208,7 @@ describe("interactive native input ingress", () => {
 	});
 
 	for (const decision of ["handles", "empties"] as const) {
-		it(`Ctrl+Enter preserves a newer draft when its delayed hook ${decision} input`, async () => {
+		it(`Ctrl+Q preserves a newer draft when its delayed hook ${decision} input`, async () => {
 			const entered = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
 			const h = await createHarness(pi => {
@@ -229,7 +229,7 @@ describe("interactive native input ingress", () => {
 		});
 	}
 
-	it("Ctrl+Enter preserves newer typing while placing transformed input in the compaction queue", async () => {
+	it("Ctrl+Q preserves newer typing while placing transformed input in the compaction queue", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -252,14 +252,14 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.expandedText()).toBe("new draft");
 	});
 
-	it("Ctrl+Enter /queue queues the attachments of its detached draft", async () => {
+	it("Ctrl+Q /queue queues the attachments of its detached draft", async () => {
 		const h = await createHarness(() => {});
 		h.draftWithImage("/queue inspect [Image #1]");
 		await h.pressSubmit(FOLLOW_UP);
 		expect(h.session.followUp.mock.calls).toEqual([["inspect [Image #1]", [originalImage]]]);
 	});
 
-	it("Ctrl+Enter /queue that rejects restores its text and image beside a newer draft", async () => {
+	it("Ctrl+Q /queue that rejects restores its text and image beside a newer draft", async () => {
 		const h = await createHarness(() => {});
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
@@ -282,7 +282,7 @@ describe("interactive native input ingress", () => {
 		expect(h.ctx.showError).toHaveBeenCalledWith("queue rejected");
 	});
 
-	it("Ctrl+Enter /queue that rejects after queueing some messages restores the rest beside a newer draft", async () => {
+	it("Ctrl+Q /queue that rejects after queueing some messages restores the rest beside a newer draft", async () => {
 		const h = await createHarness(() => {});
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
@@ -308,7 +308,7 @@ describe("interactive native input ingress", () => {
 		expect(h.ctx.showError).toHaveBeenCalledWith("queue rejected");
 	});
 
-	it("Ctrl+Enter /queue keeps a newer draft typed while its input hook ran", async () => {
+	it("Ctrl+Q /queue keeps a newer draft typed while its input hook ran", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -329,7 +329,7 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.pendingImageLinks).toEqual(["local://original.png"]);
 	});
 
-	it("Ctrl+Enter /queue held by a slow hook and then rejected restores its text and image beside a newer draft", async () => {
+	it("Ctrl+Q /queue held by a slow hook and then rejected restores its text and image beside a newer draft", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -373,7 +373,7 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.expandedText()).toBe("same text");
 	});
 
-	it("Ctrl+Enter restores a rejected submission alongside newer text and image attachments", async () => {
+	it("Ctrl+Q restores a rejected submission alongside newer text and image attachments", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -396,7 +396,7 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.pendingImageLinks).toEqual(["local://new.jpeg", "local://original.png"]);
 	});
 
-	it("Ctrl+Enter skill dispatch preserves drafts typed during both interception and queue rejection", async () => {
+	it("Ctrl+Q skill dispatch preserves drafts typed during both interception and queue rejection", async () => {
 		using temp = TempDir.createSync("@omp-native-input-skill-");
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
@@ -439,7 +439,7 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.pendingImageLinks).toEqual(["local://new.jpeg", "local://original.png"]);
 	});
 
-	it("Ctrl+Enter restores a rejected builtin /new alongside a newer draft", async () => {
+	it("Ctrl+Q restores a rejected builtin /new alongside a newer draft", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -470,7 +470,7 @@ describe("interactive native input ingress", () => {
 		expect(h.prompt).not.toHaveBeenCalled();
 	});
 
-	it("Ctrl+Enter restores an unsubmitted mode command beside a newer draft typed during its hook", async () => {
+	it("Ctrl+Q restores an unsubmitted mode command beside a newer draft typed during its hook", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const h = await createHarness(pi => {
@@ -633,46 +633,43 @@ describe("interactive native input ingress", () => {
 		expect(h.prompt).toHaveBeenCalledWith("newer [Image #1]", { streamingBehavior: "steer", images: [newerImage] });
 	});
 
-	it.each(["/clear", "/export"])(
-		"Ctrl+Enter preserves newer drafts across delayed %s builtin dispatch",
-		async command => {
-			const hookEntered = Promise.withResolvers<void>();
-			const releaseHook = Promise.withResolvers<void>();
-			const commandEntered = Promise.withResolvers<void>();
-			const releaseCommand = Promise.withResolvers<void>();
-			const h = await createHarness(pi => {
-				pi.on("input", async () => {
-					hookEntered.resolve();
-					await releaseHook.promise;
-				});
+	it.each(["/clear", "/export"])("Ctrl+Q preserves newer drafts across delayed %s builtin dispatch", async command => {
+		const hookEntered = Promise.withResolvers<void>();
+		const releaseHook = Promise.withResolvers<void>();
+		const commandEntered = Promise.withResolvers<void>();
+		const releaseCommand = Promise.withResolvers<void>();
+		const h = await createHarness(pi => {
+			pi.on("input", async () => {
+				hookEntered.resolve();
+				await releaseHook.promise;
 			});
-			const runCommand = async () => {
-				commandEntered.resolve();
-				await releaseCommand.promise;
-			};
-			h.ctx.handleResetContextCommand = runCommand;
-			h.ctx.handleExportCommand = runCommand;
-			h.editor.setText(command);
-			const submitting = h.pressSubmit(FOLLOW_UP);
-			await hookEntered.promise;
-			h.draftWithImage("newer [Image #1]");
-			releaseHook.resolve();
-			await commandEntered.promise;
-			const duringCommand = h.editor.expandedText();
-			h.editor.setText(`${duringCommand} still typing`);
-			releaseCommand.resolve();
-			await submitting;
-			expect(duringCommand).toBe("newer [Image #1]");
-			expect(h.editor.expandedText()).toBe("newer [Image #1] still typing");
-			expect(h.editor.pendingImages).toEqual([originalImage]);
-			expect(h.editor.pendingImageLinks).toEqual(["local://original.png"]);
-			expect(h.prompt).not.toHaveBeenCalled();
-		},
-	);
+		});
+		const runCommand = async () => {
+			commandEntered.resolve();
+			await releaseCommand.promise;
+		};
+		h.ctx.handleResetContextCommand = runCommand;
+		h.ctx.handleExportCommand = runCommand;
+		h.editor.setText(command);
+		const submitting = h.pressSubmit(FOLLOW_UP);
+		await hookEntered.promise;
+		h.draftWithImage("newer [Image #1]");
+		releaseHook.resolve();
+		await commandEntered.promise;
+		const duringCommand = h.editor.expandedText();
+		h.editor.setText(`${duringCommand} still typing`);
+		releaseCommand.resolve();
+		await submitting;
+		expect(duringCommand).toBe("newer [Image #1]");
+		expect(h.editor.expandedText()).toBe("newer [Image #1] still typing");
+		expect(h.editor.pendingImages).toEqual([originalImage]);
+		expect(h.editor.pendingImageLinks).toEqual(["local://original.png"]);
+		expect(h.prompt).not.toHaveBeenCalled();
+	});
 
 	for (const [label, key] of [
 		["Enter", ENTER],
-		["Ctrl+Enter", FOLLOW_UP],
+		["Ctrl+Q", FOLLOW_UP],
 	] as const) {
 		it(`${label} stops handlers and built-in commands when native input is handled`, async () => {
 			const downstream = vi.fn();
@@ -731,7 +728,7 @@ describe("interactive native input ingress", () => {
 		});
 	}
 
-	it("Ctrl+Enter keeps omitted attachments but explicit images:[] removes images and links", async () => {
+	it("Ctrl+Q keeps omitted attachments but explicit images:[] removes images and links", async () => {
 		let clearImages = false;
 		const h = await createHarness(pi => {
 			pi.on("input", () => (clearImages ? { text: "text only", images: [] } : { text: "changed [Image #1]" }));
@@ -776,7 +773,7 @@ describe("interactive native input ingress", () => {
 		expect(h.prompt).toHaveBeenCalledTimes(1);
 	});
 
-	it("Ctrl+Enter transforms before compacting a skill-shaped input without expanding it", async () => {
+	it("Ctrl+Q transforms before compacting a skill-shaped input without expanding it", async () => {
 		const seen: InputEvent[] = [];
 		const h = await createHarness(pi => {
 			pi.on("input", event => {
@@ -804,7 +801,7 @@ describe("interactive native input ingress", () => {
 		expect(h.editor.pendingImages).toEqual([]);
 	});
 
-	it("a delayed Ctrl+Enter handler leaves display, abort and shutdown keys responsive and retains generated work", async () => {
+	it("a delayed Ctrl+Q handler leaves display, abort and shutdown keys responsive and retains generated work", async () => {
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const downstream = vi.fn();

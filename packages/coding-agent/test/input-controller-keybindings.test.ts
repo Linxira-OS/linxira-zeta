@@ -123,6 +123,7 @@ function createContext() {
 			}
 		},
 		updatePendingMessagesDisplay,
+		flushPendingExecRuns: vi.fn(),
 		compactionQueuedMessages: [],
 		skillCommands: new Map(),
 		fileSlashCommands: new Set<string>(),
@@ -301,6 +302,77 @@ describe("InputController keybinding setup", () => {
 		sendKey(editor.node, editor.field, key("\r"));
 		expect(editor.text()).toBe("");
 	});
+
+	describe("force send", () => {
+		function ready(ctx: InteractiveModeContext): InputController {
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+			controller.setupEditorSubmitHandler();
+			return controller;
+		}
+
+		it("is registered on Ctrl+Enter and steers a live turn", async () => {
+			const { ctx, editor, press, spies } = createContext();
+			Object.assign(ctx.session, { isStreaming: true });
+			const controller = ready(ctx);
+			editor.setText("send this now");
+
+			expect(press("ctrl+enter")).toBe("composer");
+			await controller.waitForSubmissionDispatches();
+
+			expect(spies.prompt).toHaveBeenCalledWith("send this now", {
+				streamingBehavior: "steer",
+				images: undefined,
+			});
+		});
+
+		it("sends normally when the main session is idle", async () => {
+			const { ctx, editor, press, spies } = createContext();
+			const controller = ready(ctx);
+			editor.setText("plain idle send");
+
+			expect(press("ctrl+enter")).toBe("composer");
+			await controller.waitForSubmissionDispatches();
+
+			expect(spies.prompt).toHaveBeenCalledWith("plain idle send", {
+				streamingBehavior: "steer",
+				images: undefined,
+			});
+		});
+
+		it("is a no-op with an empty composer", async () => {
+			const { ctx, editor, press, spies } = createContext();
+			Object.assign(ctx.session, { isStreaming: true });
+			ready(ctx);
+
+			press("ctrl+enter");
+			await Promise.resolve();
+
+			expect(spies.prompt).not.toHaveBeenCalled();
+			expect(spies.abort).not.toHaveBeenCalled();
+		});
+
+		it("routes to the focused subagent view", async () => {
+			const { ctx, editor, press, spies } = createContext();
+			const focusedPrompt = vi.fn(async () => {});
+			Object.assign(ctx, {
+				focusedAgentId: "worker",
+				viewSession: { isStreaming: true, prompt: focusedPrompt },
+			});
+			ready(ctx);
+			editor.setText("to the worker");
+
+			press("ctrl+enter");
+			await Promise.resolve();
+
+			expect(focusedPrompt).toHaveBeenCalledWith("to the worker", {
+				streamingBehavior: "steer",
+				images: undefined,
+			});
+			expect(spies.prompt).not.toHaveBeenCalled();
+		});
+	});
+
 	it("routes model selector and display reset keys to separate actions", () => {
 		const { ctx, press, spies } = createContext();
 		new InputController(ctx).setupKeyHandlers();
