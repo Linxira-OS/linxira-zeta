@@ -429,12 +429,10 @@ func getBoolFromMeta(meta map[string]any, key string, def bool) bool {
 func getTermSize(bdata *waveobj.Block) waveobj.TermSize {
 	if bdata.RuntimeOpts != nil {
 		return bdata.RuntimeOpts.TermSize
-	} else {
-		return waveobj.TermSize{
-			Rows: 25,
-			Cols: 80,
-		}
 	}
+	// One fallback for every terminal surface; the old 25x80 literal made a
+	// brand-new terminal start one row taller than shellutil's 24x80 default.
+	return shellutil.DefaultTermSize()
 }
 
 func HandleAppendBlockFile(blockId string, blockFile string, data []byte) error {
