@@ -2064,6 +2064,9 @@ export class InteractiveMode implements InteractiveModeContext {
 				},
 				git: () => this.#sidebarGit.snapshot(),
 				openBtwQueue: () => void this.handleBtwCommand("/btw queue"),
+				// A commit row opens the same `/git` overlay pinned to that commit;
+				// `revision` resolves any rev-parse-able (abbreviated) OID.
+				openCommit: shortSha => this.showGitUi(shortSha),
 			}),
 		);
 		this.#frame.setSidebarEnabled(cfgTuiSidebar.get(this.settings));
@@ -8923,10 +8926,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#commandController.handleForkCommand(placement);
 	}
 
-	async handleMoveCommand(targetPath?: string, options?: { allowCreate?: boolean }): Promise<void> {
+	async handleMoveCommand(targetPath?: string): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		if (this.#teamSessionTransitionBlocked()) return;
-		await this.#commandController.handleMoveCommand(targetPath, options);
+		await this.#commandController.handleMoveCommand(targetPath);
 	}
 
 	async handleCdCommand(targetPath: string): Promise<void> {

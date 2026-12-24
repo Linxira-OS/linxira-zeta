@@ -8,14 +8,20 @@
  * reads synchronous getters per build (never IO) and is skipped when it renders
  * nothing; adjacent widgets are separated by a muted rule. The Model and Usage
  * rows stay owned by the status line.
+ *
+ * The todo widget draws the dock HUD's own stage window (`todoWindow` →
+ * `todoTreeNodes`), so both surfaces show one hierarchy; the rail starts folded
+ * on the active stage and a click on the tree (its `… n more` rows included) or
+ * on its header opens every stage and task.
  */
-import { type JSXNode, UiNode } from "@linxiraos/pi-tui";
+import { type Accessor, type JSXNode, signal, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { toolIntentLabel, type TspAgentProps, type TspTone } from "@linxiraos/pi-wire";
+import { toolIntentLabel, type TspAgentProps, type TspTone, type TspTreeNode } from "@linxiraos/pi-wire";
 import { M } from "../../i18n";
 import { settings } from "../../config/settings";
-import { isClosedTodo, selectCollapsedTodos, type TodoItem, type TodoPhase } from "../../tools/details/todo";
+import { type TodoPhase } from "../../tools/details/todo";
 import type { ObservableSession } from "../../task/session-observer-registry";
+import { type TodoWindow, todoTreeNodes, todoWindow } from "../../ui/dock/todo";
 import type { SegmentContext } from "../view-model/status-line/types";
 import { cfgTuiSidebarWidgets } from "../settings";
 import { btwQueueBadge, btwQueueUnread } from "../view-model/overlays/btw-queue-badge";
@@ -50,6 +56,11 @@ export interface SidebarSources {
 	git?: () => SidebarGitSnapshot | null;
 	/** Open the side-question queue (`/btw queue`); the unread entry's click action. */
 	openBtwQueue?: () => void;
+	/**
+	 * Open the Git app pinned to a commit (its short sha); a commit row's click
+	 * action. Omitted (or no snapshot) leaves the rows non-clickable.
+	 */
+	openCommit?: (shortSha: string) => void;
 }
 
 /**
@@ -67,10 +78,12 @@ export interface SidebarWidget {
 
 /** Subagent rows shown before a panel truncates (HUD-visible-limit precedent). */
 const SUBAGENT_ROW_LIMIT = 8;
-/** Todo rows previewed for the phase holding the current work. */
-const TODO_ROW_LIMIT = 4;
 /** Click action of the unread side-question entry. */
 const BTW_QUEUE_ACTION = "btw.queue";
+/** Click action of the todo header and of every row of a folded todo tree. */
+const TODOS_TOGGLE_ACTION = "sidebar.todos.toggle";
+/** Click action of a commit row. */
+const GIT_COMMIT_ACTION = "sidebar.git.commit";
 
 /** A one-line panel row: native truncation handles the width. */
 function row(text: string, tone: TspTone, role: string): UiNode {
@@ -84,25 +97,22 @@ const agentStatus: Record<ObservableSession["status"], TspAgentProps["status"]> 
 	aborted: "aborted",
 };
 
-/** The task row's plain text. */
-function todoLabel(todo: TodoItem): string {
-	const symbols = currentTheme().symbols;
-	const box = todo.status === "completed" ? symbols.symbol("checkbox.checked") : symbols.symbol("checkbox.unchecked");
-	return `${box} ${todo.content}`;
+/** Descriptions of the subagents at work: a pending task they match reads as active. */
+function activeSubagentDescriptions(provider: (() => ObservableSession[]) | undefined): string[] {
+	const out: string[] = [];
+	for (const session of provider?.() ?? []) {
+		if (session.kind !== "subagent" || session.status !== "active" || (session.activity ?? "running") !== "running")
+			continue;
+		const candidate = session.description?.trim() || session.progress?.description?.trim() || session.label?.trim();
+		if (candidate) out.push(candidate);
+	}
+	return out;
 }
 
-/** Semantic tone of a task row. */
-function todoTone(status: TodoItem["status"]): TspTone {
-	switch (status) {
-		case "completed":
-			return "success";
-		case "in_progress":
-			return "accent";
-		case "abandoned":
-			return "error";
-		default:
-			return "muted";
-	}
+/** Whether opening the window would add a stage or a task row. */
+function hasFoldedWork(view: TodoWindow): boolean {
+	if (view.hiddenStages > 0) return true;
+	return view.stages.some(stage => stage.tasks === undefined || stage.tasks.summary !== "");
 }
 
 /** The context widget's compact gauge line, or null while the context is unknown. */
@@ -115,30 +125,35 @@ function contextGaugeLine(ctx: SegmentContext): string | null {
 	return `${currentTheme().symbols.icon("context")} ${gauge} ${Math.round(pct)}%`;
 }
 
-/** The todo panel's frame data: header, the previewed tasks and the clamp summary. */
+/**
+ * The todo panel's frame data: the header (carrying its fold caret) and the
+ * dock HUD's stage window as tree nodes. Both renderers build the window from
+ * the same helper, so the rail's phase hierarchy can never drift from the
+ * HUD's; the rail only decides whether the window is folded.
+ */
 function todoPanel(
 	phases: readonly TodoPhase[],
 	ctx: SegmentContext,
-): { header: string; planMode: boolean; tasks: readonly TodoItem[]; summary?: string } | null {
+	expanded: boolean,
+	subagents: (() => ObservableSession[]) | undefined,
+): { header: string; nodes: readonly TspTreeNode[]; folded: boolean; planMode: boolean } | null {
 	if (phases.length === 0) return null;
-	const total = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
-	const closed = phases.reduce((sum, phase) => sum + phase.tasks.filter(isClosedTodo).length, 0);
+	const view = todoWindow(phases, expanded, activeSubagentDescriptions(subagents));
+	if (!view) return null;
 	// A fully closed plan is history. Keep it in the transcript/session, but do
 	// not leave it in the live sidebar as if it were current work; `/todo` and
 	// the transcript still show it.
-	if (total > 0 && closed === total) return null;
+	if (view.closed === view.total) return null;
 	const planMode = ctx.planMode?.enabled === true;
 	const symbols = currentTheme().symbols;
-	const header = `${symbols.icon("plan")} ${planMode ? M.sidebarPlanMode : M.sidebarTodos} · ${closed}/${total}`;
-	// Preview the phase holding the current work: the one with an in-flight
-	// task, else the first with open work, else the last phase.
-	const active =
-		phases.find(phase => phase.tasks.some(task => task.status === "in_progress")) ??
-		phases.find(phase => phase.tasks.some(task => !isClosedTodo(task))) ??
-		phases[phases.length - 1];
-	if (!active) return { header, planMode, tasks: [] };
-	const selection = selectCollapsedTodos(active.tasks, () => false, TODO_ROW_LIMIT);
-	return { header, planMode, tasks: selection.items, summary: selection.summary };
+	const folded = !expanded && hasFoldedWork(view);
+	const caret = expanded ? " ▾" : folded ? " ▸" : "";
+	return {
+		header: `${symbols.icon("plan")} ${planMode ? M.sidebarPlanMode : M.sidebarTodos} · ${view.closed}/${view.total}${caret}`,
+		nodes: todoTreeNodes(view),
+		folded,
+		planMode,
+	};
 }
 
 /** The subagent panel's frame data: the running/total header and the rows it shows. */
@@ -208,8 +223,14 @@ function gitPanel(snapshot: SidebarGitSnapshot): {
 	return { header: header.join(" "), counts, commits: snapshot.commits };
 }
 
+/** The rail's plan fold: the dock's stage window until the user opens the whole plan. */
+interface SidebarTodoFold {
+	readonly expanded: Accessor<boolean>;
+	toggle(): void;
+}
+
 /** The five built-in widgets, as nodes. */
-function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
+function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): SidebarWidget[] {
 	return [
 		{
 			id: "context",
@@ -228,16 +249,30 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 				const panel = todoPanel(
 					sources.session.getTodoPhases().filter(phase => phase.tasks.length > 0),
 					ctx,
+					todos.expanded(),
+					sources.subagents,
 				);
 				if (!panel) return null;
-				const children: JSXNode[] = [
-					row(panel.header, panel.planMode ? "accent" : "muted", "zeta.sidebar.todos.header"),
-				];
-				for (const task of panel.tasks) {
-					children.push(row(todoLabel(task), todoTone(task.status), "zeta.sidebar.todos.item"));
-				}
-				if (panel.summary) children.push(row(panel.summary, "muted", "zeta.sidebar.todos.summary"));
-				return new UiNode("col", { role: "zeta.sidebar.todos", children });
+				const toggle = (act: string): void => {
+					if (act === TODOS_TOGGLE_ACTION) todos.toggle();
+				};
+				const header = new UiNode("text", {
+					text: panel.header,
+					tone: panel.planMode ? "accent" : "muted",
+					role: "zeta.sidebar.todos.header",
+					truncate: "end",
+					actions: { click: TODOS_TOGGLE_ACTION },
+					onAction: toggle,
+				});
+				// A tree carries no per-row hits, so while rows are folded the whole
+				// tree is the "more" target: a click on the `… n more` row (or any
+				// row) opens the plan. Expanded, the tree is plain text again.
+				const tree = new UiNode("tree", {
+					nodes: panel.nodes,
+					role: "zeta.sidebar.todos.tree",
+					...(panel.folded ? { actions: { click: TODOS_TOGGLE_ACTION }, onAction: toggle } : {}),
+				});
+				return new UiNode("col", { role: "zeta.sidebar.todos", children: [header, tree] });
 			},
 		},
 		{
@@ -340,8 +375,25 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 					),
 				];
 				for (const commit of panel.commits) {
+					const label = `${commit.shortSha} ${commit.age} ${commit.subject}`;
 					children.push(
-						row(`${commit.shortSha} ${commit.age} ${commit.subject}`, "muted", "zeta.sidebar.git.commit"),
+						new UiNode("text", {
+							text: label,
+							tone: "muted",
+							role: "zeta.sidebar.git.commit",
+							truncate: "end",
+							// The rail is fixed-width: hover is where the untruncated
+							// row (and its full subject) stays discoverable.
+							title: label,
+							...(sources.openCommit
+								? {
+										actions: { click: GIT_COMMIT_ACTION },
+										onAction: (act: string) => {
+											if (act === GIT_COMMIT_ACTION) sources.openCommit?.(commit.shortSha);
+										},
+									}
+								: {}),
+						}),
 					);
 				}
 				return new UiNode("col", { role: "zeta.sidebar.git", children });
@@ -362,9 +414,20 @@ interface RegisteredWidget {
  */
 export class SidebarComponent {
 	#widgets = new Map<string, RegisteredWidget>();
+	/**
+	 * The rail's plan fold, held per session and read on every build: false
+	 * shows the dock HUD's stage window, true every stage with every task.
+	 */
+	readonly #todosExpanded = signal(false);
 
 	constructor(sources: SidebarSources) {
-		for (const widget of createBuiltinWidgets(sources)) {
+		const todos: SidebarTodoFold = {
+			expanded: this.#todosExpanded,
+			toggle: () => {
+				this.#todosExpanded.update(expanded => !expanded);
+			},
+		};
+		for (const widget of createBuiltinWidgets(sources, todos)) {
 			this.#widgets.set(widget.id, { widget, builtin: true });
 		}
 	}
