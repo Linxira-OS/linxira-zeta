@@ -1,14 +1,6 @@
 ## [Unreleased]
 
-### Fixed
-
-- ACP host mode: `session/load` now replays the host-owned transcript to the client, so a loaded session opens with its history instead of an empty transcript. `session/resume` still reconnects without replaying, and a transcript longer than 2,000 messages announces the omitted history instead of dropping it silently.
-- A bracketed paste no longer carries the terminal's own pointer and focus reports into the draft. With pointer tracking on, a mouse move during a paste reached the editor as text and was painted back as a live escape sequence, which filled the screen with raw report fragments and eventually killed the process. The reports are consumed inside a paste now, and every paste ingress strips control bytes before they reach a draft or a cell.
-- The first screen no longer draws the side rail and the fullscreen scrollbar over an empty conversation; both return on the first real turn.
-- An answered turn ends in one footer row instead of two: the copy glyph leads, the metrics sit between, and the fork glyph closes the row. The separate Copy/Fork word row is gone; the hold menu keeps retry, rewind and the rest.
-- Against a host, `/cd` now switches the attached session to that directory (reattaching the host session bound to it, or creating one there) instead of running a local working-directory change; `/move` keeps the relocation meaning. Remote paths are labelled `(remote)` and the workdir menu refuses to reveal a same-spelled local directory.
-- Stats prices a custom-provider model from its bundled reference row instead of recording $0 when the id exists in the catalog under a different provider, and a model with no rate card anywhere is marked unpriced rather than counted as free.
-- ADR-0038 is superseded by ADR-0112: the PM/Leader/Secretary foundation it preserved was deleted, and the docs that still described it as current now name the model that replaced it.
+## [1.5.40] - 2026-12-24
 
 ### Added
 
@@ -22,29 +14,15 @@
 
 - The GitHub bot is renamed from `robomp` to `robzeta` throughout: package and console script, package directory and imports, npm script namespace, environment variables (`ROBZETA_*` only, no fallback), Dockerfile, compose service, CLI-contract guard and docs. The two upstream account credits in vendored changelog entries keep their literal handle.
 
-## [1.5.39] - 2026-12-24
-
-- `remote.hosts.list` on the pages host now lists user-scope hosts only when the request has no conversation selection, instead of reading the serve process working directory's project hosts; a selected workspace still sees its project hosts.
-
-### Added
-
-- TUI: composer info row (current turn elapsed, session tokens, cache hit rate, optional live tok/s), clickable tool-card headers, per-answer **Copy** and **Fork** actions, and right-click copy with a short toast.
-- TUI: session tab strip keeps `+` visible with a default current-session tab before the backend reports tabs; connected resume first paint uses cached listings and refreshes live rows without rescanning the session tree.
-- `/resume` project usage strip now shows each top model's token share with a progress bar alongside its cache-hit rate.
-- `/usage` dashboard header includes the current conversation model and repository context; attached clients read daily activity from the serve `/api/usage/activity` endpoint.
-- `/usage` separates the main agent's own spend, tokens and requests from subagents: subagent count, total and average cost/tokens, success rate over finished subagents, and one clickable row per subagent (outcome, cost, tokens, token speed, requests) that opens its transcript and details.
-- Agent Hub transcript viewer footer hints are localized and clickable (send, close, expand/collapse, top/bottom); its stats row shows token usage, token speed, duration, cost and context, and clicking it opens per-subagent details (outcome, token breakdown, speed, requests, tools, cost, context, timestamps, artifacts) with a main-usage cross-link back to `/usage`.
-- Remote SSH hosts: `zetacode remote add/list/remove` manages `ssh.json` hosts with a loopback gateway port and stable host id; `remote tunnel` opens a managed `ssh -N -L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` tunnel with identity readiness checks and guaranteed child cleanup; `remote attach` attaches the full TUI to the remote serve (optional `--session`/`--new`). MyGo exposes a Remote SSH dialog over `remote list --json`.
-
-### Changed
-
-- Sidebar (`tui.sidebar`) is on by default and renders in plain terminals as well as TSP hosts when the terminal is wide enough (36-column rail, minimum 100 columns).
-
 ### Fixed
 
-- Remote SSH: `remote add --key` now reaches the managed tunnel as `ssh -i` (while `remote list --json` keeps omitting identity paths), project-scope hosts resolve from the command's working directory, and MyGo's attach block runs `zetacode remote attach` through a direct `cmd` block instead of an interactive shell.
-- `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
-- Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
+- ACP host mode: `session/load` now replays the host-owned transcript to the client, so a loaded session opens with its history instead of an empty transcript. `session/resume` still reconnects without replaying, and a transcript longer than 2,000 messages announces the omitted history instead of dropping it silently.
+- A bracketed paste no longer carries the terminal's own pointer and focus reports into the draft. With pointer tracking on, a mouse move during a paste reached the editor as text and was painted back as a live escape sequence, which filled the screen with raw report fragments and eventually killed the process. The reports are consumed inside a paste now, and every paste ingress strips control bytes before they reach a draft or a cell.
+- The first screen no longer draws the side rail and the fullscreen scrollbar over an empty conversation; both return on the first real turn.
+- An answered turn ends in one footer row instead of two: the copy glyph leads, the metrics sit between, and the fork glyph closes the row. The separate Copy/Fork word row is gone; the hold menu keeps retry, rewind and the rest.
+- Against a host, `/cd` now switches the attached session to that directory (reattaching the host session bound to it, or creating one there) instead of running a local working-directory change; `/move` keeps the relocation meaning. Remote paths are labelled `(remote)` and the workdir menu refuses to reveal a same-spelled local directory.
+- Stats prices a custom-provider model from its bundled reference row instead of recording $0 when the id exists in the catalog under a different provider, and a model with no rate card anywhere is marked unpriced rather than counted as free.
+- ADR-0038 is superseded by ADR-0112: the PM/Leader/Secretary foundation it preserved was deleted, and the docs that still described it as current now name the model that replaced it.
 
 ## [19.3.0] - 2026-11-28
 
@@ -204,6 +182,30 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.39] - 2026-12-24
+
+- `remote.hosts.list` on the pages host now lists user-scope hosts only when the request has no conversation selection, instead of reading the serve process working directory's project hosts; a selected workspace still sees its project hosts.
+
+### Added
+
+- TUI: composer info row (current turn elapsed, session tokens, cache hit rate, optional live tok/s), clickable tool-card headers, per-answer **Copy** and **Fork** actions, and right-click copy with a short toast.
+- TUI: session tab strip keeps `+` visible with a default current-session tab before the backend reports tabs; connected resume first paint uses cached listings and refreshes live rows without rescanning the session tree.
+- `/resume` project usage strip now shows each top model's token share with a progress bar alongside its cache-hit rate.
+- `/usage` dashboard header includes the current conversation model and repository context; attached clients read daily activity from the serve `/api/usage/activity` endpoint.
+- `/usage` separates the main agent's own spend, tokens and requests from subagents: subagent count, total and average cost/tokens, success rate over finished subagents, and one clickable row per subagent (outcome, cost, tokens, token speed, requests) that opens its transcript and details.
+- Agent Hub transcript viewer footer hints are localized and clickable (send, close, expand/collapse, top/bottom); its stats row shows token usage, token speed, duration, cost and context, and clicking it opens per-subagent details (outcome, token breakdown, speed, requests, tools, cost, context, timestamps, artifacts) with a main-usage cross-link back to `/usage`.
+- Remote SSH hosts: `zetacode remote add/list/remove` manages `ssh.json` hosts with a loopback gateway port and stable host id; `remote tunnel` opens a managed `ssh -N -L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` tunnel with identity readiness checks and guaranteed child cleanup; `remote attach` attaches the full TUI to the remote serve (optional `--session`/`--new`). MyGo exposes a Remote SSH dialog over `remote list --json`.
+
+### Changed
+
+- Sidebar (`tui.sidebar`) is on by default and renders in plain terminals as well as TSP hosts when the terminal is wide enough (36-column rail, minimum 100 columns).
+
+### Fixed
+
+- Remote SSH: `remote add --key` now reaches the managed tunnel as `ssh -i` (while `remote list --json` keeps omitting identity paths), project-scope hosts resolve from the command's working directory, and MyGo's attach block runs `zetacode remote attach` through a direct `cmd` block instead of an interactive shell.
+- `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
+- Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
 
 ## [1.5.38] - 2026-12-23
 

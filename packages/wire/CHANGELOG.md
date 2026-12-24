@@ -1,8 +1,6 @@
 ## [Unreleased]
 
-- No user-visible changes in this release.
-
-## [1.5.39] - 2026-12-24
+## [1.5.40] - 2026-12-24
 
 - No user-visible changes in this release.
 
@@ -44,6 +42,10 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.39] - 2026-12-24
+
+- No user-visible changes in this release.
 
 ## [1.5.38] - 2026-12-23
 

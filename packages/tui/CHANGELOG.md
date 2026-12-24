@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.40] - 2026-12-24
+
 ### Added
 
 - `Hit.drag` and pointer-capture dragging in `TermBackend`: a left-button press on a drag hit raises its action with the pointer's screen column on motion and release (the sidebar divider resize).
@@ -7,17 +9,6 @@
 ### Fixed
 
 - Bracketed paste consumes SGR/X10 mouse reports and focus in/out reports instead of pasting them into the draft, and the field, composer and editor strip control bytes before a draft or cell sees them.
-
-## [1.5.39] - 2026-12-24
-
-### Added
-
-- Term backend paints a fixed right rail beside the main column and keeps overlays across the full terminal width.
-- Transcript right-click copies the active selection (and does not start a drag or clear the selection).
-
-### Fixed
-
-- Ctrl+mouse-wheel zoom works in Windows Terminal while fullscreen mouse reporting and the internal scrollbar are active; bare Ctrl press/release temporarily yields VT mouse reporting to the terminal zoom shortcut.
 
 ## [19.3.0] - 2026-11-28
 
@@ -168,6 +159,17 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.39] - 2026-12-24
+
+### Added
+
+- Term backend paints a fixed right rail beside the main column and keeps overlays across the full terminal width.
+- Transcript right-click copies the active selection (and does not start a drag or clear the selection).
+
+### Fixed
+
+- Ctrl+mouse-wheel zoom works in Windows Terminal while fullscreen mouse reporting and the internal scrollbar are active; bare Ctrl press/release temporarily yields VT mouse reporting to the terminal zoom shortcut.
 
 ## [1.5.38] - 2026-12-23
 
