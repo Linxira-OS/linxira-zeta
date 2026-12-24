@@ -22,6 +22,12 @@ export interface WorkdirMenuRow {
 export interface WorkdirMenuData {
 	readonly cwd: string;
 	readonly home?: string;
+	/**
+	 * The path lives on a host this client does not run on (attached to a remote
+	 * backend): label it, copy it with a remote marker, and never reveal a
+	 * same-spelled local directory.
+	 */
+	readonly remote?: boolean;
 	readonly quick: readonly DirectoryPickerEntry[];
 	readonly recent: readonly DirectoryPickerEntry[];
 }
@@ -44,25 +50,34 @@ export function revealInFileManagerLabel(platform: NodeJS.Platform = process.pla
 	return tuiText("workdirRevealFileManager", "Reveal in File Manager");
 }
 
+/** A host path as the clipboard gets it: the path plus a remote marker, never mistaken for a local one. */
+export function remotePathClipboardText(cwd: string): string {
+	return `${cwd} (remote)`;
+}
+
 /** Every row of the menu, in display order. Section headings are disabled. */
 export function buildWorkdirMenuRows(
 	data: WorkdirMenuData,
 	platform: NodeJS.Platform = process.platform,
 ): WorkdirMenuRow[] {
+	const remote = data.remote === true;
 	const rows: WorkdirMenuRow[] = [
 		{
 			id: "copy",
 			kind: "action",
 			label: tuiText("workdirCopyPath", "Copy path"),
-			detail: data.cwd,
+			detail: remote ? remotePathClipboardText(data.cwd) : data.cwd,
 			icon: "copy",
 		},
 		{
 			id: "reveal",
 			kind: "action",
 			label: revealInFileManagerLabel(platform),
-			detail: data.cwd,
+			// A host path cannot be revealed from this machine: say so on the row
+			// instead of opening a same-spelled local directory.
+			detail: remote ? tuiText("workdirRevealRemote", "Not available: this path is on the remote host") : data.cwd,
 			icon: "folder",
+			...(remote ? { disabled: true } : {}),
 		},
 		{
 			id: "switch",

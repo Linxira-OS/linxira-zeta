@@ -36,7 +36,9 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	tracking: true,
 	changelog: true,
 	stats: true,
-	// The TUI owns folder selection; the chosen directory goes back to the backend.
+	// `/cd` switches this client's connected session (ADR-0198): the attached TUI
+	// reattaches a host session there or creates one; the host session it leaves
+	// keeps running. `/move` is the host session's own relocation.
 	cd: true,
 	chdir: true,
 	git: true,

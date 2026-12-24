@@ -149,10 +149,11 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					spans={[
 						{ t: look.repoName, s: "accent" },
 						{ t: `  ${look.cwd}`, s: "dim" },
+						...(look.remotePath ? [{ t: " (remote)", s: "warning" } as const] : []),
 					]}
 					wrap="none"
 					actions={{ click: START_PATH_ACTION }}
-					title={look.cwd}
+					title={look.remotePath ? `${look.cwd} (remote host)` : look.cwd}
 				/>
 				{look.git ? (
 					<text

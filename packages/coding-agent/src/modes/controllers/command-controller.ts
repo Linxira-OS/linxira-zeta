@@ -24,6 +24,8 @@ import { getActiveProfile, getConfigDirName } from "@linxiraos/pi-utils/dirs";
 import { type BashResult, isPersistentShellCdCommand } from "../../exec/bash-executor";
 import { type LoadedCustomShare, loadCustomShare } from "../../export/custom-share";
 import { SessionManager } from "../../session/session-manager";
+import type { PickerListing } from "../../session/session-listing";
+import type { AttachedWorkspaceSwitch } from "../../backend/attach-workspace";
 import { parseExportArgs } from "../../export/html/args";
 import { shareSession } from "../../export/share";
 import { M } from "../../i18n";
@@ -1899,11 +1901,47 @@ export class CommandController {
 	}
 
 	/**
-	 * `/cd` — switch to another workspace/session instead of moving the current
-	 * session. Existing sessions in the target open the scoped session picker;
-	 * an empty target starts a fresh session there.
+	 * `/cd` — the mode-aware working-path switch (ADR-0198).
+	 *
+	 * Attached: switch this client's *connected session* to the host session
+	 * bound to the target, creating one there when the host has none. The
+	 * previous session keeps running; nothing is relocated and a running turn is
+	 * no obstacle. Standalone: the real working path changes as before, still
+	 * waiting for the current turn. `/move` owns explicit host-session
+	 * relocation.
 	 */
 	async handleCdCommand(targetPath: string): Promise<void> {
+		if (this.ctx.backendAttach) {
+			await this.#switchAttachedWorkspace(targetPath);
+			return;
+		}
+		await this.#changeLocalWorkspace(targetPath);
+	}
+
+	/** Attached `/cd` and every clickable path surface: connect to a host session at `targetPath`. */
+	async #switchAttachedWorkspace(targetPath: string): Promise<void> {
+		const attach = this.ctx.backendAttach;
+		if (!attach) return;
+		let switched: AttachedWorkspaceSwitch;
+		try {
+			switched = await attach.switchWorkspace(targetPath);
+		} catch (error) {
+			this.ctx.showError(`Cannot switch workspace: ${error instanceof Error ? error.message : String(error)}`);
+			return;
+		}
+		if (switched.unchanged) {
+			this.ctx.showStatus(`Already in ${switched.cwd}`);
+			return;
+		}
+		this.ctx.showStatus(
+			switched.created
+				? `Started a host session in ${switched.cwd}`
+				: `Switched to the host session in ${switched.cwd}`,
+		);
+	}
+
+	/** Standalone `/cd`: change the real working path, waiting for the current turn. */
+	async #changeLocalWorkspace(targetPath: string): Promise<void> {
 		if (this.ctx.session.isStreaming) {
 			this.ctx.showWarning("Wait for the current response to finish or abort it before changing workspace.");
 			return;
@@ -1924,17 +1962,7 @@ export class CommandController {
 			return;
 		}
 
-		if (this.ctx.backendAttach) {
-			try {
-				await this.ctx.backendAttach.changeCwd(target);
-				this.ctx.showStatus(`Changed directory to ${this.ctx.sessionManager.getCwd()}.`);
-			} catch (error) {
-				this.ctx.showError(error instanceof Error ? error.message : String(error));
-			}
-			return;
-		}
-
-		let existing: Awaited<ReturnType<typeof SessionManager.listForPicker>>;
+		let existing: PickerListing;
 		try {
 			existing = await SessionManager.listForPicker(target, undefined, undefined, "repo", this.ctx.settings);
 		} catch (error) {
@@ -1974,29 +2002,39 @@ export class CommandController {
 	}
 
 	/**
-	 * `/move` — relocate the current session to a different directory.
+	 * `/move` — relocate the current session to a different directory. This is
+	 * the explicit working-path/host-session relocation (ADR-0198); `/cd` and
+	 * path clicks never imply it.
 	 *
 	 * With no `targetPath` (TUI only), opens an autocomplete overlay so the user
 	 * can pick or type a directory. With a `targetPath`, resolves it directly.
 	 * If the target directory does not exist, the user is asked whether to create
-	 * it unless `allowCreate` is false (`/cd` is existing-directory-only). A bare
-	 * `/` resolves to the filesystem root on POSIX, not the workspace alias used
-	 * for tool path inputs. The active session file and artifacts are moved into
-	 * the target directory's session bucket so `/resume` from that directory can
-	 * find it.
+	 * it. A bare `/` resolves to the filesystem root on POSIX, not the workspace
+	 * alias used for tool path inputs. The active session file and artifacts are
+	 * moved into the target directory's session bucket so `/resume` from that
+	 * directory can find it.
+	 *
+	 * While attached, the host owns the session's file and workspace, so the
+	 * relocation is the gateway's `change_cwd` (its own confirmation and
+	 * streaming gate) and this client's path picker is not used: a local folder
+	 * is not a host folder.
 	 */
-	async handleMoveCommand(targetPath?: string, options: { allowCreate?: boolean } = {}): Promise<void> {
+	async handleMoveCommand(targetPath?: string): Promise<void> {
 		if (this.ctx.session.isStreaming) {
 			this.ctx.showWarning("Wait for the current response to finish or abort it before moving.");
 			return;
 		}
-		const allowCreate = options.allowCreate !== false;
-		if (!allowCreate && targetPath && this.ctx.backendAttach) {
+		const attach = this.ctx.backendAttach;
+		if (attach) {
+			if (!targetPath?.trim()) {
+				this.ctx.showError("Usage: /move <path> — the path is on the backend host.");
+				return;
+			}
 			try {
-				await this.ctx.backendAttach.changeCwd(targetPath);
-				this.ctx.showStatus(`Changed directory to ${this.ctx.sessionManager.getCwd()}.`);
+				await attach.changeCwd(targetPath.trim());
+				this.ctx.present(() => successLineView(`Moved to ${this.ctx.sessionManager.getCwd()}`));
 			} catch (err) {
-				this.ctx.showError(err instanceof Error ? err.message : String(err));
+				this.ctx.showError(`Move failed: ${err instanceof Error ? err.message : String(err)}`);
 			}
 			return;
 		}
@@ -2042,12 +2080,6 @@ export class CommandController {
 		}
 
 		if (!isDirectory) {
-			if (!allowCreate) {
-				this.ctx.showError(
-					exists ? `Not a directory: ${resolvedPath}` : `Directory does not exist: ${resolvedPath}`,
-				);
-				return;
-			}
 			if (exists) {
 				this.ctx.showError(`Not a directory: ${resolvedPath}`);
 				return;

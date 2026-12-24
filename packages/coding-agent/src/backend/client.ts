@@ -594,6 +594,24 @@ export class BackendClient {
 			.map(point => ({ day: point.day, cost: point.cost, requests: point.requests }));
 	}
 
+	/**
+	 * Resolve and validate a workspace directory on the host (`POST
+	 * /api/cwd/validate`) and return its canonical path. The host also registers
+	 * it as a readable root, so a following session there can use its files.
+	 */
+	async validateWorkspace(cwd: string, signal?: AbortSignal): Promise<string> {
+		const response = await this.request("/api/cwd/validate", {
+			method: "POST",
+			body: JSON.stringify({ cwd }),
+			signal,
+		});
+		const body = (await response.json()) as { cwd?: unknown };
+		if (typeof body.cwd !== "string" || body.cwd.length === 0) {
+			throw new Error("Backend did not report the workspace directory");
+		}
+		return body.cwd;
+	}
+
 	/** Delete one backend session by id (`DELETE /api/sessions/:id`). */
 	async deleteSession(sessionId: string, signal?: AbortSignal): Promise<void> {
 		await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal });

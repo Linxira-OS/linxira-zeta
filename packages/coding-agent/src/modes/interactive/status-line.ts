@@ -176,6 +176,8 @@ export class SessionStatusLine implements StatusLineModel {
 	#vcsGeneration = 0;
 	/** The terminal reads and shows this session's checkout itself (Tern): no git/jj read and no `gh` here. */
 	#checkoutHomed = false;
+	/** The cwd is a host path (remote attach): labeled remote, never treated as a local checkout. */
+	readonly #remotePath = signal(false);
 	readonly #defaultBranches = new Map<string, string>();
 	/** Pull request lookups by `cwd\0branch`, each kept for {@link PR_TTL_MS}. */
 	readonly #prs = new Map<string, { at: number; pr: { number: number; url: string } | null }>();
@@ -332,6 +334,23 @@ export class SessionStatusLine implements StatusLineModel {
 		this.#vcs.set(undefined);
 		this.#lastPr = undefined;
 		this.#onPullRequest?.(undefined);
+		this.refresh();
+	}
+
+	/**
+	 * Follow whether the viewed cwd is a host path this process does not run on
+	 * (attached to a remote backend). Such a path is labeled remote, its file
+	 * link is dropped, and no checkout is read from a same-spelled local one.
+	 */
+	setRemotePath(remote: boolean): void {
+		if (remote === this.#remotePath.peek()) return;
+		this.#remotePath.set(remote);
+		if (remote) {
+			this.#vcsGeneration++;
+			this.#vcs.set(undefined);
+			this.#lastPr = undefined;
+			this.#onPullRequest?.(undefined);
+		}
 		this.refresh();
 	}
 
@@ -711,6 +730,7 @@ export class SessionStatusLine implements StatusLineModel {
 			...(model?.cost ? { pricingPeriod: getTimeBasedPricingPeriod(model.cost, now) } : {}),
 			autoCompact,
 			cwd: this.#session.sessionManager.getCwd?.() || getProjectDir(),
+			...(this.#remotePath() ? { remotePath: true } : {}),
 			home: os.homedir(),
 			...vcsFacts,
 			...(segments.includes("hostname") ? { hostname: (shortHostname ??= os.hostname().split(".")[0]) } : {}),
@@ -763,6 +783,9 @@ export class SessionStatusLine implements StatusLineModel {
 	#vcsFacts(segments: readonly string[]): Pick<StatusFacts, "git" | "worktree" | "activeRepoRoot"> {
 		// Tern reads and shows the checkout itself: nothing to read here.
 		if (!this.#live() || this.#checkoutHomed) return {};
+		// A remote host's path is not a local checkout: reading git there would
+		// describe an unrelated local directory that merely spells the same.
+		if (this.#remotePath()) return {};
 		const wantsGit = segments.includes("git") || segments.includes("pr");
 		const wantsPath = segments.includes("path");
 		if (!statusLineHost.gitEnabled() || (!wantsGit && !wantsPath)) return {};

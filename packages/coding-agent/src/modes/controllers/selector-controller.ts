@@ -152,6 +152,7 @@ import { AgentsHub, type AgentsHubHandle } from "../../ui/overlays/pickers/agent
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
 import { DirectoryPickerOverlay } from "../../ui/overlays/pickers/directory-picker";
 import { WorkdirMenuOverlay } from "../../ui/overlays/pickers/workdir-menu";
+import { remotePathClipboardText } from "../view-model/overlays/workdir-menu";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
@@ -2360,10 +2361,16 @@ export class SelectorController {
 		}
 	}
 
+	/** True when the connected workspace lives on a host this process does not run on. */
+	#remoteWorkspace(): boolean {
+		const attach = this.ctx.backendAttach;
+		return attach !== undefined && !attach.isLocal;
+	}
+
 	async showDirectoryPicker(): Promise<void> {
 		const initialPath = this.ctx.sessionManager.getCwd();
-		if (this.ctx.backendAttach && !this.ctx.backendAttach.isLocal) {
-			this.ctx.showStatus("Use /cd <path> to select a directory on the backend host.");
+		if (this.#remoteWorkspace()) {
+			this.ctx.showStatus("Use /cd <path> to select a directory on the remote host.");
 			return;
 		}
 		const source = await loadDirectoryPickerSource();
@@ -2393,6 +2400,7 @@ export class SelectorController {
 	async showWorkdirMenu(providedSource?: DirectoryPickerSource): Promise<void> {
 		const cwd = this.ctx.sessionManager.getCwd();
 		const home = os.homedir();
+		const remote = this.#remoteWorkspace();
 		let source: DirectoryPickerSource;
 		try {
 			source = providedSource ?? (await loadDirectoryPickerSource());
@@ -2412,17 +2420,22 @@ export class SelectorController {
 		});
 		const handle: OverlayHandle = this.ctx.shell.overlays.show(() =>
 			WorkdirMenuOverlay({
-				data: { cwd, home, quick: listing.quick, recent },
+				data: { cwd, home, remote, quick: listing.quick, recent },
 				onCopyPath: () => {
 					handle.close();
-					void copyToClipboard(cwd).then(
-						() => this.ctx.showStatus("Copied path"),
+					void copyToClipboard(remote ? remotePathClipboardText(cwd) : cwd).then(
+						() => this.ctx.showStatus(remote ? "Copied remote path" : "Copied path"),
 						error =>
 							this.ctx.showWarning(`Copy failed: ${error instanceof Error ? error.message : String(error)}`),
 					);
 				},
 				onReveal: () => {
 					handle.close();
+					// A host path is not a local one: never open a same-spelled local directory.
+					if (remote) {
+						this.ctx.showStatus("This path is on the remote host; reveal it from a terminal there.");
+						return;
+					}
 					openPath(cwd);
 				},
 				onSwitch: () => {

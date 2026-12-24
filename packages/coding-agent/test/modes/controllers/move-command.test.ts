@@ -507,4 +507,62 @@ describe("CommandController /move", () => {
 			await fs.rm(targetDir, { recursive: true, force: true });
 		}
 	});
+
+	/** An attached context: `/move` is the host session's own relocation. */
+	function attachBackend(ctx: InteractiveModeContext, options: { streaming?: boolean } = {}) {
+		const changeCwd = vi.fn(async () => {});
+		const host = { backendAttach: { changeCwd, isLocal: true }, streaming: options.streaming === true };
+		Object.assign(ctx as unknown as Record<string, unknown>, { backendAttach: host.backendAttach });
+		Object.defineProperty(ctx.session, "isStreaming", {
+			get: () => host.streaming,
+			configurable: true,
+		});
+		return { changeCwd, host };
+	}
+
+	it("relocates the host session through change_cwd and reports the result", async () => {
+		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-source-"));
+		const targetDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-target-"));
+		try {
+			const { ctx, present } = createMoveContext(sourceDir);
+			const { changeCwd } = attachBackend(ctx);
+			await new CommandController(ctx).handleMoveCommand(targetDir);
+			expect(changeCwd).toHaveBeenCalledWith(targetDir);
+			expect(ctx.session.moveSession).not.toHaveBeenCalled();
+			expect(ctx.applyCwdChange).not.toHaveBeenCalled();
+			expect(present).toHaveBeenCalled();
+		} finally {
+			await fs.rm(sourceDir, { recursive: true, force: true });
+			await fs.rm(targetDir, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps the /move streaming gate while attached", async () => {
+		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-source-"));
+		const targetDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-target-"));
+		try {
+			const { ctx } = createMoveContext(sourceDir);
+			const { changeCwd } = attachBackend(ctx, { streaming: true });
+			await new CommandController(ctx).handleMoveCommand(targetDir);
+			expect(changeCwd).not.toHaveBeenCalled();
+			expect(ctx.showWarning).toHaveBeenCalledWith(expect.stringContaining("Wait for the current response"));
+		} finally {
+			await fs.rm(sourceDir, { recursive: true, force: true });
+			await fs.rm(targetDir, { recursive: true, force: true });
+		}
+	});
+
+	it("requires an explicit host path and never falls back to a local picker", async () => {
+		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-source-"));
+		try {
+			const { ctx } = createMoveContext(sourceDir);
+			const { changeCwd } = attachBackend(ctx);
+			await new CommandController(ctx).handleMoveCommand();
+			expect(changeCwd).not.toHaveBeenCalled();
+			expect(ctx.showHookCustom).not.toHaveBeenCalled();
+			expect(ctx.showError).toHaveBeenCalledWith(expect.stringContaining("/move <path>"));
+		} finally {
+			await fs.rm(sourceDir, { recursive: true, force: true });
+		}
+	});
 });

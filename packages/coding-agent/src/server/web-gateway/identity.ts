@@ -10,6 +10,7 @@
  * access gate and CSRF Origin guard apply unchanged.
  */
 
+import * as os from "node:os";
 import { VERSION } from "@linxiraos/pi-utils";
 import { resolvePagesDir, pagesSurfacePath, type PagesSurfaceId } from "../pages-web-app";
 
@@ -34,6 +35,12 @@ export interface ServeIdentity {
 	app: string;
 	version: string;
 	pid: number;
+	/**
+	 * Machine name of the serving host. A client reached through a loopback
+	 * tunnel (Remote SSH) cannot tell a remote host from a local one by its URL,
+	 * so the host names itself; absent on a server older than this field.
+	 */
+	hostname?: string;
 	/** ISO timestamp the serving process started (registered start when known). */
 	startedAt: string;
 	webUrl?: string;
@@ -82,6 +89,7 @@ export function serveIdentity(): ServeIdentity {
 		app: SERVE_IDENTITY_APP,
 		version: VERSION,
 		pid: process.pid,
+		hostname: os.hostname(),
 		startedAt,
 		...(instanceUrls
 			? { webUrl: instanceUrls.webUrl, statsUrl: instanceUrls.statsUrl, gatewayUrl: instanceUrls.gatewayUrl }

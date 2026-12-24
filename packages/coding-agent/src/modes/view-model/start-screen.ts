@@ -57,6 +57,8 @@ export type StartScreenLook = {
 	readonly cwd: string;
 	readonly repoName: string;
 	readonly home: string;
+	/** The path is a host path this process does not run on (remote attach). */
+	readonly remotePath?: boolean;
 	/** Terminal rows available for the full first-screen layout. */
 	readonly rows: number;
 	readonly hints: readonly StartScreenHint[];

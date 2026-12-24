@@ -385,9 +385,11 @@ function pathSeg(input: SegInput): SegView {
 	const opts = input.options.path ?? {};
 	const strip = opts.stripWorkPrefix !== false;
 	const max = opts.maxLength ?? 40;
-	const href = pathToFileURL(facts.cwd).href;
+	// A host path has no local file URL: linking it would open an unrelated local
+	// file with the same spelling.
+	const href = facts.remotePath ? undefined : pathToFileURL(facts.cwd).href;
 	const s = "statusLinePath";
-	if (strip && facts.worktree) {
+	if (!facts.remotePath && strip && facts.worktree) {
 		const { projectName, worktreeName } = facts.worktree;
 		const label = facts.git?.branch === worktreeName ? projectName : `${projectName}/${worktreeName}`;
 		const out = view(
@@ -402,13 +404,18 @@ function pathSeg(input: SegInput): SegView {
 		return { ...out, look: { ...out.look, truncate: "start" } };
 	}
 	const shown = displayCwd(facts.cwd, { home: facts.home, strip, abbreviate: opts.abbreviate !== false });
-	const repo = facts.activeRepoRoot !== undefined ? ` ↳ ${facts.activeRepoRoot}` : "";
+	const repo = !facts.remotePath && facts.activeRepoRoot !== undefined ? ` ↳ ${facts.activeRepoRoot}` : "";
 	const spans = pathSpans(opts.maxLength !== undefined ? clampStart(shown.text, opts.maxLength) : shown.text);
 	if (repo) spans.push(span(repo, "statusLinePath dim"));
 	const pieces: LookPiece[] = [
 		{ icon: shown.scratch && strip ? "scratchFolder" : "folder", s },
-		{ t: clampStart(shown.text, max), s, href },
+		{ t: clampStart(shown.text, max), s, ...(href !== undefined ? { href } : {}) },
 	];
+	if (facts.remotePath) {
+		// `remote` keeps a host path from reading as this machine's directory.
+		spans.push(span(" (remote)", "dim"));
+		pieces.push({ t: " (remote)", s: "dim" });
+	}
 	if (repo) pieces.push({ t: repo, s });
 	const out = view(input, spans, pieces, shown.scratch && strip ? "scratch-folder" : "folder");
 	return { ...out, look: { ...out.look, truncate: "start" } };

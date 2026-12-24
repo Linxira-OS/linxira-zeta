@@ -219,6 +219,8 @@ export interface StatusLineModel extends StatusLineView {
 	setRunningSubagents(agentIds: readonly string[]): boolean;
 	/** Read facts from another session (focus switch); `focusedAgentId` names a focused subagent. */
 	setSession(session: AgentViewSession, focusedAgentId?: string): void;
+	/** The viewed cwd is a host path (remote attach): label it remote, never a local checkout. */
+	setRemotePath?(remote: boolean): void;
 	/**
 	 * Draw with `settings` merged over the saved `statusLine.*` settings (the settings screen's
 	 * live preview); `undefined` drops the preview and re-reads the saved settings.
@@ -1033,7 +1035,7 @@ export interface InteractiveModeContext {
 		options?: Pick<CompactOptions, "internalGuidance" | "readerModel">,
 	): Promise<CompactionOutcome>;
 	handleShakeCommand(mode: ShakeMode): Promise<void>;
-	handleMoveCommand(targetPath?: string, options?: { allowCreate?: boolean }): Promise<void>;
+	handleMoveCommand(targetPath?: string): Promise<void>;
 	/** `/cd`: switch to a workspace/session rather than moving the current session. */
 	handleCdCommand(targetPath: string): Promise<void>;
 	/** Live link to an attached backend while this client is attached (`/restart backend`). */

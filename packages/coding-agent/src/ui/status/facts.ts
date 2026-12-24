@@ -120,6 +120,8 @@ export interface StatusFacts {
 	readonly speculation?: "idle" | "running" | "armed";
 	/** Working directory; `home` shortens it to `~`. */
 	readonly cwd: string;
+	/** The cwd is a host path this process does not run on (attached to a remote backend). */
+	readonly remotePath?: boolean;
 	readonly home?: string;
 	/** Nested repository the cwd resolves into (`↳ <root>`). */
 	readonly activeRepoRoot?: string;

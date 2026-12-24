@@ -198,6 +198,9 @@ export function WorkdirMenuOverlay(props: WorkdirMenuOverlayProps): JSXNode {
 				spans={[
 					{ t: `${tuiText("workdirCurrentLabel", "Current")}: `, s: "dim" },
 					{ t: props.data.cwd, s: "accent" },
+					...(props.data.remote
+						? [{ t: ` ${tuiText("workdirRemoteMarker", "(remote)")}`, s: "warning" } as const]
+						: []),
 				]}
 				wrap="word"
 			/>
