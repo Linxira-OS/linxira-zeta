@@ -3,6 +3,24 @@
 ### Fixed
 
 - ACP host mode: `session/load` now replays the host-owned transcript to the client, so a loaded session opens with its history instead of an empty transcript. `session/resume` still reconnects without replaying, and a transcript longer than 2,000 messages announces the omitted history instead of dropping it silently.
+- A bracketed paste no longer carries the terminal's own pointer and focus reports into the draft. With pointer tracking on, a mouse move during a paste reached the editor as text and was painted back as a live escape sequence, which filled the screen with raw report fragments and eventually killed the process. The reports are consumed inside a paste now, and every paste ingress strips control bytes before they reach a draft or a cell.
+- The first screen no longer draws the side rail and the fullscreen scrollbar over an empty conversation; both return on the first real turn.
+- An answered turn ends in one footer row instead of two: the copy glyph leads, the metrics sit between, and the fork glyph closes the row. The separate Copy/Fork word row is gone; the hold menu keeps retry, rewind and the rest.
+- Against a host, `/cd` now switches the attached session to that directory (reattaching the host session bound to it, or creating one there) instead of running a local working-directory change; `/move` keeps the relocation meaning. Remote paths are labelled `(remote)` and the workdir menu refuses to reveal a same-spelled local directory.
+- Stats prices a custom-provider model from its bundled reference row instead of recording $0 when the id exists in the catalog under a different provider, and a model with no rate card anywhere is marked unpriced rather than counted as free.
+- ADR-0038 is superseded by ADR-0112: the PM/Leader/Secretary foundation it preserved was deleted, and the docs that still described it as current now name the model that replaced it.
+
+### Added
+
+- `vibe_send`, `vibe_kill` and `vibe_broadcast` accept `sessions` beside `session`, so one call can steer, kill or notify several workers with a per-target receipt. `outputSchema`, `schemaMode` and `handoffTo` stay single-target and a batch rejects them.
+- The sidebar's todo panel renders the same tree as the dock HUD — phases keep their children, completed work stays visible, and the fold is a real toggle. Recent commits in the rail open the git overlay pinned to that commit.
+- The sidebar is a panel now: it fills with the theme's `selectedBg`, a one-column divider on its inner edge is draggable (24–60 columns, keeping a 64-column transcript floor), and both corners carry a toggle that closes and reopens it. In attached mode the corner row sits above the session tab strip rather than replacing it.
+- `Ctrl+Enter` in the composer sends the draft immediately as steering; `Ctrl+Q` remains the follow-up chord.
+- Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium are selectable from the refreshed catalog.
+
+### Changed
+
+- The GitHub bot is renamed from `robomp` to `robzeta` throughout: package and console script, package directory and imports, npm script namespace, environment variables (`ROBZETA_*` only, no fallback), Dockerfile, compose service, CLI-contract guard and docs. The two upstream account credits in vendored changelog entries keep their literal handle.
 
 ## [1.5.39] - 2026-12-24
 

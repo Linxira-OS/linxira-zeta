@@ -258,7 +258,10 @@ Interactive TUI displays:
   gauge, todo progress, detached subagents, MCP server health, unread side
   questions (click the entry to open `/btw queue`), and a cached Git panel with
   the current branch, ahead/behind, staged/unstaged/untracked counts, and the
-  last five commits. Drag the divider on the gutter's inner edge to resize it
+  last five commits. The todo panel is the same tree the dock HUD draws — each
+  phase keeps its children, a completed phase stays visible, and the fold is a
+  real toggle. A recent commit row opens the git overlay pinned to that commit.
+  Drag the divider on the gutter's inner edge to resize it
   between 24 and 60 columns (the width lasts for the session; the transcript
   always keeps at least 64 columns). The `×` at the top right hides it and the
   panel glyphs at the top-left and top-right corners bring it back; that hide
