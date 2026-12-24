@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.39] - 2026-12-24
+
 - `remote.hosts.list` on the pages host now lists user-scope hosts only when the request has no conversation selection, instead of reading the serve process working directory's project hosts; a selected workspace still sees its project hosts.
 
 ### Added
@@ -21,16 +23,6 @@
 - Remote SSH: `remote add --key` now reaches the managed tunnel as `ssh -i` (while `remote list --json` keeps omitting identity paths), project-scope hosts resolve from the command's working directory, and MyGo's attach block runs `zetacode remote attach` through a direct `cmd` block instead of an interactive shell.
 - `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
 - Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
-
-## [1.5.38] - 2026-12-23
-
-### Changed
-
-- Unified per-agent model configuration on canonical `modelAgents` entries: normal `task` runs, Vibe/Team workers, Agents Hub and Models pages resolve model, thinking level and scoped fallback consistently; legacy `task.agentModelOverrides` remains a migrated fallback.
-
-### Fixed
-
-- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -190,6 +182,16 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.38] - 2026-12-23
+
+### Changed
+
+- Unified per-agent model configuration on canonical `modelAgents` entries: normal `task` runs, Vibe/Team workers, Agents Hub and Models pages resolve model, thinking level and scoped fallback consistently; legacy `task.agentModelOverrides` remains a migrated fallback.
+
+### Fixed
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [1.5.37] - 2026-12-22
 

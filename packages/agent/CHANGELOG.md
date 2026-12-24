@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.39] - 2026-12-24
+
 - No user-visible changes in this release.
-
-## [1.5.38] - 2026-12-23
-
-### Fixed
-
-- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -196,6 +192,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.38] - 2026-12-23
+
+### Fixed
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [1.5.37] - 2026-12-22
 

@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.39] - 2026-12-24
+
 - No user-visible changes in this release.
-
-## [1.5.38] - 2026-12-23
-
-- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -44,6 +42,10 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.38] - 2026-12-23
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [1.5.37] - 2026-12-22
 

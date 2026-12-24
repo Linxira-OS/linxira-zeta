@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.39] - 2026-12-24
+
 ### Added
 
 - Term backend paints a fixed right rail beside the main column and keeps overlays across the full terminal width.
@@ -8,10 +10,6 @@
 ### Fixed
 
 - Ctrl+mouse-wheel zoom works in Windows Terminal while fullscreen mouse reporting and the internal scrollbar are active; bare Ctrl press/release temporarily yields VT mouse reporting to the terminal zoom shortcut.
-
-## [1.5.38] - 2026-12-23
-
-- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -162,6 +160,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.38] - 2026-12-23
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [1.5.37] - 2026-12-22
 
