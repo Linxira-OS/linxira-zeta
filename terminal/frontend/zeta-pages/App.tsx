@@ -6,7 +6,7 @@
  * `/rooms` opens local rooms; `/im` opens the IM chat page; `/models` opens the
  * read-only model-control page; `/board` opens the user project board;
  * `/plugins` opens the plugin management page; `/settings` opens the shared web
- * Settings panel. The same route is recognized under the
+ * Settings panel; `/remote` opens the read-only Remote SSH host inventory. The same route is recognized under the
  * `/zeta-pages` mount and the ADR-0101 `/pages` alias. The header also links to
  * the same-origin Stats dashboard at `/stats/`.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
@@ -18,6 +18,7 @@ import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
 import { ModelsPage } from "./ModelsPage";
 import { PluginsPage } from "./PluginsPage";
+import { RemoteHostsPage } from "./RemoteHostsPage";
 import {
 	PAGE_DEFINITIONS,
 	STATS_NAV_LINK,
@@ -242,6 +243,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		if (route === "plugins") return <PluginsPage client={client} />;
 		if (route === "board") return <BoardPage client={client} />;
 		if (route === "settings") return <SettingsPage client={client} />;
+		if (route === "remote") return <RemoteHostsPage client={client} />;
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;

@@ -180,6 +180,7 @@ export * from "./model-pricing.js";
 export * from "./provider-yaml-draft.js";
 export * from "./conversation.js";
 export * from "./git.js";
+export * from "./remote-hosts.js";
 
 export type {
 	ContextViewIndex,

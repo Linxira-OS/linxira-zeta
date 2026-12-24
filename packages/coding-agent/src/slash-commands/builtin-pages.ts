@@ -1,5 +1,5 @@
 /**
- * `/pages [home|resume|team|rooms|im|models|board|plugins|settings]` — open a scoped HTML page hosted
+ * `/pages [home|resume|team|rooms|im|models|board|plugins|settings|remote]` — open a scoped HTML page hosted
  * by the registered local `zetacode serve` in the system browser.
  *
  * `/team home` and `/team hub` remain TUI views; this command is the browser

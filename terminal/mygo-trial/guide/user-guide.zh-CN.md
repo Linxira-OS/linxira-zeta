@@ -49,7 +49,7 @@
 
 ## 远程 SSH
 
-远程 SSH 让远端 `zetacode serve` 拥有会话和执行，Zeta Terminal 只负责显示。用 `zetacode remote add <name> --host <address> [--user <user>] [--port <port>] [--remote-port 43143]` 配置主机（也可以把已有的 `zetacode ssh add` 主机用 `zetacode remote add <name>` 提升为远程 SSH 主机），然后在命令面板、窗口菜单或添加面板打开 **远程 SSH**。选择主机后会创建运行随包 `zetacode remote attach <host>` 的终端块，它启动受控的仅 loopback SSH 隧道并 attach 完整 TUI。会话、工具与模型调用都在远端；关闭本地视图不会停止远端会话。连接需要系统 SSH key/agent 认证（由常规 SSH 配置提供），SSH 端点不会额外要求 Zeta TOTP。手机扫码/设备密钥配对和每端点 2FA 策略不在本批范围内。
+远程 SSH 让远端 `zetacode serve` 拥有会话和执行，Zeta Terminal 只负责显示。从命令面板、窗口菜单或添加面板打开 **远程 SSH**：**添加主机** 通过随包 `zetacode remote add` 记录名称、地址、用户、端口、身份密钥路径与远程工作目录；**编辑** 更新已有条目；**删除** 会先确认再从 `ssh.json` 删除。密钥字段只填路径——Zeta Terminal 从不读取、复制或显示密钥文件内容，认证仍由 SSH 配置的密钥或 ssh-agent 完成。选择主机后会创建运行随包 `zetacode remote attach <host>` 的终端块，它启动受控的仅 loopback SSH 隧道并 attach 完整 TUI。会话、工具与模型调用都在远端；关闭本地视图不会停止远端会话。已配对的手机或其他浏览器可在 `/remote` 只读查看同一份清单（由 `zetacode serve` 提供）：名称、地址、用户、端口与远程目录，不包含密钥路径或凭据，手机本身不会建立 SSH 连接。SSH 端点不会额外要求 Zeta TOTP。
 
 ## 浏览器与预览块
 网页块使用系统 WebView（Windows 为 WebView2，Linux 为 WebKitGTK），带原生浏览器栏和标签页；右侧栏的 **网页** 按钮按 `web:defaulturl` 打开（默认是 Zeta 仓库），新建标签页也使用该首页。地址栏搜索在中文界面默认使用必应、英文界面默认使用 Google；自定义 `web:defaultsearch` 模板优先。若希望浏览器从空白页开始，把 `web:defaulturl` 设为 `about:blank`。Windows 上智能体可通过 WebView2 CDP 自动化内嵌页面；Linux 的 WebKitGTK 没有 CDP，智能体浏览器自动化使用外部 Chromium/CDP 回退。

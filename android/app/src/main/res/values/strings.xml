@@ -37,6 +37,7 @@
     <string name="session_open">Open</string>
     <string name="session_cancel">Cancel</string>
     <string name="session_resume">Resume sessions</string>
+    <string name="session_remote_hosts">Remote hosts</string>
     <string name="session_disconnect">Disconnect</string>
     <string name="session_disconnect_confirm">Clear this device’s credentials and stop the foreground connection?</string>
     <string name="session_verify_2fa">Verify two-factor code</string>

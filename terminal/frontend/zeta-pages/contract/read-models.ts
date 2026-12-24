@@ -648,3 +648,19 @@ export interface ConversationOpenResult {
 	readonly target: ConversationResolvedTarget;
 	readonly page: ConversationTranscriptPage;
 }
+
+/** One Remote SSH host as the read-only pages inventory reports it (no key path). */
+export interface RemoteHostRecord {
+	readonly name: string;
+	readonly host: string;
+	readonly username?: string;
+	readonly port?: number;
+	readonly remotePort: number;
+	readonly cwd?: string;
+	readonly description?: string;
+	readonly scope: "user" | "project";
+}
+
+export interface RemoteHostListReadModel {
+	readonly hosts: ReadonlyArray<RemoteHostRecord>;
+}

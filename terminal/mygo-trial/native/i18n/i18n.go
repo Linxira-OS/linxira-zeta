@@ -176,6 +176,33 @@ const (
 	RemoteSSHRetry       Key = "remote.ssh.retry"
 	RemoteSSHAttachHint  Key = "remote.ssh.attachHint"
 
+	// Remote SSH host inventory (add/edit/remove through the CLI registry).
+	RemoteSSHAddHost             Key = "remote.ssh.addHost"
+	RemoteSSHEdit                Key = "remote.ssh.edit"
+	RemoteSSHRemove              Key = "remote.ssh.remove"
+	RemoteSSHEditHostFormat      Key = "remote.ssh.editHostFormat"
+	RemoteSSHRemoveHostFormat    Key = "remote.ssh.removeHostFormat"
+	RemoteSSHFormAddTitle        Key = "remote.ssh.formAddTitle"
+	RemoteSSHFormEditTitleFormat Key = "remote.ssh.formEditTitleFormat"
+	RemoteSSHFormHint            Key = "remote.ssh.formHint"
+	RemoteSSHNameLabel           Key = "remote.ssh.nameLabel"
+	RemoteSSHHostLabel           Key = "remote.ssh.hostLabel"
+	RemoteSSHUserLabel           Key = "remote.ssh.userLabel"
+	RemoteSSHPortLabel           Key = "remote.ssh.portLabel"
+	RemoteSSHKeyPathLabel        Key = "remote.ssh.keyPathLabel"
+	RemoteSSHKeyPlaceholder      Key = "remote.ssh.keyPlaceholder"
+	RemoteSSHCwdLabel            Key = "remote.ssh.cwdLabel"
+	RemoteSSHStoredHint          Key = "remote.ssh.storedHint"
+	RemoteSSHInvalidName         Key = "remote.ssh.invalidName"
+	RemoteSSHInvalidHost         Key = "remote.ssh.invalidHost"
+	RemoteSSHInvalidUser         Key = "remote.ssh.invalidUser"
+	RemoteSSHInvalidPort         Key = "remote.ssh.invalidPort"
+	RemoteSSHInvalidPath         Key = "remote.ssh.invalidPath"
+	RemoteSSHMutationFailed      Key = "remote.ssh.mutationFailed"
+	RemoteSSHRemoveTitle         Key = "remote.ssh.removeTitle"
+	RemoteSSHRemoveConfirmFormat Key = "remote.ssh.removeConfirmFormat"
+	RemoteSSHRemoveAction        Key = "remote.ssh.removeAction"
+
 	// Close confirmation.
 	DialogCloseRunningTitle Key = "dialog.closeRunning.title"
 	DialogCloseRunningBody  Key = "dialog.closeRunning.body"
@@ -567,10 +594,36 @@ var catalog = map[string]map[Key]string{
 
 		RemoteSSHTitle:       "Remote SSH",
 		RemoteSSHLoading:     "Loading Remote SSH hosts…",
-		RemoteSSHEmpty:       "No Remote SSH hosts. Add one with `zetacode remote add <name> --host <address>`.",
+		RemoteSSHEmpty:       "No Remote SSH hosts yet. Add one below; it is stored in the zetacode host registry.",
 		RemoteSSHUnavailable: "Could not load Remote SSH hosts: %s",
 		RemoteSSHRetry:       "Retry",
 		RemoteSSHAttachHint:  "Attach through a managed SSH tunnel; the remote host owns sessions and execution.",
+
+		RemoteSSHAddHost:             "Add host",
+		RemoteSSHEdit:                "Edit",
+		RemoteSSHRemove:              "Remove",
+		RemoteSSHEditHostFormat:      "Edit host %s",
+		RemoteSSHRemoveHostFormat:    "Remove host %s",
+		RemoteSSHFormAddTitle:        "Add Remote SSH host",
+		RemoteSSHFormEditTitleFormat: "Edit Remote SSH host %s",
+		RemoteSSHFormHint:            "Host settings are written to ssh.json through `zetacode remote add`. Empty optional fields keep their stored value; identity key files are never read or printed.",
+		RemoteSSHNameLabel:           "Host name",
+		RemoteSSHHostLabel:           "SSH address",
+		RemoteSSHUserLabel:           "SSH user",
+		RemoteSSHPortLabel:           "SSH port",
+		RemoteSSHKeyPathLabel:        "Identity key path",
+		RemoteSSHKeyPlaceholder:      "Path only, e.g. ~/.ssh/id_ed25519",
+		RemoteSSHCwdLabel:            "Remote working directory",
+		RemoteSSHStoredHint:          "Keys stay on disk; MyGo stores no credentials.",
+		RemoteSSHInvalidName:         "Host names may only use letters, numbers, dash, underscore and dot (max 100 characters).",
+		RemoteSSHInvalidHost:         "Enter an SSH address or alias without spaces, not starting with '-'.",
+		RemoteSSHInvalidUser:         "Enter an SSH user name without spaces, not starting with '-'.",
+		RemoteSSHInvalidPort:         "SSH port must be a whole number between 1 and 65535.",
+		RemoteSSHInvalidPath:         "Paths cannot contain control characters.",
+		RemoteSSHMutationFailed:      "Could not update Remote SSH hosts: %s",
+		RemoteSSHRemoveTitle:         "Remove Remote SSH host",
+		RemoteSSHRemoveConfirmFormat: "Remove host %s? Its ssh.json entry is deleted; no files or sessions on either machine are touched.",
+		RemoteSSHRemoveAction:        "Remove host",
 
 		DialogCloseRunningTitle: "Terminal is running",
 		DialogCloseRunningBody:  "A terminal session is still running. Hide Zeta Terminal to the tray, or keep this window open?",
@@ -951,10 +1004,36 @@ var catalog = map[string]map[Key]string{
 
 		RemoteSSHTitle:       "远程 SSH",
 		RemoteSSHLoading:     "正在加载远程 SSH 主机…",
-		RemoteSSHEmpty:       "未配置远程 SSH 主机。运行 `zetacode remote add <name> --host <address>` 添加。",
+		RemoteSSHEmpty:       "还没有远程 SSH 主机。在下方添加，主机记录写入 zetacode 主机登记表。",
 		RemoteSSHUnavailable: "无法加载远程 SSH 主机：%s",
 		RemoteSSHRetry:       "重试",
 		RemoteSSHAttachHint:  "通过受控 SSH 隧道连接；会话与执行都在远程主机上。",
+
+		RemoteSSHAddHost:             "添加主机",
+		RemoteSSHEdit:                "编辑",
+		RemoteSSHRemove:              "删除",
+		RemoteSSHEditHostFormat:      "编辑主机 %s",
+		RemoteSSHRemoveHostFormat:    "删除主机 %s",
+		RemoteSSHFormAddTitle:        "添加远程 SSH 主机",
+		RemoteSSHFormEditTitleFormat: "编辑远程 SSH 主机 %s",
+		RemoteSSHFormHint:            "主机设置通过 `zetacode remote add` 写入 ssh.json。可选字段留空表示保留原值；身份密钥文件不会被读取或显示。",
+		RemoteSSHNameLabel:           "主机名称",
+		RemoteSSHHostLabel:           "SSH 地址",
+		RemoteSSHUserLabel:           "SSH 用户",
+		RemoteSSHPortLabel:           "SSH 端口",
+		RemoteSSHKeyPathLabel:        "身份密钥路径",
+		RemoteSSHKeyPlaceholder:      "仅填写路径，例如 ~/.ssh/id_ed25519",
+		RemoteSSHCwdLabel:            "远程工作目录",
+		RemoteSSHStoredHint:          "密钥保留在磁盘上；MyGo 不保存任何凭据。",
+		RemoteSSHInvalidName:         "主机名称只能包含字母、数字、短横线、下划线和点（最多 100 个字符）。",
+		RemoteSSHInvalidHost:         "请输入不含空格、且不以 '-' 开头的 SSH 地址或别名。",
+		RemoteSSHInvalidUser:         "请输入不含空格、且不以 '-' 开头的 SSH 用户名。",
+		RemoteSSHInvalidPort:         "SSH 端口必须是 1 到 65535 之间的整数。",
+		RemoteSSHInvalidPath:         "路径不能包含控制字符。",
+		RemoteSSHMutationFailed:      "无法更新远程 SSH 主机：%s",
+		RemoteSSHRemoveTitle:         "删除远程 SSH 主机",
+		RemoteSSHRemoveConfirmFormat: "删除主机 %s？仅删除 ssh.json 中的记录，不会改动两台机器上的文件或会话。",
+		RemoteSSHRemoveAction:        "删除主机",
 
 		DialogCloseRunningTitle: "终端正在运行",
 		DialogCloseRunningBody:  "仍有终端会话在运行。要隐藏 Zeta 终端到托盘，还是保持窗口打开？",

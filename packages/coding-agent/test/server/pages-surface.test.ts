@@ -162,7 +162,7 @@ describe("serve identity and the pages command", () => {
 		const pages = serveIdentity().pages;
 		expect(pages).toBeDefined();
 		const ids = PAGES_SURFACE_MANIFEST.map(entry => entry.id);
-		expect(ids).toEqual(["home", "resume", "team", "rooms", "im", "models", "board", "plugins", "settings"]);
+		expect(ids).toEqual(["home", "resume", "team", "rooms", "im", "models", "board", "plugins", "settings", "remote"]);
 		expect(new Set(ids).size).toBe(ids.length);
 		expect([...PAGE_NAMES].sort()).toEqual([...ids].sort());
 		expect(Object.keys(pages ?? {}).sort()).toEqual([...ids].sort());
@@ -179,13 +179,14 @@ describe("serve identity and the pages command", () => {
 		}
 	});
 
-	test("PAGE_NAMES carries board, models, plugins and settings, and the command resolves advertised and fallback URLs", () => {
+	test("PAGE_NAMES carries board, models, plugins, settings and remote, and the command resolves advertised and fallback URLs", () => {
 		expect(PAGE_NAMES).toContain("home");
 		expect(PAGE_NAMES).toContain("resume");
 		expect(PAGE_NAMES).toContain("models");
 		expect(PAGE_NAMES).toContain("board");
 		expect(PAGE_NAMES).toContain("plugins");
 		expect(PAGE_NAMES).toContain("settings");
+		expect(PAGE_NAMES).toContain("remote");
 		const identity = {
 			app: "zeta",
 			version: "0.0.0",
@@ -201,16 +202,19 @@ describe("serve identity and the pages command", () => {
 				board: "http://127.0.0.1:43143/pages/board/",
 				plugins: "http://127.0.0.1:43143/pages/plugins/",
 				settings: "http://127.0.0.1:43143/pages/settings/",
+				remote: "http://127.0.0.1:43143/pages/remote/",
 			},
 		};
 		expect(pageUrlFromIdentity(identity, "models")).toBe("http://127.0.0.1:43143/pages/models/");
 		expect(pageUrlFromIdentity(identity, "board")).toBe("http://127.0.0.1:43143/pages/board/");
 		expect(pageUrlFromIdentity(identity, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 		expect(pageUrlFromIdentity(identity, "settings")).toBe("http://127.0.0.1:43143/pages/settings/");
+		expect(pageUrlFromIdentity(identity, "remote")).toBe("http://127.0.0.1:43143/pages/remote/");
 		const fallback = { ...identity, pages: undefined };
 		expect(pageUrlFromIdentity(fallback, "models")).toBe("http://127.0.0.1:43143/pages/models/");
 		expect(pageUrlFromIdentity(fallback, "board")).toBe("http://127.0.0.1:43143/pages/board/");
 		expect(pageUrlFromIdentity(fallback, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 		expect(pageUrlFromIdentity(fallback, "settings")).toBe("http://127.0.0.1:43143/pages/settings/");
+		expect(pageUrlFromIdentity(fallback, "remote")).toBe("http://127.0.0.1:43143/pages/remote/");
 	});
 });

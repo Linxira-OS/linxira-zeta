@@ -56,6 +56,7 @@ export const PAGES_SURFACE_MANIFEST = [
 	{ id: "board", path: "/board" },
 	{ id: "plugins", path: "/plugins" },
 	{ id: "settings", path: "/settings" },
+	{ id: "remote", path: "/remote" },
 ] as const;
 
 export type PagesSurfaceId = (typeof PAGES_SURFACE_MANIFEST)[number]["id"];
@@ -198,11 +199,11 @@ function fileResponse(req: Request, target: string, extension: string, immutable
 }
 
 /**
- * The Resume/Team/Rooms/IM/Models/Board/Plugins/Settings client route a
+ * The Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote client route a
  * request names, or `null` for another path.
  *
  * `/zeta-pages/*` is the mounted bundle path; `/home`, `/resume`, `/team`,
- * `/rooms`, `/im`, `/models`, `/board`, `/plugins` and `/settings` are the
+ * `/rooms`, `/im`, `/models`, `/board`, `/plugins`, `/settings` and `/remote` are the
  * direct entries; `/pages/*` is the ADR-0101 stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
