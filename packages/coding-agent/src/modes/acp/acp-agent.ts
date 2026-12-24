@@ -162,6 +162,16 @@ export const ACP_BOOTSTRAP_RACE_GUARD_MS = 50;
 const ACP_CANCEL_CLEANUP_TIMEOUT_MS = PYTHON_KERNEL_CANCEL_BUDGET_MS + 1_000;
 const ACP_ASYNC_DELIVERY_DRAIN_TIMEOUT_MS = 250;
 const ACP_ASYNC_DELIVERY_DRAIN_MAX_PASSES = 3;
+/**
+ * Upper bound on transcript messages replayed to the client for one
+ * `session/load`. Replay is linear and each notification is awaited, so an
+ * unbounded transcript could keep the load RPC busy for a very long time; the
+ * newest {@link ACP_REPLAY_MESSAGE_CAP} messages are replayed instead. The
+ * omission is never silent: {@link AcpAgent.#replayMessages} announces it as a
+ * `user_message_chunk` before the window, and the cap is documented in
+ * `docs/acp.md`.
+ */
+export const ACP_REPLAY_MESSAGE_CAP = 2000;
 
 /**
  * `<agentDir>/acp-session-handles.json` maps ACP handles whose durable session an
@@ -445,6 +455,57 @@ type ReplayableToolItem = {
 	arguments?: unknown;
 	input?: unknown;
 };
+
+/**
+ * Adapt a host UI message (`entryToUiMessage`) to the replay surface. The two
+ * shapes are nearly identical — the gateway projects stored agent messages
+ * as-is — except assistant tool calls, which the gateway normalizes to
+ * `{ type: "toolCall", toolCallId, toolName, input }` while the replay helpers
+ * read the internal `{ id, name, arguments }`. Unknown rows are dropped rather
+ * than guessed at.
+ */
+function toReplayableMessages(messages: readonly unknown[]): ReplayableMessage[] {
+	const replayable: ReplayableMessage[] = [];
+	for (const message of messages) {
+		const converted = toReplayableMessage(message);
+		if (converted) replayable.push(converted);
+	}
+	return replayable;
+}
+
+function toReplayableMessage(message: unknown): ReplayableMessage | undefined {
+	if (typeof message !== "object" || message === null) return undefined;
+	const raw = message as Record<string, unknown>;
+	if (typeof raw.role !== "string") return undefined;
+	return {
+		role: raw.role,
+		content: raw.role === "assistant" ? toReplayableAssistantContent(raw.content) : raw.content,
+		errorMessage: typeof raw.errorMessage === "string" ? raw.errorMessage : undefined,
+		toolCallId: typeof raw.toolCallId === "string" ? raw.toolCallId : undefined,
+		toolName: typeof raw.toolName === "string" ? raw.toolName : undefined,
+		details: raw.details,
+		isError: typeof raw.isError === "boolean" ? raw.isError : undefined,
+		synthetic: typeof raw.synthetic === "boolean" ? raw.synthetic : undefined,
+		attribution: typeof raw.attribution === "string" ? raw.attribution : undefined,
+		display: typeof raw.display === "boolean" ? raw.display : undefined,
+		customType: typeof raw.customType === "string" ? raw.customType : undefined,
+	};
+}
+
+/** Restore the internal tool-call shape (`id`/`name`/`arguments`) the replay reads. */
+function toReplayableAssistantContent(content: unknown): unknown {
+	if (!Array.isArray(content)) return content;
+	return content.map(block => {
+		if (typeof block !== "object" || block === null) return block;
+		const item = block as Record<string, unknown>;
+		if (item.type !== "toolCall") return block;
+		if (typeof item.id === "string" && typeof item.name === "string") return block;
+		const id = typeof item.toolCallId === "string" ? item.toolCallId : undefined;
+		const name = typeof item.toolName === "string" ? item.toolName : undefined;
+		if (id === undefined || name === undefined) return block;
+		return { ...item, id, name, arguments: item.arguments ?? item.input };
+	});
+}
 
 type MCPConfigMap = {
 	[name: string]: MCPServerConfig;
@@ -1045,10 +1106,18 @@ export class AcpAgent implements Agent {
 		this.#cancelCleanupTimeoutMs = Math.max(1, timeoutMs);
 	}
 
+	/**
+	 * Test seam: bind a host bridge without starting a real host. `initialize`
+	 * skips `HostAcpBridge.connect` when a bridge is already attached.
+	 */
+	setHostBridgeForTesting(bridge: HostAcpBridge): void {
+		this.#host = bridge;
+	}
+
 	async initialize(params: InitializeRequest): Promise<InitializeResponse> {
 		this.#registerConnectionCleanup();
 		this.#clientCapabilities = params.clientCapabilities;
-		if (this.#hostMode) {
+		if (this.#hostMode && !this.#host) {
 			// Host mode owns the loop. A missing host is a startup failure, never
 			// a silent fallback to a second local session.
 			this.#host = await HostAcpBridge.connect(process.cwd(), {
@@ -1142,8 +1211,9 @@ export class AcpAgent implements Agent {
 	async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
 		this.#assertAbsoluteCwd(params.cwd);
 		if (this.#host) {
-			await this.#host.loadSession(params.sessionId);
+			const transcript = await this.#host.loadSession(params.sessionId, this.#connection.signal);
 			this.#hostSessions.add(params.sessionId);
+			await this.#replayMessages(params.sessionId, toReplayableMessages(transcript.messages), transcript.cwd);
 			return { configOptions: [] };
 		}
 		const record = await this.#loadManagedSession(params.sessionId, params.cwd, params.mcpServers);
@@ -3175,14 +3245,40 @@ export class AcpAgent implements Agent {
 		return parsed;
 	}
 
-	async #replaySessionHistory(record: ManagedSessionRecord): Promise<void> {
-		const cwd = record.session.sessionManager.getCwd();
+	/**
+	 * Replay a transcript to the client in order — shared by local
+	 * `session/load` (the process-owned session) and host `session/load` (the
+	 * gateway transcript). Assistant tool calls replay from the assistant
+	 * message and their results complete them; a result whose call is not in
+	 * the replayed window synthesizes the start, so a client never sees a
+	 * completion for a call it never saw.
+	 *
+	 * Replay is linear and awaits every notification, so a pathological
+	 * transcript is bounded by {@link ACP_REPLAY_MESSAGE_CAP}; the omitted head
+	 * is announced to the client instead of being dropped silently. Only
+	 * `session/load` replays: `session/new` and `session/resume` never do.
+	 */
+	async #replayMessages(sessionId: string, messages: readonly ReplayableMessage[], cwd: string): Promise<void> {
+		const omitted = Math.max(0, messages.length - ACP_REPLAY_MESSAGE_CAP);
+		if (omitted > 0) {
+			await this.#connection.sessionUpdate({
+				sessionId,
+				update: {
+					sessionUpdate: "user_message_chunk",
+					content: {
+						type: "text",
+						text: `[ACP replay omitted ${omitted} earlier message${omitted === 1 ? "" : "s"}: this transcript is longer than the ${ACP_REPLAY_MESSAGE_CAP}-message replay limit]`,
+					},
+					messageId: crypto.randomUUID(),
+				},
+			});
+		}
 		const replayedToolCallIds = new Set<string>();
 		const replayedToolCallArgs = new Map<string, unknown>();
-		for (const message of record.session.sessionManager.buildSessionContext().messages as ReplayableMessage[]) {
+		for (let index = omitted; index < messages.length; index += 1) {
 			for (const notification of this.#messageToReplayNotifications(
-				record.protocolSessionId,
-				message,
+				sessionId,
+				messages[index],
 				cwd,
 				replayedToolCallIds,
 				replayedToolCallArgs,
@@ -3190,6 +3286,14 @@ export class AcpAgent implements Agent {
 				await this.#connection.sessionUpdate(notification);
 			}
 		}
+	}
+
+	async #replaySessionHistory(record: ManagedSessionRecord): Promise<void> {
+		await this.#replayMessages(
+			record.protocolSessionId,
+			record.session.sessionManager.buildSessionContext().messages as ReplayableMessage[],
+			record.session.sessionManager.getCwd(),
+		);
 	}
 
 	#messageToReplayNotifications(

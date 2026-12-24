@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- ACP host mode: `session/load` now replays the host-owned transcript to the client, so a loaded session opens with its history instead of an empty transcript. `session/resume` still reconnects without replaying, and a transcript longer than 2,000 messages announces the omitted history instead of dropping it silently.
+
 ## [1.5.39] - 2026-12-24
 
 - `remote.hosts.list` on the pages host now lists user-scope hosts only when the request has no conversation selection, instead of reading the serve process working directory's project hosts; a selected workspace still sees its project hosts.

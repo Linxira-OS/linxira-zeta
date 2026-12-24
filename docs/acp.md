@@ -68,6 +68,24 @@ ACP is headless: there is no TUI composer, no terminal key handling, and no
 local approval dialog. The client owns the UI; Zeta asks for permission through
 ACP.
 
+## Loading a session
+
+`session/load` replays the transcript to the client as `session/update`
+notifications before it answers: user and assistant text, thinking, and tool
+calls (`tool_call`, then `tool_call_update` with the result) in transcript
+order. In host mode the replayed transcript is the same context window the web
+conversation shows (`GET /api/sessions/:id`), so a host-owned session opens
+with its history instead of an empty transcript. Internal and synthetic
+messages (developer reminders, agent-attributed steers, hidden custom
+notices) are never replayed.
+
+Replay is bounded at 2,000 messages per load, newest kept, so a pathological
+transcript cannot hold the load request open indefinitely. The omission is not
+silent: the client first receives one `user_message_chunk` stating how many
+earlier messages were left out. `session/new` never replays, and
+`session/resume` reconnects without replaying history — ACP resume semantics
+assume the client still holds it.
+
 ## Permissions
 
 An ACP client receives `session/request_permission` for tool calls that need a
@@ -122,6 +140,33 @@ zetacode acp
 Zeta cannot register itself into a closed host catalog from inside the ACP
 process. Host-side adapters are separate work; the ACP server contract is the
 stable boundary.
+
+## External ACP agents
+
+The reverse direction: Zeta Terminal's AI panel is itself an ACP **client**, so
+the agent behind it does not have to be Zeta.
+
+Today the panel launches exactly one agent — a bundled `zetacode` (or
+`ZETACODE_PATH`, or `zetacode` on `PATH`) started as `zetacode acp`. There is no
+chooser yet, and no copy of Codex, Claude, or Pi is shipped inside the app:
+those agents install themselves on the user's machine, and driving one is a
+detection-and-consent step, never a bundled dependency.
+
+The client side of the protocol is already in place: the panel performs
+`initialize`, opens sessions with `session/new` or `session/load`, lists them
+with `session/list`, sends prompts and cancellations, and switches
+model/thinking through `session/set_config_option`. An ACP agent's model list,
+config options, and session list therefore already have somewhere to land in the
+panel; what an external agent still needs is a way to be selected and signed in
+to, which is not built.
+
+One piece is not visible yet: when an agent advertises its slash commands
+(`available_commands_update`), the panel receives and stores the list but does
+not render it. Nothing is lost or rejected — the commands are simply not in the
+UI.
+
+See [`../document/acp-external-agents.md`](../document/acp-external-agents.md)
+for the internal inventory of what each side supports and the open decisions.
 
 ## Conformance checks
 

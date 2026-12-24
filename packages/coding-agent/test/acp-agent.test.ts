@@ -19,9 +19,11 @@ import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
 import * as oauthFlowModule from "@linxiraos/zeta/mcp/oauth-flow";
 import {
 	ACP_BOOTSTRAP_RACE_GUARD_MS,
+	ACP_REPLAY_MESSAGE_CAP,
 	AcpAgent,
 	createAcpExtensionUiContext,
 } from "@linxiraos/zeta/modes/acp/acp-agent";
+import { HostAcpBridge } from "@linxiraos/zeta/modes/acp/host-bridge";
 import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
 import { sumSubagentTreeCost } from "@linxiraos/zeta/modes/agent-hub-runtime";
 import type { AgentCostSnapshot, AgentTreeSpend } from "@linxiraos/zeta/modes/view-model/overlays/agent-hub-projection";
@@ -45,6 +47,7 @@ import type {
 	PromptRequest,
 	RequestPermissionRequest,
 	SessionNotification,
+	SessionUpdate,
 	Validator,
 } from "@linxiraos/pi-utils/acp";
 import {
@@ -591,6 +594,8 @@ async function createHarness(
 		extensionRunners?: boolean;
 		/** Exposed to each created session's `modelRegistry` for MCP credential round-trips. */
 		authStorage?: AuthStorage;
+		/** Fake gateway client (BackendClient surface); when set the agent runs host-mode against it. */
+		hostClient?: Record<string, unknown>;
 	} = {},
 ): Promise<AgentHarness> {
 	const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "omp-acp-test-"));
@@ -653,6 +658,15 @@ async function createHarness(
 	};
 
 	const agent = new AcpAgent(connection, factory, initialSession as unknown as AgentSession);
+	if (options.hostClient) {
+		agent.setHostBridgeForTesting(
+			HostAcpBridge.fromClient(
+				options.hostClient as never,
+				{ sessionUpdate: notification => updates.push(notification) },
+				cwdA,
+			),
+		);
+	}
 	const clientCapabilities =
 		options.clientCapabilities ?? (options.elicitationHandler ? { elicitation: { form: {} } } : undefined);
 	if (clientCapabilities) {
@@ -5020,7 +5034,6 @@ describe("ACP agent MCP server configuration (late-connecting servers)", () => {
 
 describe("host session bridge", () => {
 	it("forwards a prompt through the host client", async () => {
-		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
 		const sent: unknown[] = [];
 		const client = {
 			async send(_id: string, command: unknown) {
@@ -5045,7 +5058,6 @@ describe("host session bridge", () => {
 	});
 
 	it("maps host text updates and stops at agent_end", async () => {
-		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
 		const updates: any[] = [];
 		const client = {
 			async send() {},
@@ -5078,7 +5090,6 @@ describe("host session bridge", () => {
 	});
 
 	it("answers a host confirmation through ACP permissions", async () => {
-		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
 		const sent: any[] = [];
 		const client = {
 			async send(_id: string, command: unknown) {
@@ -5108,6 +5119,301 @@ describe("host session bridge", () => {
 		);
 		await bridge.prompt("s1", "hi");
 		expect(sent).toContainEqual({ type: "extension_ui_response", id: "d1", confirmed: true });
+	});
+
+	it("returns the host transcript for session/load", async () => {
+		const messages = [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 }];
+		const client = {
+			async getSession() {
+				return { sessionId: "host-1", info: { id: "host-1", cwd: "/work/project" }, context: { messages } };
+			},
+			async createSession() {
+				return "s";
+			},
+			async listSessions() {
+				return { sessions: [] };
+			},
+			async send() {},
+			async *events() {
+				yield { type: "agent_end", messages: [] };
+			},
+		};
+		const bridge = HostAcpBridge.fromClient(client as never, { sessionUpdate: () => {} }, "/work");
+		expect(await bridge.loadSession("host-1")).toEqual({ messages, cwd: "/work/project" });
+	});
+});
+
+describe("host session replay", () => {
+	const HOST_SESSION_ID = "host-session-replay";
+
+	/** A fake gateway client plus the calls the replay is allowed to make. */
+	function hostClient(getSession: () => unknown) {
+		const calls = { getSession: 0, createSession: 0 };
+		return {
+			calls,
+			client: {
+				async getSession() {
+					calls.getSession += 1;
+					return getSession();
+				},
+				async createSession() {
+					calls.createSession += 1;
+					return "host-new";
+				},
+				async listSessions() {
+					return { sessions: [] };
+				},
+				async send() {},
+				async *events() {
+					yield { type: "agent_end", messages: [] };
+				},
+			},
+		};
+	}
+
+	function replayUpdates(updates: SessionNotification[], sessionId: string): SessionUpdate[] {
+		return updates.filter(update => update.sessionId === sessionId).map(update => update.update);
+	}
+
+	function chunkTexts(updates: SessionUpdate[]): string[] {
+		return updates.flatMap(update =>
+			(update.sessionUpdate === "user_message_chunk" ||
+				update.sessionUpdate === "agent_message_chunk" ||
+				update.sessionUpdate === "agent_thought_chunk") &&
+			update.content.type === "text"
+				? [update.content.text]
+				: [],
+		);
+	}
+
+	/** Only the session updates a `session/load` replay produces, comparable across modes. */
+	function projectReplay(updates: SessionUpdate[]): unknown[] {
+		return updates.flatMap((update): unknown[] => {
+			switch (update.sessionUpdate) {
+				case "user_message_chunk":
+				case "agent_message_chunk":
+				case "agent_thought_chunk":
+					return [{ kind: update.sessionUpdate, content: update.content }];
+				case "tool_call":
+					return [
+						{
+							kind: update.sessionUpdate,
+							toolCallId: update.toolCallId,
+							title: update.title,
+							status: update.status,
+							rawInput: update.rawInput,
+							content: update.content ?? null,
+						},
+					];
+				case "tool_call_update":
+					return [
+						{
+							kind: update.sessionUpdate,
+							toolCallId: update.toolCallId,
+							status: update.status,
+							content: update.content ?? null,
+						},
+					];
+				default:
+					return [];
+			}
+		});
+	}
+
+	it("replays the host transcript on session/load and skips internal messages", async () => {
+		const { client, calls } = hostClient(() => ({
+			sessionId: HOST_SESSION_ID,
+			info: { id: HOST_SESSION_ID, cwd: "/host/repo" },
+			context: {
+				messages: [
+					{ role: "user", content: [{ type: "text", text: "hello from the host" }], timestamp: 1 },
+					{
+						role: "assistant",
+						content: [
+							{ type: "text", text: "running a command" },
+							{ type: "toolCall", toolCallId: "call-1", toolName: "bash", input: { command: "ls" } },
+						],
+						timestamp: 2,
+					},
+					{
+						role: "toolResult",
+						toolCallId: "call-1",
+						toolName: "bash",
+						content: [{ type: "text", text: "a.txt" }],
+						isError: false,
+						timestamp: 3,
+					},
+					// Internal/synthetic rows the gateway can still project: all must be skipped.
+					{ role: "user", content: [{ type: "text", text: "internal reminder" }], synthetic: true, timestamp: 4 },
+					{ role: "developer", content: [{ type: "text", text: "developer note" }], timestamp: 5 },
+					{
+						role: "custom",
+						customType: "notice",
+						content: [{ type: "text", text: "hidden notice" }],
+						display: false,
+						timestamp: 6,
+					},
+					{ role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 7 },
+				],
+			},
+		}));
+		const harness = await createHarness({ hostClient: client });
+		const response = await harness.agent.loadSession({
+			sessionId: HOST_SESSION_ID,
+			cwd: harness.cwdA,
+			mcpServers: [],
+		});
+
+		expectAcpStructure(zLoadSessionResponse, response);
+		expectAcpNotifications(harness.updates);
+		expect(calls.getSession).toBe(1);
+
+		const updates = replayUpdates(harness.updates, HOST_SESSION_ID);
+		expect(updates.map(update => update.sessionUpdate)).toEqual([
+			"user_message_chunk",
+			"agent_message_chunk",
+			"tool_call",
+			"tool_call_update",
+			"agent_message_chunk",
+		]);
+		expect(chunkTexts(updates)).toEqual(["hello from the host", "running a command", "done"]);
+
+		const start = updates.find(update => update.sessionUpdate === "tool_call");
+		expect(start).toEqual(
+			expect.objectContaining({
+				toolCallId: "call-1",
+				name: "bash",
+				title: "$ ls",
+				status: "pending",
+				rawInput: { command: "ls" },
+			}),
+		);
+		const completion = updates.find(update => update.sessionUpdate === "tool_call_update");
+		expect(completion).toEqual(
+			expect.objectContaining({
+				toolCallId: "call-1",
+				status: "completed",
+				content: expect.arrayContaining([{ type: "content", content: { type: "text", text: "a.txt" } }]),
+			}),
+		);
+		// Start before result, and exactly one start even though the assistant message carried the call.
+		expect(updates.indexOf(start!)).toBeLessThan(updates.indexOf(completion!));
+		expect(updates.filter(update => update.sessionUpdate === "tool_call")).toHaveLength(1);
+	});
+
+	it("session/new emits no replay", async () => {
+		const { client, calls } = hostClient(() => {
+			throw new Error("session/new must not read the host transcript");
+		});
+		const harness = await createHarness({ hostClient: client });
+		const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
+
+		expect(created.sessionId).toBe("host-new");
+		expect(calls.createSession).toBe(1);
+		expect(calls.getSession).toBe(0);
+		expect(harness.updates).toEqual([]);
+	});
+
+	it("session/resume reconnects without replaying history", async () => {
+		const { client, calls } = hostClient(() => ({
+			sessionId: HOST_SESSION_ID,
+			context: { messages: [{ role: "user", content: [{ type: "text", text: "old turn" }], timestamp: 1 }] },
+		}));
+		const harness = await createHarness({ hostClient: client });
+		const resumed = await harness.agent.resumeSession({
+			sessionId: HOST_SESSION_ID,
+			cwd: harness.cwdA,
+			mcpServers: [],
+		});
+
+		expect(resumed.configOptions).toEqual([]);
+		expect(calls.getSession).toBe(1);
+		expect(harness.updates).toEqual([]);
+	});
+
+	it("local and host replay produce identical updates for the same transcript", async () => {
+		const local = await createHarness();
+		const stored = new FakeAgentSession(local.cwdA);
+		local.sessions.push(stored);
+		stored.sessionManager.appendMessage({
+			role: "user",
+			content: [{ type: "text", text: "hello" }],
+			timestamp: 1,
+		});
+		stored.sessionManager.appendMessage({
+			...makeAssistantMessage("sure"),
+			content: [
+				{ type: "text", text: "sure" },
+				{ type: "toolCall", id: "call-parity", name: "bash", arguments: { command: "echo hi" } },
+			],
+			stopReason: "toolUse",
+			timestamp: 2,
+		});
+		stored.sessionManager.appendMessage({
+			role: "toolResult",
+			toolCallId: "call-parity",
+			toolName: "bash",
+			content: [{ type: "text", text: "hi" }],
+			isError: false,
+			timestamp: 3,
+		});
+		await stored.sessionManager.ensureOnDisk();
+		await stored.sessionManager.flush();
+		await local.agent.loadSession({ sessionId: stored.sessionId, cwd: local.cwdA, mcpServers: [] });
+
+		// The gateway equivalent of the same transcript: `normalizeToolCalls` renames
+		// the assistant tool call to `toolCallId`/`toolName`/`input`.
+		const { client } = hostClient(() => ({
+			sessionId: HOST_SESSION_ID,
+			info: { id: HOST_SESSION_ID, cwd: local.cwdA },
+			context: {
+				messages: [
+					{ role: "user", content: [{ type: "text", text: "hello" }], timestamp: 1 },
+					{
+						role: "assistant",
+						content: [
+							{ type: "text", text: "sure" },
+							{ type: "toolCall", toolCallId: "call-parity", toolName: "bash", input: { command: "echo hi" } },
+						],
+						timestamp: 2,
+					},
+					{
+						role: "toolResult",
+						toolCallId: "call-parity",
+						toolName: "bash",
+						content: [{ type: "text", text: "hi" }],
+						isError: false,
+						timestamp: 3,
+					},
+				],
+			},
+		}));
+		const host = await createHarness({ hostClient: client });
+		await host.agent.loadSession({ sessionId: HOST_SESSION_ID, cwd: host.cwdA, mcpServers: [] });
+
+		const localReplay = projectReplay(replayUpdates(local.updates, stored.sessionId));
+		const hostReplay = projectReplay(replayUpdates(host.updates, HOST_SESSION_ID));
+		expect(localReplay.length).toBeGreaterThan(0);
+		expect(hostReplay).toEqual(localReplay);
+	});
+
+	it("announces omitted history instead of silently truncating", async () => {
+		const omitted = 5;
+		const messages = Array.from({ length: ACP_REPLAY_MESSAGE_CAP + omitted }, (_, index) => ({
+			role: "user",
+			content: [{ type: "text", text: `message-${index}` }],
+			timestamp: index,
+		}));
+		const { client } = hostClient(() => ({ sessionId: HOST_SESSION_ID, context: { messages } }));
+		const harness = await createHarness({ hostClient: client });
+		await harness.agent.loadSession({ sessionId: HOST_SESSION_ID, cwd: harness.cwdA, mcpServers: [] });
+
+		const updates = replayUpdates(harness.updates, HOST_SESSION_ID);
+		expect(updates).toHaveLength(ACP_REPLAY_MESSAGE_CAP + 1);
+		const texts = chunkTexts(updates);
+		expect(texts[0]).toContain(`omitted ${omitted} earlier messages`);
+		expect(texts[1]).toBe(`message-${omitted}`);
+		expect(texts.at(-1)).toBe(`message-${messages.length - 1}`);
 	});
 });
 

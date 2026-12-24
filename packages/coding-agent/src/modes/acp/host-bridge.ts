@@ -33,6 +33,18 @@ export interface HostPromptOptions {
 	signal?: AbortSignal;
 }
 
+/**
+ * The host transcript `session/load` replays: `GET /api/sessions/:id` projects
+ * the active branch with `entryToUiMessage` — the same UI messages the web
+ * conversation renders — so the ACP adapter can replay it to a terminal client.
+ */
+export interface HostSessionTranscript {
+	/** Gateway UI messages (`BackendSessionDetail.context.messages`). */
+	messages: unknown[];
+	/** Session cwd; replay resolves relative tool-call paths against it. */
+	cwd: string;
+}
+
 export class HostAcpBridge {
 	readonly #client: BackendClient;
 	readonly #sink: AcpUpdateSink;
@@ -64,14 +76,29 @@ export class HostAcpBridge {
 		return await this.#client.createSession(cwd, workspaceBranch(cwd));
 	}
 
-	/** ACP `session/resume` semantics: reconnect to an existing host session. */
+	/**
+	 * ACP `session/resume` semantics: reconnect to an existing host session.
+	 * Resume never replays history (the client already holds it), so only the
+	 * liveness check of `GET /api/sessions/:id` is needed here.
+	 */
 	async resumeSession(sessionId: string): Promise<string> {
 		await this.#client.getSession(sessionId);
 		return sessionId;
 	}
 
-	async loadSession(sessionId: string): Promise<string> {
-		return await this.resumeSession(sessionId);
+	/**
+	 * ACP `session/load` semantics: resolve the host session and hand its
+	 * transcript back so the adapter can replay it. `session/load` must replay
+	 * history; returning the messages here is what makes a host-owned session
+	 * open with a populated transcript instead of an empty one. The caller's
+	 * abort signal (the ACP connection's) cancels a fetch for a closed client.
+	 */
+	async loadSession(sessionId: string, signal?: AbortSignal): Promise<HostSessionTranscript> {
+		const detail = await this.#client.getSession(sessionId, signal);
+		return {
+			messages: detail.context?.messages ?? [],
+			cwd: detail.info?.cwd || this.#cwd,
+		};
 	}
 
 	async listSessions(): Promise<BackendSessionInfo[]> {
