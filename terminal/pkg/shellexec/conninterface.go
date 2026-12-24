@@ -32,7 +32,7 @@ type ConnInterface interface {
 	StdinPipe() (io.WriteCloser, error)
 	StdoutPipe() (io.ReadCloser, error)
 	StderrPipe() (io.ReadCloser, error)
-	SetSize(w int, h int) error
+	SetSize(rows int, cols int) error
 	pty.Pty
 }
 
@@ -143,8 +143,8 @@ func (cw CmdWrap) StderrPipe() (io.ReadCloser, error) {
 	return cw.Cmd.StderrPipe()
 }
 
-func (cw CmdWrap) SetSize(w int, h int) error {
-	err := pty.Setsize(cw.Pty, &pty.Winsize{Rows: uint16(w), Cols: uint16(h)})
+func (cw CmdWrap) SetSize(rows int, cols int) error {
+	err := pty.Setsize(cw.Pty, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)})
 	if err != nil {
 		return err
 	}
@@ -237,8 +237,18 @@ func (sw SessionWrap) StderrPipe() (io.ReadCloser, error) {
 	return io.NopCloser(stderrReader), nil
 }
 
-func (sw SessionWrap) SetSize(h int, w int) error {
-	return sw.Session.WindowChange(h, w)
+// sshWindowChange sends the window-change request. It is a variable so the
+// height/width conversion can be pinned by a table test without a live SSH
+// connection.
+var sshWindowChange = func(session *ssh.Session, height int, width int) error {
+	return session.WindowChange(height, width)
+}
+
+// SetSize takes rows first (ConnInterface's order). ssh's WindowChange takes
+// height (rows) then width (cols), so the conversion is (height=rows,
+// width=cols).
+func (sw SessionWrap) SetSize(rows int, cols int) error {
+	return sshWindowChange(sw.Session, rows, cols)
 }
 
 type WslCmdWrap struct {
@@ -284,6 +294,6 @@ func (wcw WslCmdWrap) KillGraceful(timeout time.Duration) {
  * SetSize does nothing for WslCmdWrap as there
  * is no pty to manage.
 **/
-func (wcw WslCmdWrap) SetSize(w int, h int) error {
+func (wcw WslCmdWrap) SetSize(rows int, cols int) error {
 	return nil
 }
