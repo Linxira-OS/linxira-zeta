@@ -182,7 +182,19 @@ function spawnWorker(): WorkerHandle {
 	return handle;
 }
 
-function dispatch(handle: WorkerHandle, request: SyncWorkerRequest): Promise<ParseSessionResult> {
+/**
+ * A parse that never answers must not hold the stats sync lock forever. A
+ * silently failed worker load (see the smoke-test note above) otherwise leaves
+ * every page stale with `phase: syncing, total: 0` and blocks the other
+ * processes' syncs behind an OS lock only this process can release.
+ */
+export const STATS_WORKER_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
+
+function dispatch(
+	handle: WorkerHandle,
+	request: SyncWorkerRequest,
+	timeoutMs = STATS_WORKER_REQUEST_TIMEOUT_MS,
+): Promise<ParseSessionResult> {
 	if (handle.busy) {
 		return Promise.reject(new Error("worker is busy - this is a bug in the dispatcher"));
 	}
@@ -190,6 +202,19 @@ function dispatch(handle: WorkerHandle, request: SyncWorkerRequest): Promise<Par
 	handle.busy = true;
 	handle.resolve = resolve;
 	handle.reject = reject;
+	const timer = setTimeout(() => {
+		if (handle.resolve !== resolve) return;
+		handle.busy = false;
+		handle.resolve = null;
+		handle.reject = null;
+		handle.worker.terminate();
+		reject(new Error(`stats sync worker did not answer within ${timeoutMs}ms; worker terminated`));
+	}, timeoutMs);
+	// Clear on either settlement; the timeout handler also clears it via settlement.
+	promise.then(
+		() => clearTimeout(timer),
+		() => clearTimeout(timer),
+	);
 	handle.worker.postMessage(request);
 	return promise;
 }
@@ -210,6 +235,9 @@ function dispatch(handle: WorkerHandle, request: SyncWorkerRequest): Promise<Par
  *
  * Rejects on transport error, error response, or timeout.
  */
+/** Test-only seam for the per-request worker timeout (never call in production). */
+export const __statsSyncInternalsForTests = { dispatch };
+
 export async function smokeTestSyncWorker({ timeoutMs = 5_000 }: { timeoutMs?: number } = {}): Promise<void> {
 	if (process.platform === "darwin") return;
 	const worker = createSyncWorker();
