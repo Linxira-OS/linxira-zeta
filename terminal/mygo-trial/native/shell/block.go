@@ -562,6 +562,7 @@ func (a *App) resetTerminalBlock(blockID string) {
 		_ = b.Close()
 		delete(a.termBlocks, blockID)
 	}
+	delete(a.termTabs, blockID)
 	if host := a.tspHosts[blockID]; host != nil {
 		host.Dispose()
 		termHostUIs.Delete(host)
@@ -781,7 +782,10 @@ func (r appTermRPC) ControllerInputRaw(ctx context.Context, blockID string, extr
 }
 
 func (a *App) termSize(blockID string) (int, int) {
-	if size, ok := a.termSizes[blockID]; ok && size.cols > 0 && size.rows > 0 {
+	a.termSizeMu.Lock()
+	size, ok := a.termSizes[blockID]
+	a.termSizeMu.Unlock()
+	if ok && size.cols > 0 && size.rows > 0 {
 		return size.cols, size.rows
 	}
 	return defaultTermCols, defaultTermRows
@@ -791,7 +795,9 @@ func (a *App) rememberTermSize(blockID string, cols, rows int) {
 	if blockID == "" || cols <= 0 || rows <= 0 {
 		return
 	}
+	a.termSizeMu.Lock()
 	a.termSizes[blockID] = termSize{cols: cols, rows: rows}
+	a.termSizeMu.Unlock()
 }
 
 // maybeResyncTerminal asks wavesrv to attach the block controller once per
@@ -812,6 +818,74 @@ func (a *App) maybeResyncTerminal(blockID, tabID string) {
 		defer cancel()
 		_ = rpc.ResyncTerminal(ctx, tabID, blockID, cols, rows)
 	}()
+}
+
+// registerTerminalPruneWatch releases a terminal's transport when its block
+// leaves the active workspace or its tab closes. A closed pane tab or deleted
+// block otherwise keeps the Conn poll goroutine and its open `/wave/file`
+// response alive forever. A block in another open tab is left alone: the
+// snapshot describes only the active tab, so absence there does not mean the
+// block is gone.
+func (a *App) registerTerminalPruneWatch() {
+	if a == nil || a.termPruneWatch {
+		return
+	}
+	a.termPruneWatch = true
+	ui.Watch(func() string {
+		snap := a.Snapshot.Get()
+		if snap == nil {
+			return ""
+		}
+		keys := make([]string, 0, len(snap.Blocks)+len(a.Tabs.Get())+1)
+		keys = append(keys, "tab:"+snap.TabID)
+		for _, tab := range a.Tabs.Get() {
+			keys = append(keys, "livetab:"+tab.ID)
+		}
+		for blockID := range snap.Blocks {
+			keys = append(keys, "block:"+blockID)
+		}
+		sort.Strings(keys)
+		return strings.Join(keys, "\x00")
+	}, func(current, previous string) {
+		if current == previous {
+			return
+		}
+		snap := a.Snapshot.Peek()
+		if snap == nil {
+			return
+		}
+		liveTabs := make(map[string]bool, len(a.Tabs.Peek()))
+		for _, tab := range a.Tabs.Peek() {
+			liveTabs[tab.ID] = true
+		}
+		for blockID, tabID := range a.termTabs {
+			if tabID == snap.TabID {
+				if snap.Blocks[blockID] == nil {
+					a.resetTerminalBlock(blockID)
+				}
+				continue
+			}
+			// A transport for a tab that no longer exists can never be
+			// rendered again; release it instead of polling for the app's
+			// whole lifetime over a closed tab.
+			if len(liveTabs) > 0 && !liveTabs[tabID] {
+				a.resetTerminalBlock(blockID)
+			}
+		}
+	})
+}
+
+// resetTerminalTransport drops the live stream and TSP host after a controller
+// restart or a durability/connection change. The next render attaches a fresh
+// Conn at offset 0 and a new host, so no offset or surface from the ended
+// session survives into the new one.
+func (a *App) resetTerminalTransport(blockID string) {
+	a.post(func() {
+		a.resetTerminalBlock(blockID)
+		if a.termRev != nil {
+			a.termRev.Set(a.termRev.Peek() + 1)
+		}
+	})
 }
 
 // newTerminalTransport builds the native TSP host and wavesrv PTY connection
@@ -896,6 +970,7 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 		if a.termBlockOptionsStale(block.OID, resolved) {
 			a.resetTerminalBlock(block.OID)
 		} else {
+			a.termTabs[block.OID] = snap.TabID
 			a.maybeResyncTerminal(block.OID, snap.TabID)
 			return b, a.tspHosts[block.OID], a.tspSnaps[block.OID], nil
 		}
@@ -957,6 +1032,7 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 		return nil, host, sig, err
 	}
 	a.termBlocks[block.OID] = tb
+	a.termTabs[block.OID] = snap.TabID
 	a.recordTermBlockOptions(block.OID, resolved)
 	a.syncTerminalVisibility(snap)
 	a.maybeResyncTerminal(block.OID, snap.TabID)
@@ -1477,7 +1553,11 @@ func (a *App) setBlockConnection(blockID, conn string) {
 			return errors.New("workspace tab is not ready")
 		}
 		cols, rows := a.termSize(blockID)
-		return rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows)
+		if err := rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows); err != nil {
+			return err
+		}
+		a.resetTerminalTransport(blockID)
+		return nil
 	})
 }
 
@@ -1499,7 +1579,11 @@ func (a *App) setBlockDurable(blockID string, durable bool) {
 			return errors.New("workspace tab is not ready")
 		}
 		cols, rows := a.termSize(blockID)
-		return rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows)
+		if err := rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows); err != nil {
+			return err
+		}
+		a.resetTerminalTransport(blockID)
+		return nil
 	})
 }
 
@@ -1518,7 +1602,11 @@ func (a *App) restartTerminalBlock(blockID string) {
 			return errors.New("workspace tab is not ready")
 		}
 		cols, rows := a.termSize(blockID)
-		return rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows)
+		if err := rpc.RestartTerminal(ctx, snap.TabID, blockID, cols, rows); err != nil {
+			return err
+		}
+		a.resetTerminalTransport(blockID)
+		return nil
 	})
 }
 

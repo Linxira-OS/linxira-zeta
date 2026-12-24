@@ -387,6 +387,16 @@ type shellRPCFake struct {
 	calls          []shellRPCCall
 	handler        func(cmd string, raw json.RawMessage) (any, error)
 	serviceHandler func(service, method string, args []json.RawMessage) (any, error)
+	fileHandler    http.HandlerFunc
+}
+
+// setFileHandler serves the app's `/wave/file` terminal stream from the same
+// fake server that carries its RPC websocket, so a test can count or pace
+// stream polls.
+func (f *shellRPCFake) setFileHandler(h http.HandlerFunc) {
+	f.mu.Lock()
+	f.fileHandler = h
+	f.mu.Unlock()
 }
 
 func (f *shellRPCFake) callsOf(command string) []shellRPCCall {
@@ -445,6 +455,17 @@ func newShellRPCFake(t *testing.T, handler func(cmd string, raw json.RawMessage)
 				}
 			}
 			_ = json.NewEncoder(w).Encode(reply)
+			return
+		}
+		if r.URL.Path == "/wave/file" {
+			fake.mu.Lock()
+			h := fake.fileHandler
+			fake.mu.Unlock()
+			if h != nil {
+				h(w, r)
+				return
+			}
+			http.NotFound(w, r)
 			return
 		}
 		if r.URL.Path != "/ws" {

@@ -176,6 +176,7 @@ func (a *App) View() {
 		a.registerWelcomeLanguageWatch()
 		a.registerSidebarModeBridge()
 		a.registerResourcePanelPruneWatch()
+		a.registerTerminalPruneWatch()
 		ui.Dynamic(func() {
 			_ = a.locale.Get()
 			a.renderShellContent()
@@ -771,6 +772,9 @@ func firstLayoutLeaf(node *wavesrv.LayoutNode) *wavesrv.LayoutNode {
 
 func (a *App) renderMain() {
 	a.Start()
+	if a.termRev != nil {
+		_ = a.termRev.Get()
+	}
 	snap := a.Snapshot.Get()
 	if snap == nil {
 		widgets.EmptyState(a.t(i18n.AppName), a.t(i18n.StatusLoading))
