@@ -19,22 +19,24 @@ hands steps to members after the user confirms the plan. That is a functional
 dispatcher for one group/round, not a rank. The drift is Zeta's legacy PM/Leader
 ownership layer, not the existence of a coordinator.
 
-The current codebase still contains that hierarchy in two places:
+The hierarchy this ADR rejected has since been removed from the codebase too. It
+originally existed in two places:
 
 - The legacy **Super Team** tree (`team/`, `pms/<pm>/`, `team_pms`, PM-owned
-  rooms, PM engineer bindings, and the old Team Hub) predates active Team mode.
-  ADR-0038 explicitly preserved it under the Super Team name.
+  rooms, PM engineer bindings, and the old Team Hub) predated active Team mode.
+  ADR-0038 explicitly preserved it under the Super Team name. It was deleted in
+  `b458aa2dd82` ("refactor(team): delete legacy PM/Leader/Secretary foundation"),
+  so the leak risk this ADR names is now documentation drift, not live code.
 - ADR-0091 accepted a "confirming coordinator" and named group roles. That
   decision is compatible with PiBot's functional coordinator; it is not itself
   the PM/Leader hierarchy. The mistake was treating the legacy Team PM rows and
   Lead mode as the implementation of that coordinator.
 
-The active Vibe-backed `/team` path is already a peer worker tree: a main
-session owns direct workers and a `team` room, and an optional `mains` room
-contains main agents only. It does not use the legacy Team DB for execution.
-`/lead` and `/pm` are not registered slash commands, but the legacy Lead mode
-code and documentation still exist, so the retired model can leak back into
-design reviews and UI copy.
+The active Vibe-backed `/team` path is a peer worker tree: a main session owns
+direct workers and a `team` room, and an optional `mains` room contains main
+agents only. `/lead` and `/pm` are not registered slash commands. The retired
+model can still leak back into design reviews and UI copy, so the vocabulary
+rule below remains in force.
 
 The important primitive is different: **one main conversation must be able to
 message another main conversation**. Claude Code has demonstrated this shape;

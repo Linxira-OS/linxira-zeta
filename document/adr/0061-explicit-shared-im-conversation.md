@@ -71,7 +71,9 @@ gateway routes and Settings UI.
 
 Every binding that names the same `sessionId` MUST agree exactly on:
 
-1. canonical target (`targetKey`, including workspace/Team/PM/engineer/repo);
+1. canonical target (`targetKey`, which today is the workspace identity alone;
+   the old Team/PM/engineer components went with the legacy foundation deleted
+   in `b458aa2dd82`);
 2. `agentProfileId`;
 3. explicit model override, when any entrance sets one. Absence means inherit
    the conversation's entry model; if two entrances set different models, the

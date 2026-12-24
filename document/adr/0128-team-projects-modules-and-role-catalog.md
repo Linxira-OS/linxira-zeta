@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** Zeta owner
-- **Links:** [Team runtime](0037-team-runtime-governance.md), [two-lane hierarchy](0038-two-lane-agent-hierarchy.md), [durable roles](0127-vibe-roles-are-durable.md), [Team layout](../../packages/coding-agent/src/team/paths.ts)
+- **Links:** [Team runtime](0037-team-runtime-governance.md), [Team worker tree (0038, superseded in part by 0112)](0038-two-lane-agent-hierarchy.md), [durable roles](0127-vibe-roles-are-durable.md), [Team layout](../../packages/coding-agent/src/team/paths.ts)
 
 ## Context
 
@@ -120,7 +120,7 @@ team_config { op: "role.list" }
 team_config { op: "team.upgrade" }
 ```
 
-`team_config` is a write tool, available only to the Team owner/lead. Workers
+`team_config` is a write tool, available only to the Team owner. Workers
 cannot call it. The catalog write is one atomic `team.json` replacement
 (temp file + rename), validated before writing.
 

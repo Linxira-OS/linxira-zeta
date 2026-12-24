@@ -72,9 +72,10 @@ A first-level Vibe/Team worker may own a TODO list, but ownership is
   ADR-0128 role catalog, which remains a later migration.
 - Common presets such as `product-manager` and `designer` must be reusable in
   most task scenarios; they are not one-off task names.
-- PM/designer defaults inherit model/effort and receive scoped writes through
-  the Team role layer. No implicit PM documentation write or designer media
-  tool permission is granted by this ADR.
+- `product-manager` and `designer` preset defaults inherit model/effort and
+  receive scoped writes through the Team role layer. No implicit
+  `product-manager` documentation write or designer media tool permission is
+  granted by this ADR.
 
 ### 6. Archival meaning
 
@@ -127,7 +128,7 @@ worker TODO implementation; its command name and state need a later decision.
   match the planned two-level worker model.
 - Let workers create Vibe/Team workers: rejected for this ADR; the director
   retains worker creation authority.
-- Build PM/designer as free-form role strings: rejected; presets and the
+- Build `product-manager`/`designer` as free-form role strings: rejected; presets and the
   ADR-0128 catalog are the governed path.
 
 ## Links

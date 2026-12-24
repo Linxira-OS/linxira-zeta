@@ -143,6 +143,9 @@ so the path, version line and controls respond to clicks and hover highlights.
 - Clicking the version button checks for an update; when a newer release is
   available it runs the existing update installer in the current session and
   reports the result visibly.
+- While the start screen is up the transcript's fullscreen scrollbar and the
+  sidebar stay hidden, so the screen owns the whole terminal; the first real
+  turn brings them back as the settings configure them.
 
 ## Model configuration
 
@@ -262,8 +265,10 @@ Interactive TUI displays:
   turn's elapsed time, session tokens, prompt-cache hit rate, and (when enabled)
   live generation tok/s.
 - **Transcript actions**: click a tool card header to expand or collapse it; a
-  finished assistant answer offers **Copy** and **Fork** buttons; right-click a
-  text selection in the transcript to copy it (a short "copied" toast confirms).
+  finished assistant answer ends in one footer row with a **Copy** icon at its
+  left, the turn's tokens/cost/time in the middle, and a **Fork** icon at its
+  right edge; right-click a text selection in the transcript to copy it (a
+  short "copied" toast confirms).
 - **Turn telemetry** (`statusLine.turnTelemetry`, on by default): a dim line
   above the editor after each turn showing throughput (tokens/s), time to
   first token, duration, tokens, and cost. Add the `turn_stats` status-line

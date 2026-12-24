@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-22
 - **Deciders:** Zeta owner (direction and 1.5.14 scope), implementation review
-- **Links:** [Team Agent design](../team-agent-mode-design.md), [PiBot](https://github.com/w01fb0ss/PiBot), [Vibe/Team mode](../../docs/vibe-mode.md), [Team foundation](../../docs/team.md), [ADR-0037](0037-team-runtime-governance.md), [ADR-0038](0038-two-lane-agent-hierarchy.md), [ADR-0082](0082-vibe-team-configuration-scopes.md)
+- **Links:** [Team Agent design](../team-agent-mode-design.md), [PiBot](https://github.com/w01fb0ss/PiBot), [Vibe/Team mode](../../docs/vibe-mode.md), [Team surface today](../../docs/team-hub.md), [ADR-0037](0037-team-runtime-governance.md), [ADR-0038](0038-two-lane-agent-hierarchy.md), [ADR-0082](0082-vibe-team-configuration-scopes.md), [ADR-0112](0112-peer-main-sessions-no-pm-leader.md)
 
 ## Context
 
@@ -25,8 +25,11 @@ observable from its repository:
   not transient prompt text.
 
 Zeta already has Vibe workers, Team Hub, model roles, task/room records and
-approvals (ADR-0037/0038/0082). Its active `/team` is a worker tree; the legacy
-Team database is pull-based and explicitly has no team-wide agent. It does not
+approvals (ADR-0037/0038/0082). Its active `/team` is a peer worker tree: a main
+session is the root, lifecycle anchor and integration point for direct workers,
+and roles are task contracts and capability scopes, not ranks (ADR-0112). The
+legacy pull-based Team database that "had no team-wide agent" was deleted in
+`b458aa2dd82`, so it no longer constrains this direction. Zeta still does not
 have first-class named Bots, a coordinator plan-confirmation flow, per-bot
 permission/memory packs, or a headless brain client boundary equivalent to
 PiBot's L1–L5 split.
@@ -41,7 +44,8 @@ If Team mode is extended, it follows these boundaries:
 - A group coordinator may plan and delegate only through the existing Host
   session/worker authority. The plan is shown to the user for explicit
   confirmation before execution, with step owners, dependencies, inputs,
-  deliverables and acceptance. A coordinator is not a hidden second agent.
+  deliverables and acceptance. A coordinator is not a hidden second agent, not a
+  rank, and exists only for one group and round (ADR-0112).
 - Pause/resume and per-step results are program state, not model inference.
   Retained plans are durable artifacts.
 - Bot-level permissions are overrides on the existing policy engine and audit
@@ -52,7 +56,9 @@ If Team mode is extended, it follows these boundaries:
   borrow the role/plan/policy model.
 - The current Vibe worker tree and Team Hub remain the execution substrate until
   a later accepted implementation ADR. This ADR does not enable a hidden
-  team-wide auto-dispatcher or change the legacy Team queue semantics.
+  team-wide auto-dispatcher. The legacy Team queue it was careful not to change
+  no longer exists (`b458aa2dd82`), so there are no queue semantics left to
+  preserve.
 
 ## Consequences
 
@@ -63,9 +69,11 @@ projection, durable plan/step records, cross-client session identity, and a
 headless brain boundary. Existing `/team` and Vibe tests must continue to pass
 until the new mode is explicitly cut over.
 
-The current `docs/team.md` statement that there is no team-wide agent remains
-true for the legacy database. A future accepted ADR must supersede that statement
-for the new mode rather than silently contradicting it.
+The legacy Team documentation's statement that there is no team-wide agent applied
+only to the legacy Team database, which was deleted in `b458aa2dd82`. There is no
+standalone pull-queue Team mode left to contradict: ADR-0112 governs, main
+sessions are peers, and a group/round may have one user-confirmed functional
+coordinator that holds no rank.
 
 ## Alternatives
 
@@ -85,4 +93,4 @@ for the new mode rather than silently contradicting it.
 - [PiBot built-in team](https://github.com/w01fb0ss/PiBot/tree/main/packages/teams/builtin)
 - [ADR-0088](0088-one-host-many-clients.md)
 - [Vibe and Team mode](../../docs/vibe-mode.md)
-- [Team foundation](../../docs/team.md)
+- [Team surface today](../../docs/team-hub.md)

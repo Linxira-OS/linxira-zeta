@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-14
 - **Deciders:** Zeta product owner
-- **Links:** [Vibe mode](../../docs/vibe-mode.md), [Team foundation](../../docs/team.md), [agent mesh](../../docs/agent-mesh.md), [tracking](../../packages/coding-agent/src/tools/tracking.ts), [ADR skill](../../skills/official/adr/SKILL.md)
+- **Links:** [Vibe mode](../../docs/vibe-mode.md), [Team surface today](../../docs/team-hub.md), [agent mesh](../../docs/agent-mesh.md), [tracking](../../packages/coding-agent/src/tools/tracking.ts), [ADR skill](../../skills/official/adr/SKILL.md)
 
 ## Context
 
@@ -12,6 +12,8 @@ Zeta already has Vibe's persistent task-executor workers, parent-session lifecyc
 Project tracking lives at `<project>/.zeta/tracking/`; `tracking.enabled` is currently a global setting, defaults false, and gates `tracking_update`, todo mirrors, and tracking summaries. ADR is already an official skill, but Team mode does not require it or a canonical project architecture summary.
 
 The existing `/team`, `/team hub`, `/lead`, `/pm`, `/teamworker`, Team DB, and PM/engineer/Secretary hierarchy form the old PM/Leader product. The owner has decided to retain this code and its data but hide it under the name **Super Team**. The active Team product is a Vibe-backed main-agent mode. The owner explicitly defines “TIM” as speech recognition for “Team”; it is not a product or command name.
+
+*(Retention reversed: that legacy foundation was deleted in `b458aa2dd82`; see the Superseded clause in the Decision below and ADR-0112.)*
 
 ## Decision
 
@@ -27,9 +29,11 @@ The existing `/team`, `/team hub`, `/lead`, `/pm`, `/teamworker`, Team DB, and P
 
 The official `adr` skill is injected through the existing skill loader once per Team owner scope, not copied into scratch and not re-injected every turn. ADR creation is still limited to decisions the owner has made; the skill does not grant workers authority to mark decisions Accepted. Team entry loads the canonical architecture summary into the main agent's working context. The summary carries source revision/hash and is refreshed only after an architecture/decision update or an explicit request. Per-turn runtime facts (active workers, current assignments, blockers) come from live Team status, not from the static summary.
 
-**Rooms and IM.** Reuse the existing core mesh transport and add Team-scoped membership/room routing. One `team` room contains the main and first-layer workers; an optional `mains` room contains main agents only. Messages are durable in the mesh room log and never copied into session JSONL. External IM binds to a main-agent session; the main decides whether to route an inbound message into its Team room. The legacy Team DB rooms remain separate and unchanged.
+**Rooms and IM.** Reuse the existing core mesh transport and add Team-scoped membership/room routing. One `team` room contains the main and first-layer workers; an optional `mains` room contains main agents only. Messages are durable in the mesh room log and never copied into session JSONL. External IM binds to a main-agent session; the main decides whether to route an inbound message into its Team room. This never shared storage with the legacy Team DB rooms, which have since been deleted (`b458aa2dd82`).
 
 **Legacy Super Team.** Keep PM/Leader/Secretary/engineer/worktree/queue source and database rows intact but hide its commands and Studio navigation by default. Do not migrate its database into the active Team runtime. Reopen it only by a later explicit decision. `pi-messenger` is not a Team dependency and is not enabled by this decision.
+
+**Superseded on this point (2026-12-24).** The retention clause above was reversed: the legacy PM/Leader/Secretary foundation and its database were deleted in `b458aa2dd82`, so there is nothing to hide, migrate or reopen. [ADR-0112](0112-peer-main-sessions-no-pm-leader.md) governs the replacement model. Everything else decided here — Vibe worker reuse, module identity, lifecycle classes, agent-local scratch, forced project tracking, Team/mains rooms — remains in force.
 
 ## Consequences
 
@@ -38,7 +42,7 @@ The official `adr` skill is injected through the existing skill loader once per 
 - Tracking and project architecture context are reliable Team entry invariants without changing ordinary-session global settings.
 - The main agent owns the stable project architecture summary; workers can contribute scoped facts but cannot replace the canonical overview.
 - Vibe hardening (module identity, recursive lifecycle, local isolation, tracking gate) is a prerequisite to opening Team mode.
-- The desktop Work Studio may reuse its existing Team page shell and Agent Hub components, but its active Team data model must switch from PM/engineer rows to main/worker/room state. The old UI remains hidden with Super Team.
+- The desktop Work Studio was to reuse its existing Team page shell and Agent Hub components, with its active Team data model switching from PM/engineer rows to main/worker/room state. Work Studio itself is retired (ADR-0100) and the legacy Team page was deleted in `b458aa2dd82`.
 
 ## Alternatives
 
@@ -57,4 +61,4 @@ The lifecycle defaults (resident idle TTL, ephemeral maximum runtime, completion
 - Vibe: `packages/coding-agent/src/vibe/runtime.ts`, `vibe/lifecycle.ts`, `registry/agent-lifecycle.ts`.
 - Local protocol: `packages/coding-agent/src/internal-urls/local-protocol.ts`, `internal-urls/context.ts`.
 - Tracking and skill loading: `packages/coding-agent/src/tools/tracking.ts`, `extensibility/skills.ts`.
-- Legacy Super Team: `packages/coding-agent/src/team/**`, `web-app/src/studio/TeamWorkspacePage.tsx`.
+- Legacy Super Team: deleted in `b458aa2dd82` (was `packages/coding-agent/src/team/**` and `web-app/src/studio/TeamWorkspacePage.tsx`). `team/` still exists but now holds the role catalog, identity, persona and scope modules of ADR-0092/0094/0128/0184.

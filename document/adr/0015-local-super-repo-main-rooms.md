@@ -9,10 +9,11 @@
 
 `document/super-agent-rooms.md` defines a contacts-style collaboration layer:
 Super Rooms (cross-repo main agents), Repo Rooms (one repository, several main
-agents), and Main Rooms (a main agent plus explicitly promoted residents). The
-Team database already owns `rooms`/`room_events` for PM coordination
-(`docs/team.md`, schema v2). That Team surface is scoped to one ownerless Team
-root, resolves PM/engineer rows, and is not a cross-repository contacts log.
+agents), and Main Rooms (a main agent plus explicitly promoted residents).
+The legacy Team database used to own `rooms`/`room_events` for PM coordination
+(schema v2). That database and its PM/engineer rows were deleted with the
+PM/Leader/Secretary foundation (`b458aa2dd82`), so no Team surface is left to
+scope, resolve or compete with this one.
 
 The host now ships in-process with the Runtime (v18.18.3 line / 1.5.x Work
 Studio). The existing primitives are real: `AgentRegistry` tracks main/sub
@@ -82,8 +83,9 @@ explicit `local_room_reply` tool is the contract.
 - Room order survives restart and a failed delivery cannot skip an earlier
   sequence. A queued/mesh-at-least-once transport is still possible at the
   `IrcBus` layer, so the room log is idempotent at the cursor, not at the wire.
-- The Team DB remains the authority for PM/engineer/Team rooms; local rooms do
-  not replace it and cannot be read as Team rooms.
+- The Team DB was the authority for PM/engineer/Team rooms at the time; both it
+  and those rows were later deleted (`b458aa2dd82`), leaving this room log as the
+  only durable room store.
 - Studio gets a real contacts/chat surface without a new protocol: room reads
   are queries, room writes are command receipts, and the existing subscription
   mechanism is not widened in this change.
@@ -92,15 +94,16 @@ explicit `local_room_reply` tool is the contract.
 - The proposal ledger cannot silently mutate another repository, at the cost
   that acceptance is a two-step operation (room ack + target-side tracking
   update).
-- `ZETA_ROOMS_DB` gives tests an isolated file; no migration of Team DB rows is
-  performed or implied.
+- `ZETA_ROOMS_DB` gives tests an isolated file; no migration of Team DB rows was
+  performed or implied, and none is possible now.
 
 ## Alternatives
 
-- **Reuse Team DB `rooms`/`room_events`.** Rejected: Team rooms are tied to
-  `team_id`/`pm_id` and PM/engineer rows, cannot represent a cross-repository
+- **Reuse Team DB `rooms`/`room_events`.** Rejected: Team rooms were tied to
+  `team_id`/`pm_id` and PM/engineer rows, could not represent a cross-repository
   Super Room or a main+resident Main Room without overloading the Team schema,
-  and would make Team graph ownership ambiguous.
+  and would make Team graph ownership ambiguous. That schema no longer exists
+  (`b458aa2dd82`), so the option is closed as well as rejected.
 - **Reuse session transcripts as the room log.** Rejected: transcripts are
   per-session, tool-call-shaped, and would duplicate/ leak context; the design
   explicitly forbids a room writing a session.

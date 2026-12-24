@@ -16,10 +16,11 @@ its live state from a main agent that has navigated to another conversation.
 
 Active Team UI consumes source-scoped Vibe worker facts, the main-agent registry,
 and the existing durable mesh room log. Legacy TeamDb/PM/engineer/Secretary data
-and services remain preserved and hidden by default; they do not determine the
-active graph. A worker registry join must match its source transcript before
-showing status/activity or opening its observer. A main navigated to a different
-source conversation cannot supply the old Team owner's live mode/activity.
+and services never determined the active graph, and they were deleted in
+`b458aa2dd82`, so no legacy row can supply it. A worker registry join must match
+its source transcript before showing status/activity or opening its observer. A
+main navigated to a different source conversation cannot supply the old Team
+owner's live mode/activity.
 
 Inbound IM messages remain real `role: user` entries and use the ordinary user
 bubble on the right. Agent messages remain on the left. Every historical user

@@ -9,8 +9,9 @@
 
 Team mode already has two reserved rooms per Team source: `team` holds one main
 and its direct first-level workers; `mains` holds peer main agents. Neither is a
-Leader room: `team` is a hierarchy, and `mains` admits every registered peer
-without a bounded membership or a mention-or-fan-out policy.
+Leader room: `team` is the owner's own room with a fixed membership, and `mains`
+admits every registered peer without a bounded membership or a mention-or-fan-out
+policy. Neither implies rank; ADR-0112 removed every management tier.
 
 `REQ-218` asks for a room that can hold 3–5 Team-mode main agents in one window,
 routes an `@name` only to the named member, fans out an unmentioned post to all

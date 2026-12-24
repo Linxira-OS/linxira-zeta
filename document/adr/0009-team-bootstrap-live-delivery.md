@@ -3,16 +3,19 @@
 - **Status:** Accepted
 - **Date:** 2026-11-11
 - **Deciders:** Zeta product owner; owner accepted implemented behavior 2026-12-20
-- **Links:** [Team foundation](../../docs/team.md), [Task queue design](../team-task-queue.md)
+- **Links:** [Live Team room delivery](../../docs/rooms.md), [Task queue design](../team-task-queue.md)
 
 ## Context
 
-Team can create a root, PMs, repos, engineers, rooms, and a durable task queue,
-but every structural command is a separate step with only local rollback. A
-failed `/initzetateam` leaves a half-built team. Rooms are append-only rows with
-no delivery: a member must manually poll `room_read`, so PM dispatch and
-engineer acknowledgement are human-driven. The task queue has claim/lease
-semantics but no worker loop bound to an existing engineer session.
+Team could create a root, PMs, repos, engineers, rooms, and a durable task queue,
+but every structural command was a separate step with only local rollback. A
+failed `/initzetateam` left a half-built team. Rooms were append-only rows with
+no delivery: a member had to manually poll `room_read`, so PM dispatch and
+engineer acknowledgement were human-driven. The task queue had claim/lease
+semantics but no worker loop bound to an existing engineer session. The PM,
+engineer and Team-database half of that model was deleted in `b458aa2dd82`; the
+delivery and task-worker rules below are what still apply, over the live
+Vibe-backed Team rooms of [Local rooms](../../docs/rooms.md#active-team-rooms-adr0038).
 
 The product is local-first and single-user. It has no accounts, credentials, or
 authentication, and it must not grow a daemon or a second scheduler.
@@ -39,15 +42,25 @@ authentication, and it must not grow a daemon or a second scheduler.
    claim → renew lease → execute → submit/release with compare-and-set
    ownership. It does not spawn an agent, start Vibe, or run in the background
    without an explicit session; auto-start stays out of scope.
-5. **Team stays local and account-free.** Registered live agents (main/relay,
-   engineer, PM, Secretary) may receive deliveries, but there is no account,
-   token, password, or auth system. IM per-agent binding remains a separate
-   design.
+5. **Team stays local and account-free.** Registered live agents may receive
+   deliveries, but there is no account, token, password, or auth system. IM
+   per-agent binding remains a separate design. The PM/engineer/Secretary
+   recipient rows this decision assumed were deleted with the legacy
+   PM/Leader/Secretary foundation (`b458aa2dd82`); deliveries now reach the live
+   workers and peer mains of the session that owns the room.
+
+**Deleted in scope (2026-12-24).** The bootstrap journal itself is gone: schema
+v6 (`team_bootstrap_runs`/`team_bootstrap_steps`), `runInitTeamCommand`,
+`/initzetateam`, the engineer-only mode and `team doctor` were all part of the
+legacy Team database deleted in `b458aa2dd82`. What survives is the room
+delivery contract in item 3 and the task-worker discipline in item 4, now served
+by [Local rooms](../../docs/rooms.md) and the Vibe worker runtime.
 
 ## Consequences
 
-- Two new schema tables groups (bootstrap runs/steps, room subscriptions) and a
-  new v6 migration; v5 task data is untouched.
+- Two new schema table groups (bootstrap runs/steps, room subscriptions) and a
+  new v6 migration; v5 task data was untouched. The whole schema was removed with
+  the legacy database in `b458aa2dd82`.
 - Git/worktree side effects are compensated by journal steps, not by a global
   transaction. A failed rollback leaves the run resumable and never deletes
   pre-existing user objects.
@@ -72,5 +85,5 @@ authentication, and it must not grow a daemon or a second scheduler.
 
 ## Links
 
-- [Team foundation](../../docs/team.md)
+- [Live Team room delivery](../../docs/rooms.md)
 - [Task queue design](../team-task-queue.md)

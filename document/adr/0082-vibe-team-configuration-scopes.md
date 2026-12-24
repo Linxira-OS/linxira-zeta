@@ -3,15 +3,16 @@
 - **Status:** Proposed
 - **Date:** 2026-11-21
 - **Deciders:** Zeta owner
-- **Links:** [Vibe mode](../../docs/vibe-mode.md), [Team mode](../../docs/team.md), [Team runtime governance](0038-two-lane-agent-hierarchy.md), [Team core boundary](0003-team-core-vs-pi-messenger.md)
+- **Links:** [Vibe mode](../../docs/vibe-mode.md), [Team mode](../../docs/agent-modes.md), [Team runtime governance](0038-two-lane-agent-hierarchy.md), [Team core boundary](0003-team-core-vs-pi-messenger.md)
 
 ## Context
 
 Vibe mode turns the current top-level session into a director over persistent
 worker sessions. Team mode reuses that runtime with stable module roles and
-durable Team rooms. The existing implementation already has several
-configuration layers, but they are spread across session state, global
-settings, project configuration and the legacy Team database.
+durable Team rooms. Several configuration layers already exist, but they were
+spread across session state, global settings, project configuration and — at the
+time of this ADR — the legacy Team database, which was deleted in
+`b458aa2dd82`.
 
 The owner asked for the boundaries to be explicit before the surfaces are
 expanded: what is global, what is project-owned, what belongs to one session,
@@ -24,7 +25,8 @@ Current facts:
   scope. See [Vibe mode](../../docs/vibe-mode.md).
 - Team mode is currently **partial** and reuses Vibe workers. Its active
   `/team hub` reads the live Vibe/room projection; the legacy Team database and
-  Super Team UI are not its source of truth.
+  Super Team UI were never its source of truth and have since been deleted
+  (`b458aa2dd82`). See [Team Hub and Team surfaces](../../docs/team-hub.md).
 - `modelRoleStorage` is `global` or `project`. In `project` mode, role
   assignments are saved to `.zeta/config.yml`; missing project roles fall back
   to global defaults.
@@ -62,11 +64,12 @@ Current facts:
    `task.agentModelOverrides.<tier-agent>` → the role alias in `modelRoles` →
    the parent's active/default model. A session model change affects the
    parent and new work; it must not rewrite the persisted role configuration.
-6. **Team database is not the Team-mode authority.** The legacy Team database
-   remains a durable record surface for its own commands, but active Vibe/Team
-   worker lifecycle, room membership and worker state come from the live
-   session/room projection. No Team database row may enable Vibe or start a
-   worker.
+6. **The Team database was never the Team-mode authority.** It was a durable
+   record surface for its own commands, but active Vibe/Team worker lifecycle,
+   room membership and worker state always came from the live session/room
+   projection, and no database row could enable Vibe or start a worker. That
+   database was deleted in `b458aa2dd82`, so the boundary is now enforced by
+   absence rather than by rule.
 7. **Tracking overrides are temporary.** Entering Team mode applies a
    session-scoped tracking override; exiting restores the previous value. It
    does not persist a global `tracking.enabled` change.
@@ -106,7 +109,7 @@ Current facts:
 ## Links
 
 - [Vibe mode](../../docs/vibe-mode.md)
-- [Team mode](../../docs/team.md)
+- [Team mode](../../docs/agent-modes.md)
 - [Team runtime governance](0038-two-lane-agent-hierarchy.md)
 - [Team core boundary](0003-team-core-vs-pi-messenger.md)
 - [Model settings](../../packages/coding-agent/src/config/model-settings.ts)

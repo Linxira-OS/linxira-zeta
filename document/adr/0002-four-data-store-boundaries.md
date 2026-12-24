@@ -3,14 +3,17 @@
 - **Status:** Proposed
 - **Date:** 2026-11-11
 - **Deciders:** Zeta product owner for the boundary model; LKB owners for the external contract
-- **Links:** [Team database today](../../docs/team.md), [architecture layers](../architecture-layers.md)
+- **Links:** [Team storage today](../team-agent-mode-design.md), [architecture layers](../architecture-layers.md)
 
 ## Context
 
-Zeta already keeps operational state locally: the Team database at
-`~/.zeta/data/zeta.db` is documented in [docs/team.md](../../docs/team.md) with
-its own schema version, and sessions, teams, rooms, agents, mesh inboxes, and
-plugin stores are Zeta-owned runtime state.
+Zeta already keeps operational state locally: sessions, agents, mesh inboxes, and
+plugin stores are Zeta-owned runtime state, and the Team catalog and rooms log
+documented in [Team storage today](../team-agent-mode-design.md) each carry their
+own schema version. The legacy Team database at `~/.zeta/data/zeta.db` was
+deleted with the PM/Leader/Secretary foundation (`b458aa2dd82`); its path helper
+and dev-isolation target remain as unused naming, not as a store this boundary
+governs.
 
 Separately, users and organizations bring knowledge bases and databases that
 Zeta does not own:
@@ -30,10 +33,11 @@ boundary and does not define LKB schema, storage, authz, or audit behavior.
 Recognize four boundaries. They are distinct stores with distinct owners, not
 four modes of one Zeta database.
 
-1. **Zeta local operational DB — Zeta-owned.** Holds only Zeta runtime state
-   (sessions, teams, rooms, agent registry, mesh inboxes, plugin state). Zeta owns
-   its schema, migrations, and storage. It is never the user's business database,
-   and external business data is not copied into it as an authoritative store.
+1. **Zeta local operational store — Zeta-owned.** Holds only Zeta runtime state
+   (sessions, the Team catalog under `.zeta/team.json`, the local room logs, agent
+   registry, mesh inboxes, plugin state). Zeta owns its schema, migrations, and
+   storage. It is never the user's business database, and external business data
+   is not copied into it as an authoritative store.
 2. **LKB personal standardized instance — user-owned.** The LKB repository owns
    schema, storage, authorization, and audit. Zeta connects as a client, assists
    with maintenance, and retrieves context. Zeta does not own or migrate the
@@ -56,9 +60,9 @@ Cross-boundary rules:
 - The LKB cross-repository integration contract belongs to LKB. Zeta implements a
   client/member against the published contract and does not invent internals or
   claim administrative ownership.
-- Credentials are per boundary. Operational DB credentials are never reused for
-  an external store, and admin grants are explicit and auditable.
-- The agent operational DB stays separate from every user or organization
+- Credentials are per boundary. Operational state credentials are never reused
+  for an external store, and admin grants are explicit and auditable.
+- The agent's operational state stays separate from every user or organization
   business database; a connector may read/write externally only through its
   granted scope.
 
@@ -101,7 +105,7 @@ adapter boundary plus a security review of credential handling.
 
 ## Links
 
-- [Team database today](../../docs/team.md)
+- [Team storage today](../team-agent-mode-design.md)
 - [Architecture layers](../architecture-layers.md)
 - [0003](0003-team-core-vs-pi-messenger.md) — an example of keeping two stores separate
 - LKB repository contract: external to this repository; no URL is recorded here yet.

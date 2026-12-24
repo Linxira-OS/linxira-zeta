@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** Zeta owner
-- **Links:** [Team/Vibe worker runtime](0037-team-runtime-governance.md), [two-lane hierarchy](0038-two-lane-agent-hierarchy.md), [Vibe mode](../../docs/vibe-mode.md)
+- **Links:** [Team/Vibe worker runtime](0037-team-runtime-governance.md), [Team worker tree (0038, superseded in part by 0112)](0038-two-lane-agent-hierarchy.md), [Vibe mode](../../docs/vibe-mode.md)
 
 ## Context
 

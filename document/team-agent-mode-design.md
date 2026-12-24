@@ -316,5 +316,7 @@ Keep Zeta's existing Vibe/Team worker substrate, one Host/session identity
 (ADR-0088), global/project model roles (ADR-0082), and no second
 Electron/runtime or `pi` dependency.
 
-The current `docs/team.md` "no team-wide agent / pull queue" remains true for the
-legacy Team database until a later accepted implementation ADR supersedes it.
+The legacy Team database's "no team-wide agent / pull queue" rule no longer has a
+subject: that database was deleted in `b458aa2dd82`. Active Team mode has no
+team-wide agent and no pull queue either — a lead session spawns direct workers
+and the user is the only authority (ADR-0112).

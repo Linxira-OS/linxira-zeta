@@ -1,8 +1,18 @@
 # Team durable work queue (schema v5) and bootstrap design
 
+> **Superseded (2026-12-24).** This page documents the legacy Team database's
+> task queue, `/initzetateam` bootstrap journal, `zetacode team task` CLI and
+> `team doctor`. All of it — the PM/engineer rows, the schema, the CLI family —
+> was deleted with the legacy PM/Leader/Secretary foundation (`b458aa2dd82`).
+> It is kept as design history only. The current Team surface is
+> [Team Hub and Team surfaces](../docs/team-hub.md); work fan-out is
+> `task`/`workpool`, and roles/personas are task contracts and capability scopes,
+> not ranks ([ADR-0112](./adr/0112-peer-main-sessions-no-pm-leader.md)).
+
 - **Status:** Queue + transactional `/initzetateam` implemented (schema v5/v6);
   room delivery and the opt-in engineer task worker are implemented. Automatic
-  Vibe start and IM per-agent binding remain out of scope.
+  Vibe start and IM per-agent binding remain out of scope. The database and this
+  CLI were deleted in `b458aa2dd82`.
 - **Scope:** `packages/coding-agent/src/team/tasks.ts`, the Team database, the
   `zetacode team task …` CLI, and `team doctor`.
 - **Not in scope:** the `/initzetateam` wizard, Vibe auto-start, and any

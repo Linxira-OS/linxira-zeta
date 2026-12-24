@@ -380,8 +380,10 @@ interface SubagentRosterEntry {
   session / `AGENTS.md`）。`pm-workspace`、`git-repo`、`db-room`、`linked-worktree`
   节点需要 `.zeta/team.json`、`.zeta/pm.json`、仓库/`repo_bindings` 与房间 DB 的生产者；
   本路由不提供这些数据，`team.graph.get` 用 `gaps` 声明缺失，绝不伪造。基础仓库只有
-  `<team>/repos/<repo>` 一份，多 PM 通过 DB `repo_bindings` 绑定；工作树位于
-  `<team>/worktrees/<repo>/<pm>/<engineer>/{home,<task>}/`。
+  `<team>/repos/<repo>` 一份，工作树位于 `<team>/worktrees/<repo>/<role>/{home,<task>}/`。
+  `.zeta/pm.json`、`repo_bindings`、PM/工程师工作树与 Team 数据库属于已删除的
+  PM/Leader/Secretary 旧基础（`b458aa2dd82`）；现在只有 `.zeta/team.json` schema v2 的
+  项目/模块/角色目录（ADR-0128），所以 `pm-workspace` 与 `db-room` 缺口不会再有生产者。
 
 ## Ask 通道（`extension_ui_request(method:"ask")`）
 

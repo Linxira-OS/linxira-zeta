@@ -22,7 +22,9 @@ repository main agents, and explicitly promoted resident agents.
 
 `packages/coding-agent/src/rooms/db.ts` opens one SQLite file:
 
-- default: `<agent dir>/data/rooms.db` next to the global `zeta.db`;
+- default: `<agent dir>/data/rooms.db`, next to the `zeta.db` path helper's
+  directory (that Team database itself was deleted with the legacy
+  PM/Leader/Secretary foundation, `b458aa2dd82`);
 - override: `ZETA_ROOMS_DB` (tests and local experiments).
 
 `PRAGMA user_version` gates migrations. Tables:

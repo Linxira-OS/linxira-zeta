@@ -119,8 +119,9 @@ Users and the main agent share one first-level worker spawn service:
 
 Start `zetacode` in a normal project, enter `/team`, then `/team hub`. The Hub
 stays mounted while its source supplies live rows. `j/k` selects a room or worker,
-`g` selects the Team room, `m` selects the mains room, `l` selects the Leader room,
-`s` composes a room message, and `/` filters workers while room navigation stays
+`g` selects the Team room, `m` selects the mains room, `l` selects the Leader room
+(a bounded 3–5-main peer room, not a rank — ADR-0143), `s` composes a room
+message, and `/` filters workers while room navigation stays
 visible. Worker details keep the room timeline visible below them. `Enter`
 opens a live worker as a direct chat in a standalone session; an attached
 replica keeps the Agent Hub observer path. Returning restores the same Hub
