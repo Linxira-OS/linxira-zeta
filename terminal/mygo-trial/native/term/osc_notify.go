@@ -34,10 +34,12 @@ const (
 // pass through byte-for-byte, so the terminal keeps title, clipboard and TSP
 // behavior. Valid notifications are delivered through OnNotify.
 //
-// OSC 9 is the de-facto xterm/iTerm/Kitty notification sequence. OSC 99 is
-// Kitty's structured notification protocol: title and body arrive as separate
-// payloads sharing an id, with d=0 marking a non-final chunk and e=1 marking a
-// base64 payload.
+// OSC 9 is the de-facto xterm/iTerm/Kitty notification sequence. OSC 9;4 is a
+// progress report and OSC 9;9 carries the ConEmu/Windows Terminal working
+// directory (Nushell emits one after every submitted line); both are metadata
+// and never reach OnNotify. OSC 99 is Kitty's structured notification
+// protocol: title and body arrive as separate payloads sharing an id, with d=0
+// marking a non-final chunk and e=1 marking a base64 payload.
 type OSCNotifyScanner struct {
 	// OnNotify receives each complete notification. The callback runs
 	// synchronously from Feed.
@@ -159,6 +161,12 @@ func (s *OSCNotifyScanner) handle(payload string) bool {
 		// OSC 9;4 is a progress report, not a notification.
 		if strings.HasPrefix(body, "4;") {
 			return false
+		}
+		// OSC 9;9;<cwd> is the ConEmu working-directory report that Windows
+		// Terminal and Nushell emit. It is metadata, so it is consumed here
+		// instead of becoming a balloon on every submitted command line.
+		if strings.HasPrefix(body, "9;") || body == "9" {
+			return true
 		}
 		body = cleanNotificationText(body)
 		if body == "" {

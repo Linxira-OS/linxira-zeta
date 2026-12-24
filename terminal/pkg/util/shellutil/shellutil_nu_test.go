@@ -131,6 +131,7 @@ func TestNuStartupConfigRendering(t *testing.T) {
 		`shell: "nushell"`,
 		"shell_integration.osc7",
 		"shell_integration.osc133",
+		"shell_integration.osc9_9 false",
 		"16162;M",
 		"16162;D",
 		"16162;A",

@@ -155,6 +155,7 @@ type App struct {
 	// Main-thread owned block state, created lazily during view building.
 	termBlocks           map[string]*term.Block
 	termSizes            map[string]termSize
+	notifyGate           terminalNotifyGate
 	termRPCs             map[string]*wavesrv.RPC
 	tspHosts             map[string]*tsp.Host
 	tspSnaps             map[string]*ui.Signal[tsp.HostSnapshot]
