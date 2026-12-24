@@ -20,10 +20,11 @@
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a> · <a href="https://github.com/Linxira-OS/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta is an **agent development environment (ADE)**: the **session**, not the open
-file, is the unit of work, and every panel is a surface the agent can use. It is
-terminal-first — `zeta`/`zetacode` for the agent, `zetaide` for the terminal
-IDE, **Zeta Terminal** for the workspace host.
+Zeta is a **terminal-first** agent development environment (ADE): the **session**,
+not the open file, is the unit of work, and every panel is a surface the agent
+can use. `zeta`/`zetacode` for the agent, `zetaide` for the terminal IDE,
+**Zeta Terminal** for the workspace host. The runtime is forked at OMP **v19.3.0**
+and maintained here ([ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)).
 
 ## What makes it different
 

@@ -20,9 +20,10 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a> · <a href="https://github.com/Linxira-OS/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta 是 **agent 开发环境（ADE）**：工作单元是**会话**，不是打开的文件；每个面板都是
-agent 可以使用的 surface。它终端优先 —— `zeta`/`zetacode` 是 agent，
-`zetaide` 是终端 IDE，**Zeta Terminal** 是工作区宿主。
+Zeta 是**终端优先**的 **agent 开发环境（ADE）**：工作单元是**会话**，不是打开的文件；
+每个面板都是 agent 可以使用的 surface。`zeta`/`zetacode` 是 agent，`zetaide` 是
+终端 IDE，**Zeta Terminal** 是工作区宿主。运行时 fork 自 OMP **v19.3.0**
+（[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)）。
 
 ## 有什么不同
 
