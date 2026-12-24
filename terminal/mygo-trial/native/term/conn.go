@@ -4,6 +4,8 @@ package term
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +16,57 @@ import (
 	"sync"
 	"time"
 )
+
+// WaveZoneFileInfoHeaderKey carries the base64 JSON block-file info wavesrv
+// sets on every `/wave/file` response. It is the server's report of how much
+// of the file still exists and where its circular data window starts; the
+// client cannot infer either from `?offset` alone.
+const WaveZoneFileInfoHeaderKey = "X-ZoneFileInfo"
+
+// waveFileInfo is the subset of the header payload the stream reader needs.
+type waveFileInfo struct {
+	Size int64 `json:"size"`
+	Opts struct {
+		Circular bool  `json:"circular"`
+		MaxSize  int64 `json:"maxsize"`
+	} `json:"opts"`
+}
+
+// dataStartIdx is the first byte a circular file can still deliver.
+func (f waveFileInfo) dataStartIdx() int64 {
+	if f.Opts.Circular && f.Size > f.Opts.MaxSize {
+		return f.Size - f.Opts.MaxSize
+	}
+	return 0
+}
+
+// startOffset is the first byte the server delivered for a request at offset:
+// a request behind the circular data window starts at DataStartIdx instead.
+func (f waveFileInfo) startOffset(offset int64) int64 {
+	if start := f.dataStartIdx(); start > offset {
+		return start
+	}
+	return offset
+}
+
+// parseWaveFileInfo decodes the X-ZoneFileInfo header. When a request is past
+// the end of the file, wavesrv still writes its headers (with a negative
+// Content-Length), so this header is the only reliable truncation report.
+func parseWaveFileInfo(resp *http.Response) (waveFileInfo, bool) {
+	var info waveFileInfo
+	raw := resp.Header.Get(WaveZoneFileInfoHeaderKey)
+	if raw == "" {
+		return info, false
+	}
+	payload, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return info, false
+	}
+	if err := json.Unmarshal(payload, &info); err != nil {
+		return info, false
+	}
+	return info, true
+}
 
 // RPC is the subset of the wavesrv RPC client the PTY connection needs.
 type RPC interface {
@@ -50,6 +103,9 @@ type ConnConfig struct {
 	OnNotification func(Notification)
 	// PollDelay is the pause after an empty/EOF file stream response.
 	PollDelay time.Duration
+	// InputRetryDelay is the first backoff after a failed input RPC; later
+	// attempts double it. Zero uses 50ms.
+	InputRetryDelay time.Duration
 	// RetryDelay is the initial backoff after a transient stream error.
 	// Zero uses 100ms.
 	RetryDelay time.Duration
@@ -83,6 +139,13 @@ type Conn struct {
 	sizeMu             sync.Mutex
 	sentCols, sentRows int
 
+	// inputMu serializes input sends so retries and buffered keystrokes keep
+	// their order. pending holds bytes typed while the controller was
+	// unavailable; flushing marks a background flush of those bytes.
+	inputMu  sync.Mutex
+	pending  []byte
+	flushing bool
+
 	// backoff is the next transient-error wait; zero starts at RetryDelay.
 	backoff time.Duration
 }
@@ -104,6 +167,9 @@ func NewConn(cfg ConnConfig) (*Conn, error) {
 	}
 	if cfg.PollDelay <= 0 {
 		cfg.PollDelay = 25 * time.Millisecond
+	}
+	if cfg.InputRetryDelay <= 0 {
+		cfg.InputRetryDelay = 50 * time.Millisecond
 	}
 	if cfg.RetryDelay <= 0 {
 		cfg.RetryDelay = 100 * time.Millisecond
@@ -209,6 +275,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	// A stream that shrank below the read offset is rewound to 0 at most
+	// once per Read call so a permanently truncated file cannot spin.
+	rewound := false
 	for {
 		c.mu.Lock()
 		if c.closed {
@@ -259,6 +328,37 @@ func (c *Conn) Read(p []byte) (int, error) {
 				}
 				continue
 			}
+			if info, ok := parseWaveFileInfo(resp); ok {
+				start := info.startOffset(offset)
+				if start > info.Size {
+					// The file shrank behind the read offset (a restarted or
+					// truncated block). Asking for the old offset again would
+					// poll an empty response forever, so rewind once and let
+					// the next request replay the surviving bytes.
+					resp.Body.Close()
+					if rewound {
+						if err := c.waitPoll(); err != nil {
+							return 0, err
+						}
+						continue
+					}
+					rewound = true
+					// The restarted file is a new stream: drop any partial
+					// frame state from the old tail along with the offset.
+					c.SetOffset(0)
+					continue
+				}
+				if start != offset {
+					// A circular block file trimmed its head: the bytes before
+					// DataStartIdx no longer exist, and the next request must
+					// continue after what the server is delivering now.
+					c.mu.Lock()
+					if !c.closed {
+						c.offset = start
+					}
+					c.mu.Unlock()
+				}
+			}
 			c.mu.Lock()
 			if c.closed {
 				c.mu.Unlock()
@@ -295,6 +395,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 			c.offset = offset + int64(n)
 			c.mu.Unlock()
 			c.resetBackoff()
+			// Output proves the controller is alive, so bytes typed before it
+			// existed can now reach the shell in order.
+			c.scheduleInputFlush()
 			if len(vt) > 0 {
 				c.mu.Lock()
 				c.vt = append(c.vt, vt...)
@@ -410,7 +513,15 @@ func (c *Conn) waitPoll() error {
 	}
 }
 
-// Write sends terminal input to the wavesrv terminal controller.
+// maxPendingInput bounds the bytes held while the terminal controller is
+// unavailable. Oldest bytes are dropped first so a flood cannot grow forever.
+const maxPendingInput = 64 * 1024
+
+// Write sends terminal input to the wavesrv terminal controller. MyGo's input
+// queue closes permanently on the first error, so a failed RPC is retried a
+// few times and then buffered instead of surfaced: the next input (or the
+// first streamed output) flushes buffered bytes in order. Only a cancelled or
+// closed connection fails a write.
 func (c *Conn) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -418,12 +529,97 @@ func (c *Conn) Write(p []byte) (int, error) {
 	if c.cfg.RPC == nil {
 		return 0, errors.New("term: no RPC client configured")
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
-	defer cancel()
-	if err := c.cfg.RPC.ControllerInput(ctx, c.cfg.BlockID, p); err != nil {
+	c.inputMu.Lock()
+	defer c.inputMu.Unlock()
+	if err := c.writeLocked(p); err != nil {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// writeLocked sends pending bytes followed by p (or flushes pending when p is
+// empty). A retryable failure keeps the payload buffered; only an ended
+// connection returns an error.
+func (c *Conn) writeLocked(p []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return c.contextError()
+	}
+	payload := p
+	if len(c.pending) > 0 {
+		payload = append(c.pending, p...)
+		c.pending = nil
+	}
+	if len(payload) == 0 {
+		return nil
+	}
+	if err := c.sendInput(payload); err != nil {
+		if c.ctx.Err() != nil {
+			return c.contextError()
+		}
+		c.pending = append(c.pending, payload...)
+		if len(c.pending) > maxPendingInput {
+			c.pending = append([]byte(nil), c.pending[len(c.pending)-maxPendingInput:]...)
+		}
+	}
+	return nil
+}
+
+// sendInput attempts one controller input RPC, retrying transient failures
+// with a short backoff. The error is only meaningful when the connection
+// context ended; callers buffer the payload otherwise.
+func (c *Conn) sendInput(payload []byte) error {
+	delay := c.cfg.InputRetryDelay
+	for attempt := 0; ; attempt++ {
+		if err := c.ctx.Err(); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+		err := c.cfg.RPC.ControllerInput(ctx, c.cfg.BlockID, payload)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if c.ctx.Err() != nil {
+			return c.ctx.Err()
+		}
+		if attempt >= 3 {
+			return err
+		}
+		t := time.NewTimer(delay)
+		select {
+		case <-c.ctx.Done():
+			t.Stop()
+			return c.ctx.Err()
+		case <-t.C:
+		}
+		delay *= 2
+	}
+}
+
+// scheduleInputFlush flushes buffered input in the background once the
+// controller proves alive by delivering stream bytes. It never blocks the
+// read loop: an input send already owns the buffer in that case.
+func (c *Conn) scheduleInputFlush() {
+	if !c.inputMu.TryLock() {
+		return
+	}
+	if len(c.pending) == 0 || c.flushing || c.ctx.Err() != nil {
+		c.inputMu.Unlock()
+		return
+	}
+	c.flushing = true
+	c.inputMu.Unlock()
+	go c.flushPendingInput()
+}
+
+func (c *Conn) flushPendingInput() {
+	c.inputMu.Lock()
+	defer c.inputMu.Unlock()
+	c.flushing = false
+	if len(c.pending) == 0 || c.ctx.Err() != nil {
+		return
+	}
+	_ = c.writeLocked(nil)
 }
 
 // Resize tells wavesrv/PTY the new grid size. MyGo calls this via its Conn

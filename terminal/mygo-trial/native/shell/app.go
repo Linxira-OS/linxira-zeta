@@ -165,7 +165,11 @@ type App struct {
 
 	// Main-thread owned block state, created lazily during view building.
 	termBlocks           map[string]*term.Block
+	termTabs             map[string]string
+	termPruneWatch       bool
 	termSizes            map[string]termSize
+	termSizeMu           sync.Mutex
+	termRev              *ui.Signal[int]
 	notifyGate           terminalNotifyGate
 	termRPCs             map[string]*wavesrv.RPC
 	tspHosts             map[string]*tsp.Host
@@ -339,7 +343,9 @@ func NewApp(client *wavesrv.Client) *App {
 		statusKey:            i18n.StatusConnecting,
 		configSettings:       make(map[string]any),
 		termBlocks:           make(map[string]*term.Block),
+		termTabs:             make(map[string]string),
 		termSizes:            make(map[string]termSize),
+		termRev:              ui.NewSignal(0),
 		termRPCs:             make(map[string]*wavesrv.RPC),
 		tspHosts:             make(map[string]*tsp.Host),
 		tspSnaps:             make(map[string]*ui.Signal[tsp.HostSnapshot]),

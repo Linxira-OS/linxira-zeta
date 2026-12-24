@@ -352,7 +352,11 @@ func (a *App) restartSession(session wavesrv.TerminalSession) {
 		if targetTab == "" {
 			return fmt.Errorf("session %s has no reachable tab", blockID)
 		}
-		return rpc.RestartTerminal(ctx, targetTab, blockID, cols, rows)
+		if err := rpc.RestartTerminal(ctx, targetTab, blockID, cols, rows); err != nil {
+			return err
+		}
+		a.resetTerminalTransport(blockID)
+		return nil
 	})
 }
 

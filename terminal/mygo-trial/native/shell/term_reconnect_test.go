@@ -305,8 +305,10 @@ func TestTerminalCreatedBeforeRPCConnectsUsesCurrentRPC(t *testing.T) {
 		t.Fatalf("newTerminalTransport: %v", err)
 	}
 	defer conn.Close()
-	if _, err := conn.Write([]byte("too-early")); err == nil {
-		t.Fatal("write without a wavesrv connection unexpectedly succeeded")
+	// Typing before wavesrv connects is buffered rather than failing: MyGo's
+	// input queue would otherwise close permanently on this first error.
+	if _, err := conn.Write([]byte("too-early")); err != nil {
+		t.Fatalf("early input was surfaced instead of buffered: %v", err)
 	}
 	app.maybeResyncTerminal(block.OID, snap.TabID)
 	if fake.has("resync:tab-1|block-1|80x24") {
@@ -322,8 +324,8 @@ func TestTerminalCreatedBeforeRPCConnectsUsesCurrentRPC(t *testing.T) {
 	if _, err := conn.Write([]byte("late")); err != nil {
 		t.Fatalf("write after RPC connected: %v", err)
 	}
-	waitForTermRPC(t, "late input", func() bool {
-		return fake.has("input:block-1=late")
+	waitForTermRPC(t, "buffered and late input", func() bool {
+		return fake.has("input:block-1=too-earlylate")
 	})
 	if err := conn.Resize(90, 30); err != nil {
 		t.Fatalf("resize after RPC connected: %v", err)
