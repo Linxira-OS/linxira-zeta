@@ -18,6 +18,13 @@ an incompatible release, record `pinned`, `newer`, and `reason` in
 `terminal/mygo-trial/mygo-pin-hold.json`. ADR-0163 keeps the Terminal release
 workflow dormant until Zeta Code 2.0; this preflight never publishes a release.
 
+The pinned `github.com/Linxira-OS/TSP-sdk/go/tsp v0.1.0` module tag was re-cut
+on 2026-12-24 to add the missing `LICENSE`; the module code is otherwise
+byte-identical, and `go.sum` pins the re-cut hash
+(`h1:EZCppXpM88Cyk0QXseZ5hz0uXLL9pWh2dHvfwQEH3cE=`). Published Go module
+versions must never be re-tagged again: any further content change needs a new
+`go/tsp/vX.Y.Z` version before `go.mod` moves.
+
 Use Go 1.27.3 and a matching Zeta Terminal `dist` containing `frontend/index.html`
 and `bin/wavesrv.*`. Linux requires GTK 4 and WebKitGTK 6.0; Windows requires
 WebView2. From `terminal/mygo-trial`:
