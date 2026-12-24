@@ -55,6 +55,13 @@ export interface RemoteSshListOptions {
 	cwd?: string;
 	projectPath?: string;
 	userPath?: string;
+	/**
+	 * Restrict the listing to the user-scope registry. Pages operations use
+	 * this when the request has no conversation selection: the process cwd is
+	 * not the viewer's workspace, so reading a project file there would expose
+	 * another workspace's hosts.
+	 */
+	userOnly?: boolean;
 }
 
 export interface RemoteSshWriteOptions extends RemoteSshListOptions {
@@ -193,6 +200,10 @@ async function readBoth(options: RemoteSshListOptions): Promise<{
 }
 
 export async function listRemoteSshHosts(options: RemoteSshListOptions = {}): Promise<RemoteSshHost[]> {
+	if (options.userOnly) {
+		const user = await readSSHConfigFile(paths(options).userPath);
+		return mergeRemoteSshHosts({}, user);
+	}
 	const { project, user } = await readBoth(options);
 	return mergeRemoteSshHosts(project, user);
 }

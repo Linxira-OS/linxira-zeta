@@ -4,6 +4,8 @@
 
 ### Zeta 1.5.39
 
+- 统计后端修复：stats 同步 worker 的每次解析请求现在有 10 分钟硬超时；worker 加载失败或静默不回复时会终止该 worker 并以可见错误结束本次同步，live sync 自动重试，不再把 `phase: syncing` 和同步锁永久占住（此前会让 12-17 之后的会话完全不进 `stats.db`，页面显示的是截断数据）。新增回归测试 `packages/stats/test/sync-worker-timeout.test.ts`。
+- 页面契约修复：`remote.hosts.list` 在没有会话选择（未绑定 workspace）时只列用户级主机，不再回落到 serve 进程 cwd 的项目级 `ssh.json`，避免手机端看到其他工作区的主机；CLI `zetacode remote list` 行为不变。
 - Team 模式退出修复：compaction 后的 transcript segment 轮转在 Team/Vibe 活跃期间延迟到退出后执行；`/team off` 分步 best-effort 清理 worker、owner scope、Team 工具、tracking/board override 与 Team 上下文，持久化 `mode_change: none`，teardown 失败不再让 Team mode 卡死，并保留 fork 重锚、Team 激活时拒绝移动与重进重试语义。
 - TUI 连接模式体验：侧边栏默认开启且可在普通终端按宽度绘制（36 列、至少 100 列）；输入框下方新增耗时/token/缓存命中率/实时 tok/s 信息行；会话 tab 条始终可见 `+` 并在后端无 tab 时显示当前会话默认 tab；工具卡片标题可点击展开/折叠；助手回复提供 Copy/Fork；终端会话记录支持右键复制选中文本并显示提示。
 - 用量与恢复：连接服务端时 `/usage` 的日活动数据走 `/api/usage/activity`（先已有记录再合并同步），头部显示当前会话模型与仓库；`/resume` 当前项目用量条显示各模型 token 占比进度条与缓存命中率；连接模式 Resume 首屏使用缓存列表，后台补全本地与实时行。

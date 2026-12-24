@@ -52,7 +52,10 @@ async function listHosts(): Promise<RemoteHostListReadModel> {
 	const cwd = await selectionWorkspaceCwd();
 	let hosts: RemoteSshHost[];
 	try {
-		hosts = await listRemoteSshHosts(cwd === undefined ? {} : { cwd });
+		// No conversation selection means no workspace is bound to this viewer:
+		// list user-scope only instead of the serve process's own cwd, whose
+		// project hosts belong to a different conversation.
+		hosts = await listRemoteSshHosts(cwd === undefined ? { userOnly: true } : { cwd });
 	} catch (error) {
 		throw unavailable(`Could not read Remote SSH hosts: ${error instanceof Error ? error.message : String(error)}`);
 	}

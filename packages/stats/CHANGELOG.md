@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Stats sync workers now time out after ten minutes per request: a worker that fails to load or never answers is terminated and the sync reports a visible error and retries instead of holding the sync lock with `phase: syncing` forever. This restores ingestion after a silent worker failure froze the dashboard at an old day.
+
 ## [1.5.38] - 2026-12-23
 
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.

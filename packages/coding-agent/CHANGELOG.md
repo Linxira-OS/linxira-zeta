@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- `remote.hosts.list` on the pages host now lists user-scope hosts only when the request has no conversation selection, instead of reading the serve process working directory's project hosts; a selected workspace still sees its project hosts.
+
 ### Added
 
 - TUI: composer info row (current turn elapsed, session tokens, cache hit rate, optional live tok/s), clickable tool-card headers, per-answer **Copy** and **Fork** actions, and right-click copy with a short toast.

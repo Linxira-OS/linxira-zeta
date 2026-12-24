@@ -14,6 +14,7 @@ import { __resetDirsFromEnvForTests, __resetProjectDirCacheForTests, setProjectD
 import { PagesOperations, type PagesHostContext } from "../../src/server/pages-host";
 import type { RemoteHostListReadModel } from "../../src/server/pages-host/contract/index.js";
 import { remoteHostsOps } from "../../src/server/pages-host/ops/remote-hosts.js";
+import { listRemoteSshHosts } from "../../src/remote/registry.js";
 
 const ENV_KEYS = [
 	"HOME",
@@ -86,7 +87,7 @@ afterAll(() => {
 });
 
 describe("remote.hosts.list", () => {
-	test("projects user and project hosts without key paths or secrets", async () => {
+	test("without a conversation selection, lists user hosts only and never the process cwd's project hosts", async () => {
 		const agentDir = process.env.ZETA_CODING_AGENT_DIR!;
 		writeSshConfig(path.join(agentDir, "ssh.json"), {
 			prod: hostConfig({
@@ -107,7 +108,12 @@ describe("remote.hosts.list", () => {
 		setProjectDir(workspace);
 
 		const result = await queryHosts();
-		expect(result.hosts.map(host => host.name).sort()).toEqual(["lab", "prod"]);
+		// No pages selection means no workspace is bound: `lab` lives in the
+		// process project directory and must not leak into a phone's list.
+		expect(result.hosts.map(host => host.name)).toEqual(["prod"]);
+		expect(result.hosts.every(host => host.scope === "user")).toBe(true);
+		const cliView = await listRemoteSshHosts({ cwd: workspace });
+		expect(cliView.map(host => host.name).sort()).toEqual(["lab", "prod"]);
 		const prod = result.hosts.find(host => host.name === "prod")!;
 		expect(prod).toEqual({
 			name: "prod",
@@ -119,7 +125,7 @@ describe("remote.hosts.list", () => {
 			description: "production box",
 			scope: "user",
 		});
-		const lab = result.hosts.find(host => host.name === "lab")!;
+		const lab = cliView.find(host => host.name === "lab")!;
 		expect(lab.scope).toBe("project");
 		expect(lab.username).toBeUndefined();
 		expect(lab.port).toBeUndefined();
