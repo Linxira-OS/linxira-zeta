@@ -23,6 +23,7 @@
 
 import { Writable } from "node:stream";
 import { runRpcMode } from "../../modes/rpc/rpc-mode";
+import { sendBounded } from "../../utils/ws-backpressure";
 import {
 	clientFromHeaderValue,
 	normalizeSessionClient,
@@ -70,6 +71,8 @@ interface HostedRpc {
 
 interface RpcHostSocket {
 	readonly data: RpcWsData;
+	/** Bun's queued bytes; a slow client is closed instead of buffered forever. */
+	readonly bufferedAmount?: number;
 	send(data: string): unknown;
 	close(code?: number, reason?: string): void;
 }
@@ -84,12 +87,18 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 	const sink = new Writable({
 		write(chunk: Buffer | string, _encoding, done) {
 			if (closed) return done();
-			try {
-				ws.send(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
+			const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+			if (sendBounded(ws, text) === "closed") {
+				closed = true;
+				try {
+					ws.close(1011, "client backpressure");
+				} catch {
+					// already closed
+				}
 				done();
-			} catch (error) {
-				done(error as Error);
+				return;
 			}
+			done();
 		},
 	});
 

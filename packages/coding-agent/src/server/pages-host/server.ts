@@ -24,6 +24,7 @@
  * - request bodies are capped at 1 MiB and one session may hold only a few
  *   commands in flight.
  */
+import { sendBounded } from "../../utils/ws-backpressure";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type {
 	ClientBootstrap,
@@ -136,6 +137,8 @@ export interface PagesWsData {
 /** The slice of a Bun socket the host needs (kept structural for testability). */
 export interface PagesSocket {
 	send(data: string): unknown;
+	/** Bun's queued bytes; a slow reader is closed instead of buffered forever. */
+	readonly bufferedAmount?: number;
 	/** Optional so test doubles stay trivial; real Bun sockets close on revoke. */
 	close?(): unknown;
 }
@@ -1281,7 +1284,15 @@ export class PagesHost {
 				: {}),
 		} as ClientEvent;
 		const payload = JSON.stringify(envelope);
-		for (const socket of sockets) socket.send(payload);
+		for (const socket of sockets) {
+			if (sendBounded(socket, payload) === "sent") continue;
+			sockets.delete(socket);
+			try {
+				socket.close?.();
+			} catch {
+				// already closed; the socket is already removed from the fan-out
+			}
+		}
 	}
 }
 

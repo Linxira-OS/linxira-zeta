@@ -11,6 +11,7 @@
  */
 import { getProxyForUrl } from "@linxiraos/pi-ai/utils/proxy";
 import { logger } from "@linxiraos/pi-utils";
+import { WS_BACKPRESSURE_THRESHOLD } from "../utils/ws-backpressure";
 import { open, sealSerialized } from "./crypto";
 import type { CollabFrame, EncodedFrame, RelayControlMessage } from "./protocol";
 import { packEnvelope, unpackEnvelope } from "./protocol";
@@ -74,7 +75,6 @@ const MAX_PEER_PENDING_SENDS = 32;
  * lifetime, so a view-link client could add one entry per connect/disconnect cycle.
  */
 const MAX_RETIRED_PEERS = 256;
-const WS_BACKPRESSURE_THRESHOLD = 64 * 1024;
 const WS_BACKPRESSURE_DRAIN_THRESHOLD = 32 * 1024;
 const WS_BACKPRESSURE_DRAIN_RETRY_MS = 25;
 

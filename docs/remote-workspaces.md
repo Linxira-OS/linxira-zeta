@@ -459,6 +459,10 @@ cannot attach headers to a WebSocket). Sessions live in
 activity, and expire after one hour idle — persistence exists so a restart does
 not force every device to re-pair, not to lengthen the credential.
 
+The event and RPC WebSockets are server-owned. If a client stops draining and
+its queued bytes reach 64 KiB, that connection is closed; the serve session and
+other clients stay alive instead of the process buffering without bound.
+
 A credential is a session cookie, a device token (`zdt_…`), or the machine
 token. Scope is enforced per operation, not per verb:
 

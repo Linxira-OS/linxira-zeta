@@ -126,3 +126,38 @@ defines the boundary.
   import?
 
 Until those are answered, status is **investigated / deferred**, not approved.
+
+
+## 6. D1 transport/contract candidate list (2026-12-25)
+
+This is a **semantic port** survey for the existing TypeScript runtime, not a
+Rust-tree import; the deferred runtime decision above is unchanged. Source:
+`yannelli/pi-rust` tag `v0.12.41` (annotated tag object
+`f37e6aaf6c4d00fc605d98cceb023269474d35fc`, unsigned; commit
+`af99c6c763adb18338549c9560b13829938d856a`), read only via GitHub raw at that
+commit. `temp/pi-rust-main` is absent; nothing was cloned or copied.
+
+| # | Contract | Source locator | Zeta owner / decision |
+|---|---|---|---|
+| 1 | Attachment identity, exact-target fencing, revocation | `crates/pi-protocol/src/protocol.rs` (`SessionTarget`, `AttachmentEnvelope`), `crates/pi-server/src/session_router/attach.rs` | Extend `server/web-gateway/rpc-ws.ts` + `backend/attach-wire.ts`; additive attachment registry and revocation on handoff/takeover/dispose, not exclusive triple-on-every-call. **Next; needs explicit attach-contract ADR update.** |
+| 2 | Bounded per-connection send queue | `crates/pi-server/src/transports/unix/connection.rs` (`max_pending_bytes`), `listener.rs` | Extend `server/pages-host/server.ts`, `server/web-gateway/rpc-ws.ts`; shared `utils/ws-backpressure.ts` 64 KiB high-water mark; close the slow socket, keep the session. **Implemented in this batch.** |
+| 3 | Request-scoped cancel with terminal `cancelled` outcome | `crates/pi-protocol/src/protocol.rs` (`CancelEnvelope`), `crates/pi-server/src/server/requests.rs` | RPC request registry; not yet needed until a client can issue request-scoped cancel. **Defer.** |
+| 4 | Stable logical server id in the target | `pi-protocol/src/protocol.rs` (`ServerId`), `pi-server/src/server/requests.rs` (`wrong_server`) | `runtimeInstanceId`/`runtimeEpoch` already fence the Pages backend; RPC is per-endpoint. **Defer until cross-backend requests exist.** |
+| 5 | Release waits admitted calls; per-client ordering | `session_router/attach.rs` (`release_attachment`), `session_router/mod.rs` | Verify Zeta handoff/wrapper disposal first; do not copy pi's head-of-line blocking. **Race test before code.** |
+| 6 | Nested tool-call correlation and bounds | `crates/pi-agent/src/nested.rs`, `types.rs` | Zeta subagent frames already carry `parentToolCallId`; only needed with an in-loop nested tool host. **Defer.** |
+
+Explicit rejects: hello-first handshake (Zeta authenticates at upgrade and has
+`ready`), CBOR/4-byte framing (Zeta uses capped JSON), awaited event hooks
+(synchronous emission is deliberate), 400 ms abort grace (listeners are
+synchronous), `finish_turn`/`prepare_*` hooks (extension pipeline owns it),
+steering/follow-up queue modes (Zeta's queue is richer), batch tool execution
+modes/structured results (not a wire gap), and the TypeBox-compatible Rust
+validator (would create a second validator). TSP is not touched; no candidate
+maps to `packages/wire/src/tsp.ts`.
+
+S1 of D2 is the bounded send: `utils/ws-backpressure.ts` shared high-water mark,
+Pages fan-out and RPC sink close a slow connection, and tests in
+`test/utils/ws-backpressure.test.ts` and
+`test/server/pages-socket-backpressure.test.ts` prove the session and other
+clients survive. Attachment revocation is the next slice and stays deferred
+until the attach contract update.
