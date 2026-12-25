@@ -7143,6 +7143,7 @@ interface TreeEntry {
 	readonly icon?: string;
 	readonly open?: boolean;
 	readonly children?: readonly TreeEntry[];
+	readonly title?: string;
 }
 
 function TreeView({ node, ctx }: NodeProps) {
@@ -7167,7 +7168,7 @@ function TreeView({ node, ctx }: NodeProps) {
 			const children = asArray<TreeEntry>(entry.children);
 			const open = openOf(entry, id);
 			return (
-				<li key={id} className="tsp-tree-item" data-open={open || undefined} role="treeitem" aria-expanded={children.length > 0 ? open : undefined}>
+				<li key={id} className="tsp-tree-item" data-open={open || undefined} role="treeitem" aria-expanded={children.length > 0 ? open : undefined} title={asString(entry.title) || undefined}>
 					<button
 						type="button"
 						className="tsp-tree-row"

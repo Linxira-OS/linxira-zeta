@@ -157,4 +157,32 @@ describe("sidebar todo panel", () => {
 			"VI. Stage 6 · 0/1",
 		]);
 	});
+
+	it("always folds and unfolds from the header, even when the window hides no rows", () => {
+		const sidebar = new SidebarComponent({
+			session: { getTodoPhases: () => [phase("Only", ["one task", "pending"])] },
+		});
+		const folded = one(build(sidebar), "zeta.sidebar.todos.header");
+		expect(props(folded).text).toContain("▸");
+		expect(props(folded).actions?.click).toBe(TODOS_TOGGLE);
+
+		click(folded, TODOS_TOGGLE);
+		const expanded = one(build(sidebar), "zeta.sidebar.todos.header");
+		expect(props(expanded).text).toContain("▾");
+		expect(props(expanded).actions?.click).toBe(TODOS_TOGGLE);
+
+		click(expanded, TODOS_TOGGLE);
+		expect(props(one(build(sidebar), "zeta.sidebar.todos.header")).text).toContain("▸");
+	});
+
+	it("keeps the full task text as the tree row's hover title", () => {
+		const sidebar = new SidebarComponent({
+			session: {
+				getTodoPhases: () => [phase("Long", ["a task whose text is much wider than the rail", "pending"])],
+			},
+		});
+		const task = treeNodes(build(sidebar))[0]?.children?.[0];
+		expect(labelText(task!.label)).toBe("a task whose text is much wider than the rail");
+		expect(task!.title).toBe("a task whose text is much wider than the rail");
+	});
 });

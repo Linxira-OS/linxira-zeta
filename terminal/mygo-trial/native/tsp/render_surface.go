@@ -158,6 +158,11 @@ func (rc *renderContext) renderSideRegion(side *Node, depth int) {
 	width := float32(280)
 	if px, ok := regionExtentPx(side.Props["width"]); ok {
 		width = px
+	} else if cells := sideRailCells(side); cells > 0 {
+		// The rail asks in terminal cells (`basis: 36` on the rail inside the
+		// region). Resolve it at the renderer's 8px cell so a 36-column rail is
+		// 288px wide, not the 280px default that clipped its last column.
+		width = float32(cells) * 8
 	}
 	ui.Column().Style(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
@@ -167,6 +172,24 @@ func (rc *renderContext) renderSideRegion(side *Node, depth int) {
 	).Children(func() {
 		rc.regionChildren(side, depth+1)
 	})
+}
+
+// sideRailCells is the first numeric rail extent in a side region, in terminal
+// cells. The guest puts `basis: 36` on the rail node it nests in the region,
+// not on the region itself.
+func sideRailCells(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	if cells, ok := asNumber(n.Props["basis"]); ok && cells > 0 {
+		return int(cells)
+	}
+	for _, child := range n.Children {
+		if cells := sideRailCells(child); cells > 0 {
+			return cells
+		}
+	}
+	return 0
 }
 
 // renderLayerRegion floats the layer's children above the surface: a modal

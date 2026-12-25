@@ -255,3 +255,34 @@ func TestRegionSurfaceScrollStaysInsideMain(t *testing.T) {
 		t.Fatalf("composer left the pane after scrolling: %+v", after)
 	}
 }
+
+// TestSideRailResolvesItsCellWidth covers the rail's 36-column request: the
+// guest marks the rail with `basis: 36` inside the side region, and the region
+// must be 36 cells (288px at the renderer's 8px cell), not the 280px default
+// that clipped the last column.
+func TestSideRailResolvesItsCellWidth(t *testing.T) {
+	if got := sideRailCells(tnode("side", "col", nil,
+		tnode("rail", "col", map[string]any{"role": "zeta.sidebar.rail", "basis": 36}),
+	)); got != 36 {
+		t.Fatalf("sideRailCells = %d, want 36", got)
+	}
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("main", "col", nil, tnode("main-text", "text", map[string]any{"text": "transcript"})),
+		tnode("side", "col", nil,
+			tnode("rail", "col", map[string]any{"role": "zeta.sidebar.rail", "basis": 36},
+				tnode("rail-text", "text", map[string]any{"text": "RAIL-36"}),
+			),
+		),
+	))
+	tt := renderTester(t, doc, RenderOptions{}, 900, 200)
+	defer tt.Close()
+	rail, ok := tt.Find("RAIL-36")
+	if !ok {
+		t.Fatalf("rail text missing: %v", tt.Texts())
+	}
+	// The surface pads 8px and the rail has a 1px border: 900 - 8 - 36*8 + 1 = 605.
+	// The old 280px default started the rail at 613 and clipped its last column.
+	if rail.X < 600 || rail.X >= 610 {
+		t.Fatalf("rail starts at %v, want the 36-cell position 605", rail.X)
+	}
+}

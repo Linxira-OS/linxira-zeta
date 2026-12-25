@@ -68,9 +68,7 @@ const KINDS: Record<string, () => JSXNode> = {
 	elapsed: () => <elapsed age={4200} />,
 	spinner: () => <spinner label="working" />,
 	shimmer: () => <shimmer text="thinking" />,
-	"chart-line": () => (
-		<chart kind="line" series={[{ label: "cpu", values: [1, 4, null, 2] }]} unit="ms" />
-	),
+	"chart-line": () => <chart kind="line" series={[{ label: "cpu", values: [1, 4, null, 2] }]} unit="ms" />,
 	"chart-area": () => <chart kind="area" series={[2, 5, 3]} />,
 	"chart-donut": () => (
 		<chart
@@ -116,6 +114,32 @@ describe("generic painters", () => {
 		expect(paint(KINDS.tree!(), 30)).toEqual(["├─ ▾ src", "│  └─ a.ts", "└─ ▸ test"]);
 	});
 
+	test("tree reveals a titled row's full text on hover instead of marquee-scrolling", () => {
+		const full = "a todo that is longer than the rail";
+		createRoot(dispose => {
+			try {
+				const tree = <tree nodes={[{ id: "task", label: full, title: full }]} />;
+				if (!isUiNode(tree)) throw new Error("expected one node");
+				const env = staticEnvironment(theme);
+				const block = paintNode(env, tree as UiNode, 18);
+				expect(stripEscapes(block.rows[0]!)).toContain("…");
+				const tip = block.hits?.find(hit => hit.tip !== undefined)?.tip;
+				expect(tip).toBeDefined();
+				env.setHover({ node: tree as UiNode, tip });
+				const revealed = paintNode(env, tree as UiNode, 18).rows.map(stripEscapes);
+				expect(revealed.length).toBeGreaterThan(1);
+				expect(revealed.join(" ")).toContain("longer than");
+				// Every revealed row keeps the hit, so moving down the wrapped text
+				// does not fold it back.
+				expect(paintNode(env, tree as UiNode, 18).hits?.filter(hit => hit.tip === tip)).toHaveLength(
+					revealed.length,
+				);
+			} finally {
+				dispose();
+			}
+		});
+	});
+
 	test("json lists the root entries and opens one level", () => {
 		expect(paint(KINDS.json!(), 60)).toEqual([
 			"├ • libraries [1]",
@@ -132,14 +156,26 @@ describe("generic painters", () => {
 	});
 
 	test("chart variants degrade to text rows and an empty chart is its summary", () => {
-		expect(paint(<chart kind="donut" unit="%" series={[{ label: "a", value: 30 }, { label: "b", value: 70 }]} />, 40)).toEqual([
-			"a 30%  b 70%",
-			"100%",
-		]);
+		expect(
+			paint(
+				<chart
+					kind="donut"
+					unit="%"
+					series={[
+						{ label: "a", value: 30 },
+						{ label: "b", value: 70 },
+					]}
+				/>,
+				40,
+			),
+		).toEqual(["a 30%  b 70%", "100%"]);
 		const scatter = paint(
 			<chart
 				kind="scatter"
-				points={[{ x: 1, y: 2, label: "p1" }, { x: -1, y: 3 }]}
+				points={[
+					{ x: 1, y: 2, label: "p1" },
+					{ x: -1, y: 3 },
+				]}
 				xLog
 				xUnit="ms"
 				yUnit="$"

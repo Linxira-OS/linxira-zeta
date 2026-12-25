@@ -1,6 +1,6 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, it } from "bun:test";
-import { signal } from "@linxiraos/pi-tui";
+import { signal, type UiNode } from "@linxiraos/pi-tui";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 
 let term: TestTerminal | undefined;
@@ -95,5 +95,120 @@ describe("plain terminal side rail", () => {
 		show.set(false);
 		term.render();
 		expect(term.screen()[0]).toBe("MAIN");
+	});
+
+	it("scrolls a tall rail as one surface with the wheel and shows a scrollbar", () => {
+		const lines = Array.from({ length: 20 }, (_, index) => `R${index}`);
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["MAIN"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={lines} />
+					</col>
+				),
+			}),
+			{ columns: 30, rows: 6, screen: () => "fullscreen" },
+		);
+		expect(term.screen()[0]).toContain("R0");
+		// The rail's last column carries the track.
+		expect(term.screen()[0]).toMatch(/[│┃]$/);
+		term.mouse({ row: 2, col: 25, button: "wheel-down", action: "press", mods: [] });
+		term.render();
+		const rows = term.screen();
+		expect(rows[0]).toContain("R3");
+		expect(rows[0]!.indexOf("R3")).toBe(20);
+		expect(rows[0]).toMatch(/[│┃]$/);
+		term.mouse({ row: 2, col: 25, button: "wheel-up", action: "press", mods: [] });
+		term.render();
+		expect(term.screen()[0]).toContain("R0");
+	});
+
+	it("scrolls the rail from the page keys while the pointer is over it, and leaves the transcript alone", () => {
+		const lines = Array.from({ length: 20 }, (_, index) => `R${index}`);
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["MAIN"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={lines} />
+					</col>
+				),
+			}),
+			{ columns: 30, rows: 6, screen: () => "fullscreen" },
+		);
+		term.mouse({ row: 2, col: 25, button: "none", action: "move", mods: [] });
+		term.press("pageDown");
+		term.render();
+		expect(term.screen()[0]).toContain("R5");
+		term.press("pageUp");
+		term.render();
+		expect(term.screen()[0]).toContain("R0");
+		// A wheel over the transcript keeps its own scroll: the rail does not move.
+		term.mouse({ row: 1, col: 2, button: "wheel-down", action: "press", mods: [] });
+		term.render();
+		expect(term.screen()[0]).toContain("R0");
+	});
+
+	it("scrolls the rail from the page keys while focus is inside it", () => {
+		let button: UiNode | undefined;
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["MAIN"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={Array.from({ length: 20 }, (_, index) => `R${index}`)} />
+						<button
+							ref={node => {
+								button = node;
+							}}
+							text="FOCUS"
+						/>
+					</col>
+				),
+			}),
+			{ columns: 30, rows: 6, screen: () => "fullscreen" },
+		);
+		expect(button).toBeDefined();
+		term.focus(button!);
+		term.press("pageDown");
+		term.render();
+		expect(term.screen()[0]).toContain("R5");
+	});
+
+	it("scrolls a tall rail in inline mode too", () => {
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["M0", "M1", "M2", "M3", "M4", "M5"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={Array.from({ length: 20 }, (_, index) => `R${index}`)} />
+					</col>
+				),
+			}),
+			{ columns: 30, rows: 6, screen: () => "inline" },
+		);
+		expect(term.screen()[0]).toContain("R0");
+		term.mouse({ row: 2, col: 25, button: "wheel-down", action: "press", mods: [] });
+		term.render();
+		expect(term.screen()[0]).toContain("R3");
+		expect(term.screen()[0]).toMatch(/[│┃]$/);
+		expect(term.screen()[5]).toContain("M5");
+	});
+
+	it("keeps a short rail on the pane's background without a scroll lane", () => {
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["MAIN"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={["SHORT", "RAIL"]} />
+					</col>
+				),
+			}),
+			{ columns: 30, rows: 6 },
+		);
+		expect(term.screen()[0]!.endsWith("SHORT")).toBe(true);
+		expect(term.screen()[0]).not.toMatch(/[│┃]$/);
 	});
 });

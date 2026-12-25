@@ -35,6 +35,8 @@ export interface Hit {
 	readonly node: UiNode;
 	/** The list item / tab / row key under the pointer, when the node has items. */
 	readonly item?: string;
+	/** A stable key for a full-text row: hovering it reveals the row's `title` (never a click). */
+	readonly tip?: string;
 	/** The action a click runs (buttons, clickable nodes). */
 	readonly act?: string;
 	/** Optional action value (scope/tab/row ids) forwarded with the action event. */
@@ -105,6 +107,7 @@ function sameBlock(a: Block, b: Block): boolean {
 				x !== y &&
 				(x.node !== y.node ||
 					x.item !== y.item ||
+					x.tip !== y.tip ||
 					x.act !== y.act ||
 					x.value !== y.value ||
 					x.drag !== y.drag ||
@@ -231,6 +234,7 @@ export function byRole<T>(registry: ReadonlyMap<string, T>, node: UiNode): T | u
 export interface PointerHover {
 	readonly node: UiNode;
 	readonly item?: string;
+	readonly tip?: string;
 	readonly act?: string;
 	readonly value?: string;
 }

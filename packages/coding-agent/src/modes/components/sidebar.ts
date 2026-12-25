@@ -11,8 +11,10 @@
  *
  * The todo widget draws the dock HUD's own stage window (`todoWindow` →
  * `todoTreeNodes`), so both surfaces show one hierarchy; the rail starts folded
- * on the active stage and a click on the tree (its `… n more` rows included) or
- * on its header opens every stage and task.
+ * on the active stage and a click on the tree (its `… n more` rows included)
+ * opens every stage and task. The header is the plan's fold control: it always
+ * carries a caret and always toggles the window, so the fold never looks dead
+ * on a plan whose collapsed window already shows every row.
  */
 import { type Accessor, type JSXNode, signal, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -21,7 +23,7 @@ import { M } from "../../i18n";
 import { settings } from "../../config/settings";
 import { type TodoPhase } from "../../tools/details/todo";
 import type { ObservableSession } from "../../task/session-observer-registry";
-import { type TodoWindow, todoTreeNodes, todoWindow } from "../../ui/dock/todo";
+import { todoTreeNodes, todoWindow } from "../../ui/dock/todo";
 import type { SegmentContext } from "../view-model/status-line/types";
 import { cfgTuiSidebarWidgets } from "../settings";
 import { btwQueueBadge, btwQueueUnread } from "../view-model/overlays/btw-queue-badge";
@@ -124,17 +126,13 @@ function activeSubagentDescriptions(provider: (() => ObservableSession[]) | unde
 	return out;
 }
 
-/** Whether opening the window would add a stage or a task row. */
-function hasFoldedWork(view: TodoWindow): boolean {
-	if (view.hiddenStages > 0) return true;
-	return view.stages.some(stage => stage.tasks === undefined || stage.tasks.summary !== "");
-}
-
 /**
  * The todo panel's frame data: the header (carrying its fold caret) and the
  * dock HUD's stage window as tree nodes. Both renderers build the window from
  * the same helper, so the rail's phase hierarchy can never drift from the
- * HUD's; the rail only decides whether the window is folded.
+ * HUD's; the rail only decides whether the window is folded. Long rows keep
+ * their end ellipsis; their full text travels as the tree row's `title`, which
+ * TSP surfaces show as a tooltip and the plain terminal reveals on hover.
  */
 function todoPanel(
 	phases: readonly TodoPhase[],
@@ -151,8 +149,11 @@ function todoPanel(
 	if (view.closed === view.total) return null;
 	const planMode = ctx.planMode?.enabled === true;
 	const symbols = currentTheme().symbols;
-	const folded = !expanded && hasFoldedWork(view);
-	const caret = expanded ? " ▾" : folded ? " ▸" : "";
+	// The header is the plan's fold control: it always carries a caret and
+	// always toggles, even when the collapsed window already shows every row
+	// (the caret is then the only visible change, never a dead click).
+	const folded = !expanded;
+	const caret = expanded ? " ▾" : " ▸";
 	return {
 		header: `${symbols.icon("plan")} ${planMode ? M.sidebarPlanMode : M.sidebarTodos} · ${view.closed}/${view.total}${caret}`,
 		nodes: todoTreeNodes(view),

@@ -652,6 +652,8 @@ export interface TspTreeNode {
 	icon?: string;
 	open?: boolean;
 	children?: readonly TspTreeNode[];
+	/** The row's plain full text: a tooltip where the host has one, hover-expanded in a plain terminal. */
+	title?: string;
 }
 export interface TspTreeProps {
 	nodes: readonly TspTreeNode[];

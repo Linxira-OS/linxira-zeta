@@ -267,7 +267,12 @@ Interactive TUI displays:
   the current branch, ahead/behind, staged/unstaged/untracked counts, and the
   last five commits. The todo panel is the same tree the dock HUD draws — each
   phase keeps its children, a completed phase stays visible, and the fold is a
-  real toggle. A recent commit row opens the git overlay pinned to that commit.
+  real toggle. The header always folds and unfolds the plan; the rail scrolls as
+  one column (mouse wheel, or PgUp/PgDn with the pointer over it) and shows a
+  scrollbar when its panels exceed the screen; hovering a truncated todo row
+  reveals its full text. Closing the rail hides its todo panel and returns the
+  always-mounted todo HUD to the dock. A recent commit row opens the git overlay
+  pinned to that commit.
   Drag the divider on the gutter's inner edge to resize it
   between 24 and 60 columns (the width lasts for the session; the transcript
   always keeps at least 64 columns). The `×` at the top right hides it and the

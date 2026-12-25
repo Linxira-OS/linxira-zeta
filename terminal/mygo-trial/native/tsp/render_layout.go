@@ -1054,6 +1054,7 @@ type treeNode struct {
 	label any
 	icon  string
 	open  bool
+	title string
 	kids  []*treeNode
 }
 
@@ -1076,6 +1077,7 @@ func parseTreeNodes(raw any, prefix string) []*treeNode {
 			label: textProp(rec, "label", "text", "title"),
 			icon:  asString(rec["icon"]),
 			open:  asBoolOr(rec["open"], false),
+			title: asString(rec["title"]),
 		}
 		if node.label == nil {
 			node.label = id
@@ -1161,6 +1163,9 @@ func (rc *renderContext) treeView(n *Node) {
 	tree := ui.TreeBase(roots, func(t *treeNode) string { return t.id }, children, func(t *treeNode, r ui.TreeRow) {
 		row := ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS),
 			s.Padding(2, spaceXS), s.PaddingLeft(float32(4+r.Depth()*16)), s.Radius(radiusSM), s.Width(s.Fill))
+		if t.title != "" {
+			row = row.Tooltip(t.title)
+		}
 		if r.HasChildren() {
 			row = row.Focusable().Role(ui.RoleButton).OnClick(func() { r.Toggle() })
 		}

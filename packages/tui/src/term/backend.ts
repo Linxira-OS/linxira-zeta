@@ -112,6 +112,19 @@ interface SessionWindow {
 	readonly wheel: boolean;
 }
 
+/** The side rail the last frame drew: the area the wheel and page keys scroll. */
+interface SideWindow {
+	/** The panel's first screen column (the rail is right-aligned). */
+	readonly left: number;
+	readonly width: number;
+	/** Viewport rows the rail fills. */
+	readonly rows: number;
+	/** Rows of the rail's whole content at the painted width. */
+	readonly total: number;
+	/** Whether the content overflows and the scroll lane is drawn. */
+	readonly scrollbar: boolean;
+}
+
 /** Options for replaying terminal scrollback from the current transcript. */
 export interface ReplayOptions {
 	/** Keep an inline dock that has already reached the bottom at the same terminal size. */
@@ -168,6 +181,11 @@ export interface TermBackendOptions {
 	readonly wheelLines?: Accessor<number>;
 	/** Reserve a fullscreen transcript column and show a scrollbar on overflow (default true). */
 	readonly scrollbar?: Accessor<boolean>;
+	/**
+	 * Background theme key painted behind an overflowing side rail's scrollbar
+	 * lane (the rail's own panel fill). Absent: the bar glyph alone.
+	 */
+	readonly sideScrollbarBackground?: Accessor<string | undefined>;
 	/** Append the transcript to normal-screen history on a graceful fullscreen exit (default true). */
 	readonly exitTranscript?: Accessor<boolean>;
 	/** Whether a transcript node starts a semantic prompt. */
@@ -477,6 +495,12 @@ export class TermBackend {
 	#search: TranscriptSearch | undefined;
 	/** The fullscreen transcript window the last frame drew; undefined when none is on screen. */
 	#window: SessionWindow | undefined;
+	/** The side rail scroll offset in rows from the top; read by the frame painter. */
+	readonly #sideScroll: Signal<number> = signal(0);
+	/** The side rail the last frame drew; undefined when no rail is on screen. */
+	#sideWindow: SideWindow | undefined;
+	/** The pointer's last viewport cell: hover needs a hit, but wheel/page keys need only the position. */
+	#pointerAt: { readonly row: number; readonly col: number } | undefined;
 	#index: TranscriptIndex | undefined;
 	#pointer: TranscriptPointer | undefined;
 	/**
@@ -853,10 +877,19 @@ export class TermBackend {
 	 * width is the rail node's `basis` (the frame's SIDEBAR_WIDTH) or a
 	 * compact default when a host wires a rail without one; the main column
 	 * keeps at least one column.
+	 *
+	 * A rail taller than the pane is one scrollable surface: it is painted at
+	 * its natural height, sliced at the shared side offset and given a
+	 * scrollbar lane in its last column. The widgets inside never scroll on
+	 * their own (`tree`, `col` and `text` do not clip), so the wheel has one
+	 * target rather than a nested scroller per panel.
 	 */
 	#sidePanel(columns: number, height: number): SidePanel | undefined {
 		const nodes = this.#surface.side();
-		if (nodes.length === 0) return undefined;
+		if (nodes.length === 0) {
+			this.#sideWindow = undefined;
+			return undefined;
+		}
 		let width = 0;
 		for (const node of nodes) {
 			const props = node.props();
@@ -867,21 +900,108 @@ export class TermBackend {
 		}
 		if (width <= 0) width = Math.min(24, columns);
 		width = Math.min(width, Math.max(0, columns - 1));
-		if (width <= 0) return undefined;
+		if (width <= 0) {
+			this.#sideWindow = undefined;
+			return undefined;
+		}
+
+		/** Natural height of every side node at `paneWidth`. */
+		const full = nodes.map(node => this.#paint(node, width).rows.length);
+		if (full.reduce((sum, rows) => sum + rows, 0) <= height) {
+			// Short content keeps the rail's panel fill down to the pane floor.
+			const rows: string[] = [];
+			const hits: Hit[] = [];
+			for (const node of nodes) {
+				const remaining = Math.max(0, height - rows.length);
+				if (remaining === 0) break;
+				const block = this.#paint(node, width, remaining);
+				const at = rows.length;
+				for (const row of block.rows) rows.push(row);
+				for (const hit of block.hits ?? []) hits.push({ ...hit, row: hit.row + at });
+			}
+			this.#sideWindow = undefined;
+			return {
+				width,
+				block: { rows: rows.slice(0, height), ...(hits.length > 0 ? { hits } : {}) },
+			};
+		}
+
+		// Overflow: the last column is the scroll lane, so the rail reflows one
+		// column narrower. Painting every node at its natural height then keeps
+		// the divider's drag hit spanning the whole rail.
+		const contentWidth = Math.max(1, width - 1);
+		const heights = nodes.map(node => this.#paint(node, contentWidth).rows.length);
+		const total = heights.reduce((sum, rows) => sum + rows, 0);
 		const rows: string[] = [];
 		const hits: Hit[] = [];
-		for (const node of nodes) {
-			if (rows.length >= height) break;
-			const block = this.#paint(node, width, Math.max(0, height - rows.length));
+		nodes.forEach((node, index) => {
+			const rowsOfNode = heights[index] ?? 0;
+			if (rowsOfNode === 0) return;
+			const block = this.#paint(node, contentWidth, rowsOfNode);
 			const at = rows.length;
 			for (const row of block.rows) rows.push(row);
 			for (const hit of block.hits ?? []) hits.push({ ...hit, row: hit.row + at });
+		});
+		const max = Math.max(0, total - height);
+		const top = Math.min(this.#sideScroll(), max);
+		const visible = rows.slice(top, top + height);
+		const visibleHits: Hit[] = [];
+		for (const hit of hits) {
+			const first = Math.max(0, top - hit.row);
+			const last = Math.min(hit.height, top + height - hit.row);
+			if (last <= first) continue;
+			visibleHits.push({ ...hit, row: Math.max(0, hit.row - top), height: last - first });
 		}
-		if (rows.length === 0) return undefined;
+
+		const theme = this.#options.theme();
+		const background = this.#options.sideScrollbarBackground?.();
+		const barCell = (glyph: string, tone: string): string => {
+			const ink = theme.fg(tone, glyph);
+			return background === undefined ? ink : theme.bgFill(background, ink);
+		};
+		const track = barCell(theme.symbols.box.vertical, "dim");
+		const handle = barCell("┃", "muted");
+		const size = Math.max(1, Math.min(height - 1, Math.round((height * height) / Math.max(1, total))));
+		const travel = height - size;
+		const thumb = max === 0 ? 0 : Math.round((top / max) * travel);
+		for (let row = 0; row < height; row++) {
+			const pad = padTo(truncate(visible[row] ?? "", contentWidth, ""), contentWidth);
+			visible[row] = pad + (row >= thumb && row < thumb + size ? handle : track);
+		}
+		this.#sideWindow = { left: Math.max(0, columns - width), width, rows: height, total, scrollbar: true };
 		return {
 			width,
-			block: { rows: rows.slice(0, height), ...(hits.length > 0 ? { hits } : {}) },
+			block: { rows: visible, ...(visibleHits.length > 0 ? { hits: visibleHits } : {}) },
 		};
+	}
+
+	/** Scroll the side rail by `delta` rows; false when no overflowing rail is on screen. */
+	#scrollSide(delta: number): boolean {
+		const side = this.#sideWindow;
+		if (!side?.scrollbar) return false;
+		const max = Math.max(0, side.total - side.rows);
+		const from = Math.min(this.#sideScroll.peek(), max);
+		const next = Math.max(0, Math.min(max, from + delta));
+		if (next !== this.#sideScroll.peek()) this.#sideScroll.set(next);
+		return true;
+	}
+
+	/** The pointer or the focus sits over the rail: page keys then scroll the rail. */
+	#sideOwnsPointer(): boolean {
+		const side = this.#sideWindow;
+		const at = this.#pointerAt;
+		if (
+			side !== undefined &&
+			at !== undefined &&
+			at.row >= 0 &&
+			at.row < side.rows &&
+			at.col >= side.left &&
+			at.col < side.left + side.width
+		)
+			return true;
+		const focused = this.#surface.focused();
+		if (!focused) return false;
+		return this.#surface.side().some(node => pathTo([node], focused).length > 0);
 	}
 
 	/** Place the rail in the rightmost columns of `rows`, beside the main column. */
@@ -898,7 +1018,7 @@ export class TermBackend {
 			const side = sideRows[row];
 			rows[row] = side === undefined ? base : base + padTo(truncate(side, panel.width, ""), panel.width);
 		}
-		for (const hit of panel.block.hits ?? []) hits.push({ hit, top: hit.row, left: contentWidth });
+		for (const hit of panel.block.hits ?? []) hits.push({ hit, top: 0, left: contentWidth });
 	}
 
 	/** History must be written again: the next frame prepares a replay (a batch not yet written is dropped). */
@@ -1091,6 +1211,7 @@ export class TermBackend {
 		if (this.#search && (flush || !this.#searchable())) this.#closeSearch();
 		if (fullscreenAt !== -1) {
 			this.#leavePointerWindow();
+			this.#sideWindow = undefined;
 			const block = this.#paint(layer[fullscreenAt]!, screenWidth, height);
 			const rows = block.rows.slice(0, height);
 			while (rows.length < height) rows.push("");
@@ -1892,6 +2013,13 @@ export class TermBackend {
 	}
 
 	#onKey(key: KeyEvent): void {
+		if (
+			key.kind !== "release" &&
+			(key.id === "pageUp" || key.id === "pageDown") &&
+			this.#sideOwnsPointer() &&
+			this.#scrollSide((key.id === "pageUp" ? -1 : 1) * Math.max(1, (this.#sideWindow?.rows ?? 1) - 1))
+		)
+			return;
 		const path = this.#focusPath();
 		if (bubbleKey(path, key)) return;
 		const focused = path.at(-1);
@@ -1929,7 +2057,23 @@ export class TermBackend {
 		}
 		const viewportRow = this.#driver.viewportRow ? this.#driver.viewportRow(mouse.row) : mouse.row;
 		if (viewportRow === null) {
+			this.#pointerAt = undefined;
 			this.clearHover();
+			return;
+		}
+		this.#pointerAt = { row: viewportRow, col: mouse.col };
+		const side = this.#sideWindow;
+		if (
+			mouse.action === "press" &&
+			(mouse.button === "wheel-up" || mouse.button === "wheel-down") &&
+			side !== undefined &&
+			viewportRow >= 0 &&
+			viewportRow < side.rows &&
+			mouse.col >= side.left &&
+			mouse.col < side.left + side.width
+		) {
+			const lines = this.#options.wheelLines?.() ?? 0;
+			this.#scrollSide((mouse.button === "wheel-up" ? -1 : 1) * (lines > 0 ? lines : 3));
 			return;
 		}
 		const pointer =
@@ -2009,6 +2153,7 @@ export class TermBackend {
 			next = {
 				node: hit.node,
 				...(hit.item === undefined ? {} : { item: hit.item }),
+				...(hit.tip === undefined ? {} : { tip: hit.tip }),
 				...(act === undefined ? {} : { act }),
 				...(hit.value === undefined ? {} : { value: hit.value }),
 			};
@@ -2018,6 +2163,7 @@ export class TermBackend {
 		if (
 			current?.node === next?.node &&
 			current?.item === next?.item &&
+			current?.tip === next?.tip &&
 			current?.act === next?.act &&
 			current?.value === next?.value
 		)

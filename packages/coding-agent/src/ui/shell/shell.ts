@@ -66,6 +66,7 @@ export interface ShellStartOptions extends Pick<
 	| "copyOnSelect"
 	| "wheelLines"
 	| "scrollbar"
+	| "sideScrollbarBackground"
 	| "exitTranscript"
 	| "spinnerInterval"
 	| "reduceMotion"
@@ -288,6 +289,7 @@ export class Shell {
 			...(options.copyOnSelect ? { copyOnSelect: options.copyOnSelect } : {}),
 			...(options.wheelLines ? { wheelLines: options.wheelLines } : {}),
 			...(options.scrollbar ? { scrollbar: options.scrollbar } : {}),
+			...(options.sideScrollbarBackground ? { sideScrollbarBackground: options.sideScrollbarBackground } : {}),
 			...(options.exitTranscript ? { exitTranscript: options.exitTranscript } : {}),
 			...(options.clear ? { clear: true } : {}),
 			beforeTerminalRenderer: ensureTerminalStylesLoaded,

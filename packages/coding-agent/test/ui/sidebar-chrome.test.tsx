@@ -21,17 +21,19 @@ import {
 } from "../../src/modes/components/sidebar-rail";
 import type { StatusLineSettings } from "../../src/modes/view-model/status-line/types";
 import type { StatusFacts } from "../../src/ui/status/facts";
+import type { TodoPhase } from "../../src/tools/details/todo";
 import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal";
 import { corpusStatusFacts } from "./status/fixture";
 
 let term: ModeTerminal | undefined;
 
 const RAIL_TEXT = "ship the sidebar";
+const DEFAULT_PHASES: readonly TodoPhase[] = [{ name: "Plan", tasks: [{ content: RAIL_TEXT, status: "pending" }] }];
 
-function mountSidebar(frame: ModeTerminal["frame"]): void {
+function mountSidebar(frame: ModeTerminal["frame"], phases: readonly TodoPhase[] = DEFAULT_PHASES): void {
 	const sidebar = new SidebarComponent({
 		session: {
-			getTodoPhases: () => [{ name: "Plan", tasks: [{ content: RAIL_TEXT, status: "pending" }] }],
+			getTodoPhases: () => [...phases],
 		},
 	});
 	const facts = signal<StatusFacts>({
@@ -294,5 +296,91 @@ describe("sidebar chrome", () => {
 		term.mouse({ x: screen[row]!.indexOf("×"), y: row });
 		await term.waitFor(rows => !rows.some(line => line.includes(RAIL_TEXT)));
 		expect(term.screen()[1]).toContain("▸ zeta");
+	});
+
+	it("keeps the todo panel with the rail, hands it to the dock on close, and restores it on reopen", async () => {
+		await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+		const phases: readonly TodoPhase[] = [
+			{ name: "Plan", tasks: [{ content: RAIL_TEXT, status: "pending" }] },
+			{ name: "Next", tasks: [{ content: "second stage task", status: "pending" }] },
+		];
+		term = createModeTerminal({ columns: 130, rows: 24 });
+		term.frame.screen.set("fullscreen");
+		mountSidebar(term.frame, phases);
+		term.frame.hud.todo.phases.set(phases);
+		await term.start();
+		await term.waitFor(rows => rows.some(row => row.includes("Todos")));
+
+		// The header folds the plan open; the second stage's task appears only then.
+		const headerRow = term.screen().findIndex(row => row.includes("Todos"));
+		term.mouse({ x: term.screen()[headerRow]!.indexOf("Todos"), y: headerRow });
+		await term.waitFor(rows => rows.some(row => row.includes("second stage task")));
+
+		// Closing the rail hides its todo panel; the always-mounted dock checklist remains.
+		const closeRow = term.screen().findIndex(row => row.includes("×"));
+		term.mouse({ x: term.screen()[closeRow]!.indexOf("×"), y: closeRow });
+		await term.waitFor(rows => !rows.some(row => row.includes("Todos")));
+		expect(term.screen().join("\n")).toContain("TODO");
+		expect(term.screen().join("\n")).toContain(RAIL_TEXT);
+
+		// Reopening restores the panel in its folded-open state.
+		const reopenRow = term.screen().findIndex(row => row.includes("◫"));
+		term.mouse({ x: term.screen()[reopenRow]!.indexOf("◫"), y: reopenRow });
+		await term.waitFor(rows => rows.some(row => row.includes("Todos")));
+		expect(term.screen().join("\n")).toContain("second stage task");
+		expect(term.screen().join("\n")).not.toContain("TODO");
+	});
+
+	it("reveals a truncated todo's full text on hover", async () => {
+		await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+		const full = "a task whose text is much wider than the thirty-six column rail";
+		term = createModeTerminal({ columns: 130, rows: 24 });
+		term.frame.screen.set("fullscreen");
+		term.frame.shell.setInlineMouse("any");
+		mountSidebar(term.frame, [{ name: "Plan", tasks: [{ content: full, status: "pending" }] }]);
+		await term.start();
+		await term.waitFor(rows => rows.some(row => row.includes("a task whose")));
+		expect(term.screen().join("\n")).toContain("…");
+		expect(term.screen().join("\n")).not.toContain("thirty-six column rail");
+
+		const row = term.screen().findIndex(line => line.includes("a task whose"));
+		term.frame.shell.input({
+			type: "mouse",
+			mouse: { row, col: 100, button: "none", action: "move", mods: [] },
+		});
+		await term.waitFor(rows => rows.join(" ").includes("column rail"));
+		const revealed = term.screen().join(" ");
+		expect(revealed).toContain("column rail");
+		expect(revealed).not.toContain("a task whose text is much w…");
+	});
+
+	it("scrolls a tall todo panel in the rail and paints its scrollbar on the panel", async () => {
+		await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+		const tasks = Array.from({ length: 40 }, (_, index) => ({
+			content: `task ${index}`,
+			status: "pending" as const,
+		}));
+		term = createModeTerminal({ columns: 130, rows: 24 });
+		term.frame.screen.set("fullscreen");
+		mountSidebar(term.frame, [{ name: "Plan", tasks }]);
+		await term.start();
+		await term.waitFor(rows => rows.some(row => row.includes("Todos")));
+
+		// Open every task: the rail is now taller than the pane.
+		const headerRow = term.screen().findIndex(row => row.includes("Todos"));
+		term.mouse({ x: term.screen()[headerRow]!.indexOf("Todos"), y: headerRow });
+		await term.waitFor(rows => rows.some(row => row.includes("task 39")) || rows.some(row => row.includes("task 8")));
+		await term.settle();
+		const full = term.screen();
+		expect(full.join("\n")).not.toContain("task 39");
+		const bar = cell(129, 10);
+		expect(["│", "┃"]).toContain(bar);
+		expect(term.engine.cell(129, 10)?.bg).toEqual({ rgb: panelRgb() });
+
+		for (let step = 0; step < 20; step++) {
+			term.mouse({ x: 120, y: 10, button: "wheel-down", action: "press" });
+		}
+		await term.waitFor(rows => rows.some(row => row.includes("task 39")));
+		expect(term.engine.cell(129, 10)?.bg).toEqual({ rgb: panelRgb() });
 	});
 });

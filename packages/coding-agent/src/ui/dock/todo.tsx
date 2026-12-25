@@ -173,7 +173,13 @@ function taskNode(todo: TodoItem, id: string, matched: boolean): TspTreeNode {
 	const label: TspSpan[] = [{ t: todo.content, s: token }];
 	const notes = todo.notes?.length ?? 0;
 	if (notes > 0) label.push({ t: ` +${notes}`, s: "dim em" });
-	return { id, label, icon: todo.status === "completed" ? "check" : "circle" };
+	return {
+		id,
+		label,
+		icon: todo.status === "completed" ? "check" : "circle",
+		// The rail truncates long rows; the full text stays one hover away.
+		title: todo.content,
+	};
 }
 
 /** The window as tree nodes: stages (open ones with their tasks) and the summary rows. */
@@ -195,6 +201,7 @@ export function todoTreeNodes(view: TodoWindow): TspTreeNode[] {
 			],
 			open: stage.tasks !== undefined,
 			children,
+			title: stage.name,
 		};
 	});
 	if (view.hiddenStages > 0)

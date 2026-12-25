@@ -76,6 +76,7 @@ import { SIDEBAR_WIDTH, type SidebarComponent } from "../components/sidebar";
 import {
 	clampConfiguredWidth,
 	clampSidebarWidth,
+	SIDEBAR_BG,
 	SIDEBAR_RESIZE_ACTION,
 	SIDEBAR_TOGGLE_ACTION,
 	SidebarCorners,
@@ -381,6 +382,7 @@ export class AppFrame {
 			copyOnSelect: this.copyOnSelect,
 			wheelLines: this.wheelLines,
 			scrollbar: this.#scrollbarShown,
+			sideScrollbarBackground: () => SIDEBAR_BG,
 			exitTranscript: this.exitTranscript,
 			fullscreenMouse: this.fullscreenMouse,
 			...(this.#terminal?.clock ? { clock: this.#terminal.clock } : {}),
@@ -840,13 +842,12 @@ export class AppFrame {
 		const hud = this.hud;
 		dock.slot("pendingShell").set(() => <PendingShellRuns runs={this.pendingShellRuns} />);
 		dock.slot("pendingMessages").set(() => <QueuedMessages model={hud.queue} />);
-		// The side rail owns todos and agents while it may show; plain terminals
-		// (and narrow/native-off frames) keep the dock HUDs instead. The start
-		// screen hides the rail itself, so the rail's own HUDs stay out while it
-		// is open rather than stacking over the first screen. The returned
-		// accessor keeps the visibility reactive without rebuilding either node.
+		// The side rail owns todos while it is on screen; closing it (the corner
+		// toggle) returns the always-mounted todo HUD to the dock instead of
+		// making the plan disappear with the rail. The start screen still keeps
+		// the dock HUDs out rather than stacking them over the first screen.
 		const todoHud = <TodoHud model={hud.todo} />;
-		dock.slot("todo").set(() => () => (this.#railShown() ? undefined : todoHud));
+		dock.slot("todo").set(() => () => (this.sidebarVisible() || this.startScreen.active() ? undefined : todoHud));
 		const subagentHud = <SubagentHud model={hud.subagents} />;
 		dock.slot("subagents").set(() => () => (this.#railShown() ? undefined : subagentHud));
 		dock.slot("modelCycle").set(() => <ModelCycleTrack model={hud.modelCycle} />);
