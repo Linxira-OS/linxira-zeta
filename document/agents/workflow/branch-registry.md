@@ -47,11 +47,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `feat/tab-overflow` | feat | L2 `…N`/固定 +/×，L1 MyGo 横向滚动与 + 移出滚动区 | main agent | 2026-12-25 | 整合+CI 后 |
-| `feat/update-chunks` | feat | 构建/自更新 chunk 完整性校验与回滚 | main agent | 2026-12-25 | 整合+CI 后 |
-| `feat/sidebar-scroll` | feat | 侧栏整体垂直滚动 + TODO 收起/关闭 | main agent | 2026-12-25 | 整合+CI 后 |
-| `feat/session-history` | feat | 统一 Session history 四 Tab 页 | main agent | 2026-12-25 | 整合+CI 后 |
-| `feat/session-cleanup-ui` | feat | Resume/Stats 旧会话建议与彻底删除高级动作 | main agent | 2026-12-25 | 整合+CI 后 |
 
 
 
@@ -59,6 +54,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `feat/tab-overflow` | `e7a1ee8ceee` | 2026-12-25 | 并入 main（Tab 溢出：L2 折叠+`…N`、L1 ScrollX 与固定 +；worktree 暂留证据） |
+| `feat/update-chunks` | `2bc603f784c` | 2026-12-25 | 并入 main（dist chunk 引用校验、自更新安装后校验/回滚；worktree 暂留证据） |
+| `feat/sidebar-scroll` | `379577f2d31` | 2026-12-25 | 并入 main（侧栏整体滚动、TODO 折叠、native 288px；worktree 暂留证据） |
+| `feat/session-history` | `3d37edf277d` | 2026-12-25 | 并入 main（Session history 五 Tab 页、`/history`、tree/rewind 语义；worktree 暂留证据） |
+| `feat/session-cleanup-ui` | `d2b40821cdc` | 2026-12-25 | 并入 main（删除保留用量、`purgeUsage`、Resume 建议与 step-up；worktree 暂留证据） |
 | `fix/cwd-mode` | `4c2d05d943d` | 2026-12-24 | 并入 main（ADR-0198：attached `/cd` 与路径点击改为连接会话切换（reattach/新建），standalone 保持工作路径门…）；worktree 已删，本地分支已删 |
 | `fix/ui-start-footer` | `4c2d05d943d` | 2026-12-24 | 并入 main（起始页隐藏滚动条/侧边栏；回答页脚单 copy 图标 + 右侧 branch Fork…）；worktree 已删，本地分支已删 |
 | `fix/stats-unpriced` | `4c2d05d943d` | 2026-12-24 | 并入 main（缺失 catalog 价格时标记 unpriced，不再静默 $0…）；worktree 已删，本地分支已删 |
