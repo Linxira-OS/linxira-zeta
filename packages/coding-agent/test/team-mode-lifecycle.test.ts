@@ -302,6 +302,7 @@ describe("Team mode lifecycle", () => {
 		});
 		await harness.session.flushToDisk();
 		const before = harness.session.sessionManager.getSessionFile();
+		const beforeScope = currentTeamScope(harness.session);
 		const segmented = harness.session.sessionManager.segmentAfterCompaction();
 		expect(segmented).toBeDefined();
 		expect(segmented).not.toBe(before);
@@ -310,6 +311,13 @@ describe("Team mode lifecycle", () => {
 		expect(harness.session.getTeamModeState()).toBeUndefined();
 		expect(harness.mode.teamModeEnabled).toBe(false);
 		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(isActiveTeamScope(beforeScope)).toBe(false);
 	});
 
 	it("persists worker tombstones after segment rotation and exits Team mode", async () => {
@@ -506,6 +514,59 @@ describe("Team mode lifecycle", () => {
 		expect(registry.hasFailedModeExit(scope)).toBe(false);
 	});
 
+	it("retries a failed Team exit after a segment rotation instead of leaking the worker", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const manager = harness.session.sessionManager;
+		const parentFile = manager.getSessionFile();
+		if (!parentFile) throw new Error("Expected a Team parent session file");
+		const parentSessionId = manager.getSessionId();
+		const workerDir = parentFile.slice(0, -6);
+		await Bun.write(path.join(workerDir, ".probe"), "");
+		const childManager = SessionManager.create(tempDir.path(), workerDir);
+		const childFile = childManager.getSessionFile();
+		if (!childFile) throw new Error("Expected a worker session file");
+		await childManager.ensureOnDisk();
+		await childManager.close();
+		const workerId = path.basename(childFile, ".jsonl");
+		const registry = VibeSessionRegistry.global();
+		registry.registerRecordForTests({
+			id: workerId,
+			ownerId: "Main",
+			parentSessionId,
+			parentSessionFile: parentFile,
+			childSessionFile: childFile,
+			state: "running",
+		});
+		const scope = { ownerId: "Main", parentSessionId, parentSessionFile: parentFile };
+
+		vi.spyOn(manager, "appendEntriesAtomically").mockRejectedValueOnce(new Error("tombstone write failed"));
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(registry.hasFailedModeExit(scope)).toBe(true);
+		expect(registry.view(scope).find(worker => worker.id === workerId)?.state).toBe("running");
+
+		// A compaction after the failed exit rotates the transcript; the failed
+		// teardown is anchored to the conversation, not to the mutable file, so
+		// re-entry must still retry it against the new segment.
+		const rotated = manager.segmentAfterCompaction();
+		expect(rotated).toBeDefined();
+		expect(rotated).not.toBe(parentFile);
+
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(registry.hasFailedModeExit(scope)).toBe(false);
+		expect(registry.view(scope).find(worker => worker.id === workerId)?.state).toBe("dead");
+		const tombstone = manager.getEntries().find(entry => {
+			if (entry.type !== "custom" || entry.customType !== "vibe-session-lifecycle") return false;
+			const data = entry.data as { action?: string; id?: string; reason?: string } | undefined;
+			return data?.action === "tombstone" && data.id === workerId && data.reason === "mode-exit";
+		});
+		expect(tombstone).toBeDefined();
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(manager.buildSessionContext().mode).toBe("none");
+	});
+
 	it("defers compaction segment rotation until Team mode exits and rotates afterwards", async () => {
 		const manager = await makeManager();
 		journalTeam(manager);
@@ -588,6 +649,136 @@ describe("Team mode lifecycle", () => {
 		}
 	});
 
+	it("rotates the deferred segment after a failed Team exit and retries the teardown on re-entry", async () => {
+		const manager = await makeManager();
+		journalTeam(manager);
+		for (let index = 0; index < 3; index++) {
+			manager.appendMessage({
+				role: "user",
+				content: [{ type: "text", text: `team failed-exit ${index}` }],
+				timestamp: Date.now() + index * 2,
+			});
+			manager.appendMessage({
+				role: "assistant",
+				content: [{ type: "text", text: `team failed-exit answer ${index}` }],
+				api: "anthropic-messages",
+				provider: "anthropic",
+				model: "claude-sonnet-4-5",
+				usage: {
+					input: 1,
+					output: 1,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 2,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: Date.now() + index * 2 + 1,
+			});
+		}
+		await manager.flush();
+		const extensionRunner = {
+			hasHandlers: (type: string) => type === "session_before_compact",
+			emit: async (event: { type: string; preparation?: { firstKeptEntryId?: string; tokensBefore?: number } }) => {
+				if (event.type !== "session_before_compact" || !event.preparation) return undefined;
+				return {
+					compaction: {
+						summary: "compacted before failed Team exit",
+						firstKeptEntryId: event.preparation.firstKeptEntryId,
+						tokensBefore: event.preparation.tokensBefore,
+					},
+				};
+			},
+			emitBeforeAgentStart: async () => undefined,
+		};
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected claude-sonnet-4-5 in the bundled model catalog");
+		const compactionSettings = Settings.isolated({ "compaction.keepRecentTokens": 1 });
+		const toolSession: ToolSession = {
+			cwd: tempDir.path(),
+			hasUI: false,
+			getSessionFile: () => manager.getSessionFile() ?? null,
+			getSessionSpawns: () => "*",
+			settings: compactionSettings,
+		};
+		const tools = await createTools(toolSession, ["read", "edit", "write", "bash", "todo", "tracking_update"]);
+		const session = new AgentSession({
+			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools } }),
+			sessionManager: manager,
+			settings: compactionSettings,
+			modelRegistry,
+			toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+			builtInToolNames: tools.map(tool => tool.name),
+			createVibeTools: () => createVibeTools(toolSession),
+			createTeamTools: () => createTeamTools(toolSession),
+			extensionRunner: extensionRunner as never,
+		});
+		session.subscribe(() => {});
+		try {
+			await session.enterTeamMode();
+			expect(session.getTeamModeState()).toEqual({ enabled: true });
+			const before = manager.getSessionFile();
+			if (!before) throw new Error("Expected a Team parent session file");
+			const parentSessionId = manager.getSessionId();
+			const workerDir = before.slice(0, -6);
+			await Bun.write(path.join(workerDir, ".probe"), "");
+			const childManager = SessionManager.create(tempDir.path(), workerDir);
+			const childFile = childManager.getSessionFile();
+			if (!childFile) throw new Error("Expected a worker session file");
+			await childManager.ensureOnDisk();
+			await childManager.close();
+			const workerId = path.basename(childFile, ".jsonl");
+			const registry = VibeSessionRegistry.global();
+			registry.registerRecordForTests({
+				id: workerId,
+				ownerId: "Main",
+				parentSessionId,
+				parentSessionFile: before,
+				childSessionFile: childFile,
+				state: "running",
+			});
+			const scope = { ownerId: "Main", parentSessionId, parentSessionFile: before };
+
+			await session.compact();
+			expect(manager.getSessionFile()).toBe(before);
+			vi.spyOn(manager, "appendEntriesAtomically").mockRejectedValueOnce(new Error("tombstone write failed"));
+			await expect(session.exitTeamMode()).rejects.toThrow("tombstone write failed");
+
+			expect(session.getTeamModeState()).toBeUndefined();
+			const rotated = manager.getSessionFile();
+			expect(rotated).not.toBe(before);
+			expect(manager.buildSessionContext().mode).toBe("none");
+			expect(registry.hasFailedModeExit(scope)).toBe(true);
+
+			await session.enterTeamMode();
+			expect(session.getTeamModeState()).toEqual({ enabled: true });
+			expect(registry.hasFailedModeExit(scope)).toBe(false);
+			expect(registry.view(scope).find(worker => worker.id === workerId)?.state).toBe("dead");
+			const tombstone = manager.getEntries().find(entry => {
+				if (entry.type !== "custom" || entry.customType !== "vibe-session-lifecycle") return false;
+				const data = entry.data as { action?: string; id?: string; reason?: string } | undefined;
+				return data?.action === "tombstone" && data.id === workerId && data.reason === "mode-exit";
+			});
+			expect(tombstone).toBeDefined();
+			await session.exitTeamMode();
+			expect(manager.buildSessionContext().mode).toBe("none");
+		} finally {
+			await session.dispose();
+		}
+	});
+
+	it("persists one mode_change none per Team exit", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const manager = harness.session.sessionManager;
+		const countNone = () =>
+			manager.getEntries().filter(entry => entry.type === "mode_change" && entry.mode === "none").length;
+		const before = countNone();
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(countNone() - before).toBe(1);
+	});
+
 	it("exits Vibe mode after a committed compaction rotates the transcript segment", async () => {
 		harness = await startHarness(await makeManager());
 		await harness.mode.handleVibeModeCommand();
@@ -619,6 +810,76 @@ describe("Team mode lifecycle", () => {
 		expect(harness.mode.vibeModeEnabled).toBe(false);
 		expect(harness.session.getVibeModeState()).toBeUndefined();
 		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+	});
+
+	it("tombstones a Vibe worker after a segment rotation and writes one mode exit", async () => {
+		harness = await startHarness(await makeManager());
+		await harness.mode.handleVibeModeCommand();
+		expect(harness.mode.vibeModeEnabled).toBe(true);
+		const manager = harness.session.sessionManager;
+		const parentFile = manager.getSessionFile();
+		if (!parentFile) throw new Error("Expected a Vibe parent session file");
+		const parentSessionId = manager.getSessionId();
+		const workerDir = parentFile.slice(0, -6);
+		await Bun.write(path.join(workerDir, ".probe"), "");
+		const childManager = SessionManager.create(tempDir.path(), workerDir);
+		const childFile = childManager.getSessionFile();
+		if (!childFile) throw new Error("Expected a worker session file");
+		await childManager.ensureOnDisk();
+		await childManager.close();
+		const workerId = path.basename(childFile, ".jsonl");
+		const registry = VibeSessionRegistry.global();
+		registry.registerRecordForTests({
+			id: workerId,
+			ownerId: "Main",
+			parentSessionId,
+			parentSessionFile: parentFile,
+			childSessionFile: childFile,
+			state: "running",
+		});
+		manager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "vibe worker work" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const before = manager.getSessionFile();
+		expect(manager.segmentAfterCompaction()).not.toBe(before);
+		const noneBefore = manager
+			.getEntries()
+			.filter(entry => entry.type === "mode_change" && entry.mode === "none").length;
+
+		await expect(harness.mode.handleVibeModeCommand()).resolves.toBe(false);
+		expect(harness.session.getVibeModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(manager.buildSessionContext().mode).toBe("none");
+		expect(
+			registry
+				.view({ ownerId: "Main", parentSessionId, parentSessionFile: parentFile })
+				.find(worker => worker.id === workerId)?.state,
+		).toBe("dead");
+		const tombstones = manager.getEntries().filter(entry => {
+			if (entry.type !== "custom" || entry.customType !== "vibe-session-lifecycle") return false;
+			const data = entry.data as { action?: string; id?: string; reason?: string } | undefined;
+			return data?.action === "tombstone" && data.id === workerId && data.reason === "mode-exit";
+		});
+		expect(tombstones).toHaveLength(1);
+		expect(
+			manager.getEntries().filter(entry => entry.type === "mode_change" && entry.mode === "none").length -
+				noneBefore,
+		).toBe(1);
 	});
 
 	it("re-anchors Team mode after a whole-session fork so /team off persists on the new session", async () => {

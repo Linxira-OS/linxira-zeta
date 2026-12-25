@@ -3482,7 +3482,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		if (this.isStreaming) await this.sendTeamModeContext({ deliverAs: "steer" });
-		if (options.persistModeChange !== false) {
+		// A restore entry normally trusts the journal entry it was resumed from,
+		// but the failed-exit retry above may have just written `none` while the
+		// session re-entered Team. Keep the transcript matching the live mode.
+		if (options.persistModeChange !== false || this.#lastJournaledMode() !== "team") {
 			// Record the applied identity layers in the journal (ADR-0092): a
 			// resumed session and an audit can see which persona/profile versions
 			// assembled this main, and an older transcript without the field stays
@@ -3701,6 +3704,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		);
 	}
 
+	/** Last `mode_change` journaled on the active branch, if the transcript has one. */
+	#lastJournaledMode(): string | undefined {
+		const branch = this.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry.type === "mode_change") return entry.mode;
+		}
+		return undefined;
+	}
+
 	/** Exit Team mode, stop its workers and restore the previous tool set. */
 	async exitTeamMode(): Promise<void> {
 		if (!this.#teamModeEnabled) return;
@@ -3795,10 +3808,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						recordFailure("Team mode exit: failed to restore board override", error);
 					}
 					if (ownsTeam || !transcriptIsSource) {
-						try {
-							this.sessionManager.appendModeChange("none");
-						} catch (error) {
-							recordFailure("Team mode exit: failed to persist mode exit", error);
+						// killAll persists the mode exit atomically with the tombstones;
+						// when it threw before doing so this is the fallback that keeps the
+						// transcript honest. Never append a second `none`.
+						if (this.#lastJournaledMode() !== "none") {
+							try {
+								this.sessionManager.appendModeChange("none");
+							} catch (error) {
+								recordFailure("Team mode exit: failed to persist mode exit", error);
+							}
 						}
 					}
 					if (scope) {
@@ -3818,15 +3836,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 							}
 						}
 					}
-					// A failed teardown stays keyed to the transcript file for retry on
-					// re-entry; rotating the deferred segment now would move the parent
-					// file out from under that failed-exit scope.
-					if (!teardownFailed) {
-						try {
-							this.#flushDeferredCompactionSegment();
-						} catch (error) {
-							recordFailure("Team mode exit: failed to flush deferred compaction segment", error);
-						}
+					// Segment rotation is safe even after a failed teardown: the
+					// registry keys a pending mode exit and its workers to the canonical
+					// conversation, so re-entry retries them against the rotated
+					// segment instead of stranding the session on a superseded file.
+					try {
+						this.#flushDeferredCompactionSegment();
+					} catch (error) {
+						recordFailure("Team mode exit: failed to flush deferred compaction segment", error);
 					}
 				}
 			});
