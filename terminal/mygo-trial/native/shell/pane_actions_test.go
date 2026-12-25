@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -176,12 +177,77 @@ func TestPaneContextMenuOffersLayoutActions(t *testing.T) {
 	if err := tt.RightClick("LeftPane"); err != nil {
 		t.Fatalf("right-click pane: %v", err)
 	}
-	for _, want := range []string{"Split Right", "Split Down", "Magnify Pane", "Close Pane"} {
+	for _, want := range []string{"Split Up", "Split Down", "Split Left", "Split Right", "Magnify Pane", "Close Pane"} {
 		if !tt.HasText(want) {
 			t.Fatalf("pane menu missing %q; texts=%v", want, tt.Texts())
 		}
 	}
+	prevY := float32(-1)
+	for _, label := range []string{"Split Up", "Split Down", "Split Left", "Split Right"} {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("pane menu split %q missing: %v", label, tt.Texts())
+		}
+		if prevY >= 0 && rect.Y < prevY {
+			t.Errorf("pane menu split %q out of order: y=%v below %v", label, rect.Y, prevY)
+		}
+		prevY = rect.Y
+	}
 	app.Close()
+}
+
+func TestPaneContextMenuSplitActions(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "createblock" {
+			return "block:new-1", nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	snap := testSnapshot("notes", map[string]any{"title": "LeftPane"})
+	snap.Layout = &wavesrv.LayoutState{RootNode: &wavesrv.LayoutNode{
+		ID: "root", FlexDirection: "row", Size: 10,
+		Children: []*wavesrv.LayoutNode{
+			{ID: "n1", Data: &wavesrv.LayoutData{BlockID: "block-1"}},
+			{ID: "n2", Data: &wavesrv.LayoutData{BlockID: "block-2"}},
+		},
+	}}
+	snap.Blocks["block-2"] = &wavesrv.Block{OID: "block-2", Meta: map[string]any{"view": "notes", "title": "RightPane"}}
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 900, 600)
+	defer tt.Close()
+	tt.Frame()
+
+	for _, tc := range []struct{ label, action string }{
+		{"Split Up", "splitup"},
+		{"Split Down", "splitdown"},
+		{"Split Left", "splitleft"},
+		{"Split Right", "splitright"},
+	} {
+		if err := tt.RightClick("LeftPane"); err != nil {
+			t.Fatalf("right-click pane for %s: %v", tc.label, err)
+		}
+		if !tt.HasText(tc.label) {
+			t.Fatalf("pane menu missing %q: %v", tc.label, tt.Texts())
+		}
+		before := len(fake.callsOf("createblock"))
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatalf("choose %s: %v", tc.label, err)
+		}
+		waitForShellTest(t, tc.label+" createblock", func() bool {
+			return len(fake.callsOf("createblock")) > before
+		})
+		payload := decodeCreateBlockCall(t, fake.callsOf("createblock")[before].Data)
+		if payload.TabID != "tab-1" || payload.TargetBlockID != "block-1" || payload.TargetAction != tc.action {
+			t.Fatalf("menu %s split = tab %q block %q action %q, want tab-1 block-1 %q",
+				tc.label, payload.TabID, payload.TargetBlockID, payload.TargetAction, tc.action)
+		}
+		tt.Frame()
+	}
 }
 
 func TestMagnifyShortcutRendersOnlyFocusedLeaf(t *testing.T) {

@@ -117,6 +117,8 @@ const (
 	ChromeNewBlock               Key = "chrome.newBlock"
 	ChromeSplitRight             Key = "chrome.splitRight"
 	ChromeSplitDown              Key = "chrome.splitDown"
+	ChromeSplitLeft              Key = "chrome.splitLeft"
+	ChromeSplitUp                Key = "chrome.splitUp"
 	ChromeUnmagnifyPane          Key = "chrome.unmagnifyPane"
 	ChromeMoveTabToNewWindow     Key = "chrome.moveTabToNewWindow"
 	ChromeMovePaneTabToNewWindow Key = "chrome.movePaneTabToNewWindow"
@@ -546,6 +548,8 @@ var catalog = map[string]map[Key]string{
 		ChromeNewBlock:               "New block",
 		ChromeSplitRight:             "Split Right",
 		ChromeSplitDown:              "Split Down",
+		ChromeSplitLeft:              "Split Left",
+		ChromeSplitUp:                "Split Up",
 		ChromeUnmagnifyPane:          "Unmagnify Pane",
 		ChromeMoveTabToNewWindow:     "Move tab to new window",
 		ChromeMovePaneTabToNewWindow: "Move pane tab to new window",
@@ -958,6 +962,8 @@ var catalog = map[string]map[Key]string{
 		ChromeNewBlock:               "新建区块",
 		ChromeSplitRight:             "向右拆分",
 		ChromeSplitDown:              "向下拆分",
+		ChromeSplitLeft:              "向左拆分",
+		ChromeSplitUp:                "向上拆分",
 		ChromeUnmagnifyPane:          "还原窗格",
 		ChromeMoveTabToNewWindow:     "将标签页移到新窗口",
 		ChromeMovePaneTabToNewWindow: "将窗格标签页移到新窗口",
