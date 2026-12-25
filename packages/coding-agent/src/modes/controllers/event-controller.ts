@@ -249,9 +249,9 @@ export class EventController {
 	#closedReadGroups = new Set<PendingTool>();
 	/** Edit-like cards still computing the diff preview an approval dialog waits for, by call id. */
 	#previewPending = new Map<string, PromiseWithResolvers<void>>();
-	/** Timestamp of the current turn's user prompt; drives the turn footer's prompt→yield delta. */
+	/** Timestamp of the current turn's user prompt; the turn summary starts here. */
 	#turnStartedAt: number | undefined = undefined;
-	/** The running turn's token and cost totals, shown in the footer under its last answer. */
+	/** The running turn's token and cost totals (the footer's presence marks the turn's end). */
 	readonly #turnUsage = new TurnUsageTally();
 	/** When the last completed run ended; stale `#turnStartedAt` anchors are cleared against it. */
 	#lastAgentEndAt: number | undefined = undefined;

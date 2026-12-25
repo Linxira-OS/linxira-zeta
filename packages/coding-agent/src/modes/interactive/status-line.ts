@@ -237,14 +237,6 @@ export class SessionStatusLine implements StatusLineModel {
 		return this.#tokensPerSecond(this.#modes());
 	});
 
-	/** The composer's live meter, independent of whether any status-bar segment changed. */
-	readonly composerRate = computed(() => {
-		this.#revision();
-		this.#streamRevision();
-		this.#clock();
-		const rate = this.#session.tokenRate.rate();
-		return rate === null ? undefined : Math.round(rate * 10) / 10;
-	});
 	// Compaction boundaries depend on capacity, not on the growing token count.
 	readonly #contextWindow = computed(() => this.#context().window);
 	readonly #boundaries = computed(() => {

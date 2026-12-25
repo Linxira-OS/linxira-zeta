@@ -7,7 +7,7 @@
  *   `assistantMessageText` when the theme sets it.
  * - Thinking: italic Markdown in `thinkingText`, set off from what follows
  *   by a blank row. Hidden thinking draws nothing; while it streams, a
- *   pulsing `✻ Thinking` line (with tokens and speed when known) follows
+ *   pulsing `✻ Thinking` line (with its token count when known) follows
  *   the reply.
  * - Images: drawn one cell in where the terminal draws images, else
  *   `[Image: mime]` in `toolOutput`; after a blank row (tool-result images
@@ -17,7 +17,7 @@
  *   (hidden while the same error is pinned and collapsed); the abort label;
  *   or the recovered-retry note, each after a blank row.
  * - Markers draw as dividers; the rewound tag is native-only. The turn
- *   footer (`⧉ · 12.4s · 19K tok this turn`) paints on both surfaces.
+ *   footer (`⧉ · ⑂`) paints on both surfaces.
  * - While a block streams, the rows before it and its finished head are
  *   reported stable.
  */
@@ -31,23 +31,21 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@linxiraos/pi-tui/text/markdown/index";
-import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { padTo, replaceTabs, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
 import { expandKeyLabel } from "../../keys/hints";
-import { hexFg, paddedText, propsOf, termOf } from "./fill";
+import { paddedText, propsOf, termOf } from "./fill";
 import { imageLink } from "../tools/file-common";
 
 /** Facets of the hidden-thinking pulse. */
 const PULSE_FRAMES = ["✻", "✼", "❉", "❊", "✺", "✹", "✸", "✶"] as const;
 /** Mean dwell of a pulse frame (ms). */
 const PULSE_FRAME_MS = 150;
-/** Speed (tok/s) at which the speed badge reaches the full accent. */
-const SPEED_MAX = 200;
 
 interface AssistantTerm {
-	thinkingDots?: { tokens: number; rate: number };
+	thinkingDots?: { tokens: number };
 }
 
 interface ProseTerm {
@@ -169,56 +167,30 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 	return frame;
 }
 
-function pulseRow(cx: PaintContext, dots: { tokens: number; rate: number }): string {
+function pulseRow(cx: PaintContext, dots: { tokens: number }): string {
 	const theme = cx.theme;
 	const frame = cx.reduceMotion ? 0 : Math.floor(cx.now() / PULSE_FRAME_MS) % PULSE_FRAMES.length;
 	let row = `${" ".repeat(terminalPaddingX())}${theme.fg("thinkingText", PULSE_FRAMES[frame]!)}${theme.fg("muted", " Thinking")}`;
-	if (dots.rate >= 0.05) {
-		const rate = Math.min(SPEED_MAX, dots.rate);
-		if (dots.tokens > 0) row += theme.fg("dim", ` · ${formatNumber(dots.tokens)}`);
-		const text = ` · ${rate.toFixed(1)} toks/s`;
-		// Dim at rest, brightening toward the accent as the stream speeds up (eased so mid speeds already tint).
-		row +=
-			theme.depth === "truecolor"
-				? hexFg(mixHex(theme.hex("dim"), theme.hex("accent"), Math.sqrt(rate / SPEED_MAX)), text)
-				: theme.fg("muted", text);
-	}
+	if (dots.tokens > 0) row += theme.fg("dim", ` · ${formatNumber(dots.tokens)}`);
 	return row;
 }
 
-/** `from` moved `share` of the way to `to` (both `#rrggbb`). */
-function mixHex(from: string, to: string, share: number): string {
-	const a = Number.parseInt(from.slice(1), 16);
-	const b = Number.parseInt(to.slice(1), 16);
-	let out = 0;
-	for (const shift of [16, 8, 0]) {
-		const x = (a >> shift) & 255;
-		const y = (b >> shift) & 255;
-		out |= Math.round(x + (y - x) * share) << shift;
-	}
-	return `#${out.toString(16).padStart(6, "0")}`;
-}
-
 /**
- * The turn footer: one row with Copy leading, its metrics centered between the
- * glyphs, then Fork at the row's end. Both surfaces show it; this is the
- * terminal painter, which composes the glyph/text gaps itself.
+ * The turn footer: one row with Copy leading and Fork at the row's end. Both
+ * surfaces show it; this is the terminal painter, which composes the glyph gap
+ * itself.
  */
 function turnUsageRows(cx: PaintContext, node: UiNode): Block {
 	const children = node.children();
 	const roleOf = (child: UiNode): string | undefined => propsOf<{ role?: string }>(child).role;
 	const copy = children.find(child => roleOf(child) === "zeta.turn.copy");
 	const fork = children.find(child => roleOf(child) === "zeta.turn.fork");
-	const text = children.find(child => child.kind === "text");
-	const textProps = text === undefined ? {} : propsOf<{ text?: string; spans?: readonly { t: string }[] }>(text);
-	const metrics = textProps.spans?.map(span => span.t).join("") ?? textProps.text ?? "";
 	const glyphOf = (child: UiNode | undefined, fallback: string): string =>
 		child === undefined ? "" : cx.theme.symbols.icon(propsOf<{ name?: string }>(child).name ?? fallback);
 	const copyGlyph = glyphOf(copy, "copy");
 	const forkGlyph = glyphOf(fork, "fork");
-	if (copyGlyph === "" && forkGlyph === "" && metrics === "") return { rows: [] };
+	if (copyGlyph === "" && forkGlyph === "") return { rows: [] };
 	const paddingX = terminalPaddingX();
-	const inner = Math.max(1, cx.width - paddingX * 2);
 	const paintGlyph = (child: UiNode | undefined, glyph: string): string => {
 		if (glyph === "") return "";
 		const painted = cx.theme.fg("text", glyph);
@@ -227,13 +199,9 @@ function turnUsageRows(cx: PaintContext, node: UiNode): Block {
 	const leadText = paintGlyph(copy, copyGlyph);
 	const tailText = paintGlyph(fork, forkGlyph);
 	const leadWidth = visibleWidth(leadText);
-	const tailWidth = visibleWidth(tailText);
-	const gaps = (leadText === "" ? 0 : 1) + (tailText === "" ? 0 : 1);
-	const room = Math.max(0, inner - leadWidth - tailWidth - gaps);
-	const body = metrics === "" ? "" : truncate(metrics, room, "");
-	const parts = [leadText, body === "" ? "" : cx.theme.fg("dim", body), tailText].filter(part => part !== "");
-	// One compact run: Copy, then the metrics, then Fork. No space-between:
-	// a full-width row left a dead gap between the numbers and either glyph.
+	const parts = [leadText, tailText].filter(part => part !== "");
+	// One compact run: Copy, then Fork. No space-between: a full-width row left
+	// a dead gap between the glyphs.
 	const row = padTo(`${" ".repeat(paddingX)}${parts.join(" ")}`, cx.width);
 	const hits: Hit[] = [];
 	let col = paddingX;
@@ -241,9 +209,10 @@ function turnUsageRows(cx: PaintContext, node: UiNode): Block {
 		hits.push({ row: 0, col, width: leadWidth, height: 1, node: copy, act: "copy-answer" });
 		col += leadWidth + 1;
 	}
-	if (body !== "") col += visibleWidth(cx.theme.fg("dim", body)) + 1;
-	if (fork !== undefined && tailText !== "")
+	if (fork !== undefined && tailText !== "") {
+		const tailWidth = visibleWidth(tailText);
 		hits.push({ row: 0, col, width: tailWidth, height: 1, node: fork, act: "fork-turn" });
+	}
 	return { rows: [row], ...(hits.length > 0 ? { hits } : {}) };
 }
 

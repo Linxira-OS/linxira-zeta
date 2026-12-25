@@ -21,12 +21,12 @@ import { displaceableBy } from "@linxiraos/zeta/modes/utils/displaceable";
 import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
 import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
 import type { SessionContext } from "@linxiraos/zeta/session/session-context";
-import { isSettled } from "@linxiraos/pi-tui";
+import { isSettled, untrack, type UiNode } from "@linxiraos/pi-tui";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
-import { contextDisplay, createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
+import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
 
 type JobStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -135,6 +135,13 @@ async function run(
 
 const shown = (fixture: Fixture, tool: PendingTool) => fixture.ctx.shell.transcript.blocks().includes(tool.block);
 
+/** Every `zeta.turn.usage` node in the transcript (the icon-only turn footer). */
+function turnFooters(ctx: InteractiveModeContext): number {
+	const walk = (node: UiNode): number =>
+		(node.props().role === "zeta.turn.usage" ? 1 : 0) + node.children().reduce((sum, child) => sum + walk(child), 0);
+	return untrack(() => ctx.shell.transcript.blocks().reduce((sum, block) => sum + walk(block.node), 0));
+}
+
 /** The plain theme with struck text marked `~text~` (the plain one draws it unstyled). */
 const STRIKE_THEME: Theme = {
 	...PLAIN_THEME,
@@ -240,7 +247,6 @@ describe("wait and todo displacement", () => {
 	});
 
 	it("displaces a waiting poll across an intervening assistant turn, whose footer still lands", async () => {
-		contextDisplay(fixture.ctx).showTokenUsage.set(true);
 		const first = await run(fixture, "t1", "wait", {}, pollResult(["running", "running"]));
 		const message = assistantCalls([], 4242);
 		await fixture.controller.handleEvent({ type: "message_start", message });
@@ -251,7 +257,7 @@ describe("wait and todo displacement", () => {
 		expect(shown(fixture, second)).toBe(true);
 		const rows = renderTranscript(fixture.ctx);
 		expect(rows.filter(row => row.includes("waiting on"))).toHaveLength(1);
-		expect(rows.filter(row => row.includes("4.2K tok this turn"))).toHaveLength(1);
+		expect(turnFooters(fixture.ctx)).toBe(1);
 	});
 
 	it("seals the waiting poll in place when a different tool runs next", async () => {
@@ -545,16 +551,12 @@ describe("#12248 completed wait turn replay", () => {
 			assistantCalls([{ id: "w2", name: "wait", arguments: {} }], 2121),
 			toolResult("w2", "wait", pollResult(["running"])),
 		];
-		const { ctx, helpers } = replayContext({
-			settings: Settings.isolated({ "display.showTokenUsage": true }),
-		});
+		const { ctx, helpers } = replayContext();
 		helpers.renderSessionContext({ messages } as SessionContext);
 
 		const rows = renderTranscript(ctx);
 		expect(rows.filter(row => row.includes("waiting on"))).toHaveLength(1);
-		for (const label of ["4.2K tok this turn", "2.1K tok this turn"]) {
-			expect(rows.filter(row => row.includes(label))).toHaveLength(1);
-		}
+		expect(turnFooters(ctx)).toBe(2);
 	});
 });
 

@@ -31,7 +31,7 @@ describe("credential settings", () => {
 
 	it("does not sweep ordinary settings into the credential set", () => {
 		// Token-budget settings read like credentials by name but are plain numbers.
-		for (const path of ["compaction.thresholdTokens", "display.showTokenUsage", "autoResume"] as const) {
+		for (const path of ["compaction.thresholdTokens", "display.cacheMissMarker", "autoResume"] as const) {
 			expect(lookup(path)?.isCredential).toBe(false);
 		}
 	});

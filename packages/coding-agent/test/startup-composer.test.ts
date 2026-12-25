@@ -33,7 +33,6 @@ import { assistantMsg, createTestSession, userMsg } from "./utilities";
 import {
 	cfgAutocompleteMaxVisible,
 	cfgComposerShape,
-	cfgComposerTokenRate,
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
@@ -683,10 +682,7 @@ describe("startup prepaint frame", () => {
 		}
 	});
 
-	it("hands a natively drawn predicted bar to the live one with the rate readout on", async () => {
-		// Tern mirrors the bar's slots the moment they change: the rate readout reads the viewed
-		// session while the mode is still being built.
-		cfgComposerTokenRate.set(settings, true);
+	it("hands a natively drawn predicted bar to the live one", async () => {
 		const lease = await prepaint({
 			tern: true,
 			status: {

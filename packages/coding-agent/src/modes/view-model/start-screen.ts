@@ -81,8 +81,6 @@ export type StartScreenLook = {
 		readonly label: string;
 		readonly window?: string;
 	};
-	/** Whether the terminal look should wrap the composer in its own card. */
-	readonly framed: boolean;
 	readonly model?: string;
 	readonly effort?: string;
 	readonly mode?: string;

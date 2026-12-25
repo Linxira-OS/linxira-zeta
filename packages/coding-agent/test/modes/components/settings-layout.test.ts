@@ -89,11 +89,11 @@ describe("settings layout", () => {
 
 	it("offers every composer shape in the composer.shape menu", () => {
 		const term = mountSettingsWindow();
-		term.type("composer shape");
+		term.type("editor bar shape");
 		// Open the composer.shape menu
 		term.press("enter");
 		const rendered = settingsScreen(term);
-		expect(rendered).toContain("Composer Shape");
+		expect(rendered).toContain("Editor bar shape");
 		expect(rendered).toContain("Rounded Box");
 		expect(rendered).toContain("Claude Code");
 	});

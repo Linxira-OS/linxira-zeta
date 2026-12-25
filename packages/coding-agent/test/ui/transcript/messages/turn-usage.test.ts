@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import type { AssistantMessage, Usage } from "@linxiraos/pi-ai";
-import { formatTurnUsage } from "../../../../src/ui/transcript/messages/assistant-message";
 import { TurnUsageTally } from "../../../../src/modes/view-model/overlays/usage-row";
 import { formatUsdCost } from "../../../../src/utils/cost-format";
 
@@ -38,13 +37,6 @@ describe("precise turn cost display", () => {
 		expect(formatUsdCost(1.234)).toBe("$1.23");
 		expect(formatUsdCost(0.00001)).toBe("<$0.0001");
 		expect(formatUsdCost(0)).toBeUndefined();
-	});
-
-	it("shows the same sub-cent value in the turn footer text and title", () => {
-		const formatted = formatTurnUsage({ elapsedMs: 1200, input: 100, output: 20, cost: 0.0034, requests: 1 });
-		expect(formatted.text).toContain("$0.0034 this turn");
-		expect(formatted.title).toContain("$0.0034");
-		expect(formatted.text).not.toContain("<$0.01");
 	});
 });
 

@@ -1,10 +1,10 @@
 /**
  * Terminal look of the OpenCode-style start screen (`col` role
- * `zeta.start.screen`): a centered gradient lockup, a centered composer card
- * (the live composer node, padded to a comfortable width with its model/mode
- * row), shortcut hints, an optional status line, and a bottom row with the
- * clickable working directory on the left and version/update button on the
- * right.
+ * `zeta.start.screen`): a centered gradient lockup, the live composer node in
+ * the selected editor-bar shape (padded to a comfortable width, with its
+ * model/mode row under it), shortcut hints, an optional status line, and a
+ * bottom row with the clickable working directory on the left and
+ * version/update button on the right.
  */
 import { tuiText, type UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
@@ -231,24 +231,11 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const versionRow = spaces(versionIndent) + versionPainted;
 
 	const meta = metaLine(theme, look, cx.hovered(node)?.act);
-	const framed = look.framed && cardWidth >= 12 && composer !== undefined;
-	const innerWidth = framed ? Math.max(1, cardWidth - 4) : cardWidth;
-	const composerBlock = composer ? cx.paint(composer, innerWidth) : EMPTY_BLOCK;
+	// The composer draws its selected shape's own chrome; no extra card goes around it.
+	const composerBlock = composer ? cx.paint(composer, cardWidth) : EMPTY_BLOCK;
 	const composerRows = composerBlock.rows.length > 0 ? [...composerBlock.rows] : [""];
-	let cardRows: string[];
-	let contentOffsetRow = 0;
-	let contentOffsetCol = left;
-	if (framed) {
-		const cardContent = [...composerRows];
-		if (meta.text) cardContent.push(centeredLine(meta.text, innerWidth));
-		const framedRows = frameCard(theme, cardContent, cardWidth, innerWidth);
-		cardRows = framedRows.map(row => spaces(left) + row);
-		contentOffsetRow = 1;
-		contentOffsetCol = left + 2;
-	} else {
-		cardRows = composerRows.map(row => spaces(left) + row);
-		if (meta.text) cardRows.push(centeredLine(meta.text, width));
-	}
+	const cardRows = composerRows.map(row => spaces(left) + row);
+	if (meta.text) cardRows.push(spaces(left) + centeredLine(meta.text, cardWidth));
 
 	const hintsRows: string[] = [];
 	if (look.hints.length > 0) {
@@ -341,18 +328,17 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	}
 
 	const hits: Hit[] = [];
-	const contentTop = topPad + cardTop + contentOffsetRow;
+	const contentTop = topPad + cardTop;
 	for (const hit of composerBlock.hits ?? []) {
 		const row = contentTop + hit.row;
-		if (row >= 0 && row < rows.length) hits.push({ ...hit, row, col: contentOffsetCol + hit.col });
+		if (row >= 0 && row < rows.length) hits.push({ ...hit, row, col: left + hit.col });
 	}
 	if (meta.text && meta.chips.length > 0) {
-		const metaBodyRow = framed ? cardTop + 1 + composerRows.length : cardTop + composerRows.length;
+		const metaBodyRow = cardTop + composerRows.length;
 		const metaRow = topPad + metaBodyRow;
-		const metaWidth = framed ? innerWidth : width;
 		if (metaBodyRow >= 0 && metaBodyRow < body.length && metaRow >= 0 && metaRow < rows.length) {
-			const indent = Math.max(0, Math.floor((metaWidth - visibleWidth(meta.text)) / 2));
-			const metaCol = framed ? left + 2 + indent : indent;
+			const indent = Math.max(0, Math.floor((cardWidth - visibleWidth(meta.text)) / 2));
+			const metaCol = left + indent;
 			for (const chip of meta.chips) {
 				if (!chip.act) continue;
 				hits.push({
@@ -388,7 +374,7 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const cursorRow = composerBlock.cursor ? contentTop + composerBlock.cursor.row : -1;
 	const cursor =
 		composerBlock.cursor && cursorRow >= 0 && cursorRow < rows.length
-			? { row: cursorRow, col: contentOffsetCol + composerBlock.cursor.col }
+			? { row: cursorRow, col: left + composerBlock.cursor.col }
 			: undefined;
 	return {
 		rows,

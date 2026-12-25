@@ -19,7 +19,7 @@ import { EventController } from "@linxiraos/zeta/modes/controllers/event-control
 import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
 import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
 import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { isSettled, nativeSupports } from "@linxiraos/pi-tui";
+import { isSettled, nativeSupports, untrack, type UiNode } from "@linxiraos/pi-tui";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -30,11 +30,7 @@ import { createInteractiveModeContext } from "../../helpers/interactive-mode-con
 import { nativeShell } from "../../helpers/native-shell";
 import { blockText } from "../../helpers/transcript-text";
 
-import {
-	cfgDisplayShowTokenUsage,
-	cfgTerminalShowImages,
-	cfgTuiMaxInlineImageRows,
-} from "@linxiraos/zeta/modes/settings";
+import { cfgTerminalShowImages, cfgTuiMaxInlineImageRows } from "@linxiraos/zeta/modes/settings";
 
 beforeAll(() => {
 	initTheme();
@@ -129,9 +125,11 @@ function header(group: PendingTool): string {
 	);
 }
 
-/** Blocks drawing the usage of the test's request (1234 in → `1.2K`). */
+/** Blocks carrying the turn footer's `zeta.turn.usage` row. */
 function usageBlocks(ctx: InteractiveModeContext) {
-	return ctx.shell.transcript.blocks().filter(block => blockText(block).includes("1.2K"));
+	const hasRole = (node: UiNode): boolean =>
+		node.props().role === "zeta.turn.usage" || node.children().some(child => hasRole(child));
+	return ctx.shell.transcript.blocks().filter(block => untrack(() => hasRole(block.node)));
 }
 
 describe("EventController read-group accretion", () => {
@@ -152,7 +150,6 @@ describe("EventController read-group accretion", () => {
 	});
 
 	it("keeps read groups free of per-request usage rows", async () => {
-		cfgDisplayShowTokenUsage.set(settings, true);
 		const { controller, ctx } = createFixture();
 		await streamCompletion(controller, [read("usage.ts:1-50")]);
 
@@ -162,7 +159,6 @@ describe("EventController read-group accretion", () => {
 	});
 
 	it("puts the turn usage footer on the final answer, not the read group", async () => {
-		cfgDisplayShowTokenUsage.set(settings, true);
 		const { controller, ctx } = createFixture();
 		await streamCompletion(controller, [read("usage.ts:1-50")]);
 

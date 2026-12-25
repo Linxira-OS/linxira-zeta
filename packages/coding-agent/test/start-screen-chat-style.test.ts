@@ -59,7 +59,7 @@ describe("chat style start screen", () => {
 		await Settings.init({
 			inMemory: true,
 			cwd: tempDir.path(),
-			overrides: { "git.enabled": false, "display.chatStyle": style },
+			overrides: { "git.enabled": false, "display.chatStyle": style, "composer.shape": "box" },
 		});
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -68,7 +68,7 @@ describe("chat style start screen", () => {
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
 			sessionManager: SessionManager.create(tempDir.path(), tempDir.path()),
-			settings: Settings.isolated({ "display.chatStyle": style }),
+			settings: Settings.isolated({ "display.chatStyle": style, "composer.shape": "box" }),
 			modelRegistry,
 		});
 		term = createModeTerminal({ columns: COLUMNS, rows: 32 });

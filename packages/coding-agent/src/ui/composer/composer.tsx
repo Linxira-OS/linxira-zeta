@@ -159,12 +159,11 @@ export interface ComposerSlots {
 	readonly model?: JSXNode;
 	/** The thinking level's own chip (when the model chip does not carry it). */
 	readonly effort?: JSXNode;
-	readonly rate?: JSXNode;
 	/** The flexible status facts (a spacer keeps Send at the end without them). */
 	readonly extras?: JSXNode;
 	readonly usage?: JSXNode;
 	readonly dictation?: JSXNode;
-	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache, rate). */
+	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache). */
 	readonly info?: JSXNode;
 }
 
@@ -2843,7 +2842,6 @@ export class Composer {
 				<row key="bar" role="zeta.composer.bar" align="center" gap="sm">
 					{() => this.#slots().model}
 					{() => this.#slots().effort}
-					{() => this.#slots().rate}
 					{() => this.#slots().extras ?? <row key="gap" grow={1} />}
 					{() => this.#slots().usage}
 					{() => this.#slots().dictation}

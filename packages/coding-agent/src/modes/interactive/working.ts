@@ -1,8 +1,8 @@
 /**
  * The status row's working row (see `WorkingKind` in ../types): which kind
  * holds it, the turn's live label, its session accent and its right-docked
- * trailer, the idle retry hint, and the idle trailer that keeps the last tok/s
- * reading on screen between turns.
+ * trailer, the idle retry hint, and the idle trailer that keeps the band-mode
+ * session title on screen between turns.
  */
 import { adjustHsv } from "@linxiraos/pi-utils";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -22,7 +22,7 @@ export interface WorkingHost {
 	accentTitle(): string | undefined;
 	/** `display.shimmer` as resolved by the motion preset. */
 	shimmer(): WorkingSpec["shimmer"];
-	/** The turn's right-docked trailer (tok/s, the band composer's title). */
+	/** The turn's right-docked trailer (the band composer's session title). */
 	trailer(): string | undefined;
 	/** Epoch ms the viewed session's run started. */
 	runStartedAt(): number | undefined;

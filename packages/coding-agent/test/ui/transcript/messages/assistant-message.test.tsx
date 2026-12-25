@@ -213,7 +213,7 @@ screenSuite("assistant-message", (corpusCase, env) => {
 	};
 });
 
-test("the turn footer paints its Copy glyph, metrics and exact title on the terminal", () => {
+test("the turn footer paints its Copy and Fork glyphs without metrics", () => {
 	const message = assistant([{ type: "text", text: "done" }], 0);
 	const transcript = new Transcript();
 	const block = transcript.append(() => (
@@ -223,8 +223,6 @@ test("the turn footer paints its Copy glyph, metrics and exact title on the term
 				finalized: true,
 				actions: signal(true),
 				turnUsage: signal({ elapsedMs: 12_400, input: 19_000, output: 500, cost: 0, requests: 3 }),
-				showTokenUsage: signal(true),
-				showTurnTime: signal(true),
 			}}
 		/>
 	));
@@ -232,40 +230,13 @@ test("the turn footer paints its Copy glyph, metrics and exact title on the term
 		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
 			.rows.map(row => stripEscapes(row).trimEnd())
 			.join("\n");
-		// One footer row: Copy at the left, the metrics centered, Fork at the row's end.
+		// One footer row: Copy at the left, Fork at the row's end, no metrics between.
 		const footer = text.split("\n").at(-1)!;
-		expect(footer).toContain("Δ 12.4s · 20K tok · 3 steps this turn");
 		expect(footer.trimStart().startsWith("⧉")).toBe(true);
 		expect(footer.trimEnd().endsWith("⑂")).toBe(true);
-	} finally {
-		transcript.clear();
-	}
-});
-
-test("the turn footer paints Copy only when both settings are off", () => {
-	const message = assistant([{ type: "text", text: "done" }], 0);
-	const transcript = new Transcript();
-	const block = transcript.append(() => (
-		<AssistantMessageBlock
-			model={{
-				message,
-				finalized: true,
-				actions: signal(true),
-				turnUsage: signal({ elapsedMs: 12_400, input: 19_000, output: 500, cost: 0, requests: 3 }),
-				showTokenUsage: signal(false),
-				showTurnTime: signal(false),
-			}}
-		/>
-	));
-	try {
-		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
-			.rows.map(row => stripEscapes(row).trimEnd())
-			.join("\n");
-		expect(text).toContain("⧉");
-		expect(text).toContain("⑂");
-		expect(text).not.toContain("tok");
-		expect(text).not.toContain("steps");
-		expect(text).not.toContain("Δ");
+		expect(footer).not.toContain("tok");
+		expect(footer).not.toContain("Δ");
+		expect(footer).not.toContain("steps");
 	} finally {
 		transcript.clear();
 	}

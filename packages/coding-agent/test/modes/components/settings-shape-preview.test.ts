@@ -17,7 +17,7 @@ describe("settings shape previews", () => {
 
 	it("previews the highlighted composer shape under its menu, redrawn as the highlight moves", () => {
 		const term = mountSettingsWindow();
-		term.type("composer shape");
+		term.type("editor bar shape");
 		expect(previewRows(settingsScreen(term))).toBeUndefined();
 		term.press("enter");
 		const band = previewRows(settingsScreen(term));

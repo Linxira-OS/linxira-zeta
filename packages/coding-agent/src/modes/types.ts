@@ -163,7 +163,7 @@ export interface ComposerOwner {
  */
 export interface DockModels {
 	/** `status` slot: the working row (turn, compaction, retry countdown), the idle retry hint, a
-	 *  background compaction (`status.background.run`), the idle tok/s trailer. Prefer the
+	 *  background compaction (`status.background.run`), the idle band-title trailer. Prefer the
 	 *  context's working-row methods ({@link InteractiveModeContext.showWorking}) over `status.row`. */
 	readonly status: StatusHudModel;
 	/** `todo` slot (and natively the activity line): the plan. Fed through {@link InteractiveModeContext.setTodos}. */
@@ -739,7 +739,7 @@ export interface InteractiveModeContext {
 	 * Replaced by `renderSessionContext` on every rebuild/session switch.
 	 */
 	servedModelTracker: ServedModelTracker;
-	/** Live gen tok/s for the working row; fed by streamed deltas, reset per run. */
+	/** Live gen tok/s for the session; fed by streamed deltas, reset per run. */
 	tokenRate: TokenRateMeter;
 	/**
 	 * What holds the status row's working row, undefined while none does (the idle retry hint and
