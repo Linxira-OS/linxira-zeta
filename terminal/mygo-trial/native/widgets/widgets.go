@@ -291,7 +291,7 @@ func TabFrom(spec TabSpec) ui.Element {
 		rowStyle = bigTabInactiveStyle
 		btnStyle = bigTabButtonStyle
 		labelSize = theme.FontMD
-		maxLabel = 220
+		maxLabel = 180
 		if spec.Active {
 			rowStyle = bigTabActiveStyle
 		}

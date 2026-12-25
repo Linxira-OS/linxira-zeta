@@ -90,6 +90,7 @@ var (
 	tabRowStyle = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Gap(theme.SpaceXS), s.Height(s.Fill),
+		s.Grow(1), s.MinWidth(s.Px(0)), s.Overflow(s.ScrollX),
 	)
 	tabRenameRowStyle = s.Of(
 		s.Height(theme.ControlSM), s.Padding(0, theme.SpaceXS),
@@ -268,9 +269,8 @@ func (a *App) renderTopChrome() {
 				)
 			})
 		})
-		ui.ScrollView().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Height(s.Fill)).Children(func() {
-			a.renderTabs()
-		})
+		a.renderTabs()
+		a.renderAddBlockButton()
 		a.renderChromeActions()
 		if runtime.GOOS != "darwin" {
 			a.renderWindowControls()
@@ -423,7 +423,7 @@ func (a *App) renderTabs() {
 				}
 				tabEl = widgets.TabFrom(widgets.TabSpec{
 					Active:     tab.ID == activeTab,
-					Label:      label,
+					Label:      ellipsizeTabLabel(label),
 					Icon:       widgets.Icons.Terminal,
 					Variant:    widgets.TabBig,
 					Animation:  anim,
@@ -471,7 +471,6 @@ func (a *App) renderTabs() {
 				tabEls = append(tabEls, tabEl)
 				_ = tabEl
 			}
-			a.renderAddBlockButton()
 		})
 		if a.tabIndicator != nil {
 			row = a.tabIndicator.Show(row, tabEls, activeIndex)
@@ -672,6 +671,19 @@ func (a *App) focusedBlockViewMeta() (string, map[string]any) {
 }
 
 var genericTabNameRE = regexp.MustCompile(`^T(\d+)$`)
+
+// maxTabLabelRunes caps a painted tab label so one long name cannot crowd the
+// strip; the rename editor, tab menu and resource panel keep the full name.
+const maxTabLabelRunes = 28
+
+// ellipsizeTabLabel ends an over-long tab label with `…`, at a rune boundary.
+func ellipsizeTabLabel(label string) string {
+	runes := []rune(label)
+	if len(runes) <= maxTabLabelRunes {
+		return label
+	}
+	return strings.TrimRight(string(runes[:maxTabLabelRunes-1]), " ") + "…"
+}
 
 // displayTabName keeps user tab names, while giving the backend's generic
 // "T1"/"T2" placeholders a human label based on the active block kind.

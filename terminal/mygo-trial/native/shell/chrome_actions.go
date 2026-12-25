@@ -29,7 +29,7 @@ var (
 	addBlockButtonStyle = s.Of(
 		s.Width(28), s.Height(28), s.Radius(theme.RadiusMD),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
+		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
 		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
 	)

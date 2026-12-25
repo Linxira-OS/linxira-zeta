@@ -475,6 +475,7 @@ export class AppFrame {
 		return (
 			<SessionTabs
 				state={this.#sessionTabsState}
+				columns={() => this.shell.size().columns}
 				current={() => ({
 					repoName: this.startScreen.repoName(),
 					path: this.startScreen.cwd(),

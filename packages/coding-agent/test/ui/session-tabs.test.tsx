@@ -1,15 +1,16 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
  * Connected-mode session tab strip: repo/path labels, active indicator,
- * click/keyboard action routing (add/switch/close), and rendering through
- * both Tern's native header region and the plain terminal renderer.
+ * click/keyboard action routing (add/switch/close), width-aware overflow,
+ * and rendering through both Tern's native header region and the plain
+ * terminal renderer.
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { resolveChildren, signal, type UiNode } from "@linxiraos/pi-tui";
 import type { BackendTab, BackendTabsState } from "../../src/backend/client";
 import type { BackendTabsController } from "../../src/backend/attach-tabs";
 import { SessionTabs } from "../../src/ui/components/session-tabs";
-import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal";
+import { createModeTerminal, renderRows, type ModeTerminal } from "../helpers/mode-terminal";
 import { nativeShell } from "../helpers/native-shell";
 
 function tab(overrides: Partial<BackendTab> & { id: string; sessionId: string }): BackendTab {
@@ -79,6 +80,18 @@ function buttons(node: UiNode, out: UiNode[] = []): UiNode[] {
 	return out;
 }
 
+/** A tab whose repository name alone exceeds the label cap. */
+function longTab(index: number, active = false): BackendTab {
+	return tab({
+		id: `tab-${index}`,
+		sessionId: `s-${index}`,
+		active,
+		repoName: `repo-${index}-${"long-".repeat(10)}`,
+		projectRoot: `/work/repo-${index}`,
+		cwd: `/work/repo-${index}`,
+	});
+}
+
 describe("SessionTabs component", () => {
 	let term: ModeTerminal | undefined;
 
@@ -109,6 +122,7 @@ describe("SessionTabs component", () => {
 		const root = resolveChildren(
 			<SessionTabs
 				state={tabs}
+				columns={() => 80}
 				onActivate={id => actions.push(`activate:${id}`)}
 				onClose={id => actions.push(`close:${id}`)}
 				onAdd={() => actions.push("add")}
@@ -139,7 +153,7 @@ describe("SessionTabs component", () => {
 			]),
 		);
 		const updated = resolveChildren(
-			<SessionTabs state={tabs} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />,
+			<SessionTabs state={tabs} columns={() => 80} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />,
 		)()[0]!;
 		expect(buttons(updated).map(node => (node.props() as { text?: string }).text)).toContain("▸ zeta /work/zeta");
 	});
@@ -156,6 +170,7 @@ describe("SessionTabs component", () => {
 		ui.shell.setHeader(() => (
 			<SessionTabs
 				state={tabs}
+				columns={() => 120}
 				onActivate={id => actions.push(`activate:${id}`)}
 				onClose={id => actions.push(`close:${id}`)}
 				onAdd={() => actions.push("add")}
@@ -175,7 +190,7 @@ describe("SessionTabs component", () => {
 		term.frame.screen.set("fullscreen");
 		const tabs = signal(state([tab({ id: "tab-a", sessionId: "s-a", active: true })]));
 		term.frame.shell.setHeader(() => (
-			<SessionTabs state={tabs} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />
+			<SessionTabs state={tabs} columns={() => 80} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />
 		));
 		await term.start();
 		for (let i = 0; i < 30; i++) {
@@ -189,6 +204,108 @@ describe("SessionTabs component", () => {
 		expect(term.screen()[0]).toContain("zeta");
 	});
 
+	it("folds tabs that do not fit behind an overflow control and keeps + pinned", () => {
+		const tabs = signal(state([0, 1, 2, 3, 4, 5].map(index => longTab(index, index === 5))));
+		const actions: string[] = [];
+		const build = (columns: number) =>
+			resolveChildren(
+				<SessionTabs
+					state={tabs}
+					columns={() => columns}
+					onActivate={id => actions.push(`activate:${id}`)}
+					onClose={id => actions.push(`close:${id}`)}
+					onAdd={() => actions.push("add")}
+				/>,
+			)()[0]!;
+		const labels = (root: UiNode) =>
+			buttons(root).map(node => {
+				const props = node.props();
+				return "text" in props && typeof props.text === "string" ? props.text : "";
+			});
+
+		const narrow = build(60);
+		const texts = labels(narrow);
+		expect(texts).toHaveLength(4);
+		// The window slides to end at the active tab; its label is capped with `…`.
+		expect(texts[0]!.startsWith("▸ repo-5-")).toBe(true);
+		expect(texts[0]!.length).toBe(32);
+		expect(texts.slice(1)).toEqual(["×", "…5", "+"]);
+		narrow.handlers.onAction?.("session-tabs.overflow", {
+			type: "action",
+			key: "",
+			act: "session-tabs.overflow",
+			mods: [],
+		});
+		expect(actions).toEqual(["add"]);
+
+		// Too narrow even for `…N`: the pinned + still renders.
+		expect(labels(build(8))).toEqual(["+"]);
+		// Wide enough for every tab: no overflow control.
+		const wide = labels(build(400));
+		expect(wide).toHaveLength(13);
+		expect(wide.some(text => text.startsWith("…"))).toBe(false);
+		expect(wide.at(-1)).toBe("+");
+	});
+
+	it("renders the narrow strip inside the width with the + reachable", () => {
+		const tabs = state([0, 1, 2, 3, 4, 5].map(index => longTab(index, index === 5)));
+		const rows = renderRows(
+			() => (
+				<SessionTabs
+					state={() => tabs}
+					columns={() => 60}
+					onActivate={() => {}}
+					onClose={() => {}}
+					onAdd={() => {}}
+				/>
+			),
+			60,
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.length).toBeLessThanOrEqual(60);
+		expect(rows[0]).toContain("…5");
+		expect(rows[0]!.trimEnd().endsWith("]")).toBe(true);
+		expect(rows[0]).toContain("+");
+	});
+
+	it("reflows the visible tabs when the terminal width changes", () => {
+		const tabs = signal(state([0, 1, 2, 3, 4, 5].map(index => longTab(index, index === 5))));
+		const columns = signal(60);
+		const root = resolveChildren(
+			<SessionTabs state={tabs} columns={columns} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />,
+		)()[0]!;
+		const labels = () =>
+			buttons(root).map(node => {
+				const props = node.props();
+				return "text" in props && typeof props.text === "string" ? props.text : "";
+			});
+		expect(labels()).toContain("…5");
+		columns.set(400);
+		expect(labels()).not.toContain("…5");
+		expect(labels()).toHaveLength(13);
+	});
+
+	it("routes the overflow control to the session picker", async () => {
+		await using ui = await nativeShell();
+		const tabs = signal(state([0, 1, 2, 3, 4, 5].map(index => longTab(index, index === 5))));
+		const actions: string[] = [];
+		ui.shell.setHeader(() => (
+			<SessionTabs
+				state={tabs}
+				columns={() => 60}
+				onActivate={id => actions.push(`activate:${id}`)}
+				onClose={id => actions.push(`close:${id}`)}
+				onAdd={() => actions.push("add")}
+			/>
+		));
+		expect(ui.node("button", "overflow").p).toMatchObject({
+			role: "zeta.session.tab.overflow",
+			text: "…5",
+		});
+		ui.click("button", "overflow");
+		expect(actions).toEqual(["add"]);
+	});
+
 	it("renders a default current-session tab plus + with zero tabs", () => {
 		const tabs = signal(state([]));
 		const actions: string[] = [];
@@ -196,6 +313,7 @@ describe("SessionTabs component", () => {
 			resolveChildren(
 				<SessionTabs
 					state={tabs}
+					columns={() => 80}
 					current={() => ({ repoName: "zeta", path: "/work/zeta" })}
 					onActivate={id => actions.push(`activate:${id}`)}
 					onClose={id => actions.push(`close:${id}`)}
@@ -268,7 +386,7 @@ describe("SessionTabs component", () => {
 			]),
 		);
 		term.frame.shell.setHeader(() => (
-			<SessionTabs state={tabs} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />
+			<SessionTabs state={tabs} columns={() => 90} onActivate={() => {}} onClose={() => {}} onAdd={() => {}} />
 		));
 		await term.start();
 		await term.waitFor(rows => rows.some(row => row.includes("zeta") && row.includes("/work/zeta")));
