@@ -79,9 +79,9 @@ describe("context gauge placement", () => {
 		const gaugeRow = screen.findIndex(row => row.includes("▱") && row.includes("0%"));
 		expect(gaugeRow).toBeGreaterThanOrEqual(0);
 		expect(screen[gaugeRow]).toContain("200K");
-		// The band's gauge is the composer's top line; the input is its first content row.
-		const composerRow = screen.findIndex((row, index) => index > gaugeRow && row.includes("Ask anything"));
-		expect(composerRow).toBe(gaugeRow + 2);
+		// The band's gauge is the composer's top line; the input band follows it.
+		// The placeholder is localized, so assert the composer's corner instead.
+		expect(screen[gaugeRow + 2]).toContain("╰─");
 	});
 
 	it("keeps the status-band reading after a turn and no second gauge in the sidebar", async () => {
