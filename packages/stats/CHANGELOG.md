@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- No user-visible changes in this release.
+
 ## [1.5.40] - 2026-12-24
 
 - Custom-provider models now show as unpriced instead of free when no rate card exists anywhere, and stats prices an id that matches a bundled upstream model (e.g. a dated variant served by a gateway) from that model's card instead of recording $0.

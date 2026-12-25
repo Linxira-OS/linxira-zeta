@@ -2,6 +2,14 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.41
+
+- Team/Vibe 退出确定性：失败过的 worker teardown 不再因为后续 compaction 切段而丢失；pending exit 与 worker 以 owner id + canonical conversation id 为锚，失败退出后仍冲刷 deferred segment，重进 Team 重试并保留 tombstone；`/team off` 只写一条 `mode_change: none`。
+- 右侧侧栏 subagent 面板与主 HUD 对齐：只列/只计 running agent，名称用主界面的 display id，不再把已完成/失败/idle/parked 的 agent 计入总数，也不再显示按批重置的 `Subagent #N`。
+- Hosted TUI chrome 交给 Zeta Terminal：host 宣告 `host-chrome` 时 TUI 抑制 header 角标和 session tab strip；`q host rail.toggle` 开关原生左栏；`app.host.leftRail` / `app.host.agentPanel` 提供键位；真实左栏和右侧 Agents dock 退役由 Terminal 侧负责。
+- `/history` 统一 Session history 页面（Sessions/Tree/Context/Trajectory/Rewind）；`session://` 与 `history://` 跨 compaction segments 读取，目录 header 扫描按需并缓存。
+- 自更新 chunk 完整性校验与回滚（延续 1.5.40 未发布条目）。
+
 ### Zeta 1.5.40
 
 - 粘贴不再把终端自己的鼠标/焦点上报带进输入框：开启鼠标上报时，粘贴途中的每一次移动都是一条上报，旧实现把它当粘贴文本插入、再当转义序列画回终端，屏幕被 `[555;48;31M` 之类的碎片填满并最终崩溃。现在粘贴内消费这些上报，且所有粘贴入口在进入草稿或单元格前剥掉控制字节；不含控制字节的裸文本仍按原样粘贴。
