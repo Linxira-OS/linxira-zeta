@@ -66,6 +66,7 @@ import { writeDeviceDispatch } from "../../tools/resolve";
 import { EventBus } from "../../utils/event-bus";
 import type { VibeModeState } from "../../vibe/state";
 import { isGatewayDraining } from "./draining";
+import { moveRpcAttachments, revokeRpcAttachments } from "./rpc-attachments";
 import {
 	addRunningSession,
 	getRunningSessionIds,
@@ -1412,6 +1413,9 @@ export class AgentSessionWrapper {
 		// points at this wrapper (old canonical/alias ids from an earlier rekey).
 		this.realSessionId = newSessionId;
 		this.sessionFile = newFile;
+		// Attachments survive the fork on the same socket; a later disposal must
+		// find them under the id it will use.
+		moveRpcAttachments(oldId, newSessionId);
 		for (const [key, registered] of sessions) {
 			if (registered === this && key !== newSessionId) sessions.delete(key);
 		}
@@ -1500,6 +1504,10 @@ export class AgentSessionWrapper {
 		if (this.#destroyCall) return this.#destroyCall;
 		this.#destroyed = true;
 		this.#handoffNonce = undefined;
+		// ADR-0203: the attachments belong to this owner, not to durable state.
+		// Revoke synchronously, before disposal awaits, so no old socket can
+		// admit a command once the session starts moving.
+		revokeRpcAttachments(this.realSessionId);
 		// Fence new work synchronously before the first await (live bridge stop /
 		// runtime dispose); dispose() runs beginDispose again idempotently.
 		this.#inner.beginDispose();

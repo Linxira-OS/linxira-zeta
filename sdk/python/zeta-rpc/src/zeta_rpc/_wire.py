@@ -1452,6 +1452,8 @@ class ReadyEvent:
     max_reassembled_frame_bytes: int | None = None
     supports_bash_exclude_from_context: bool | None = None
     """`bash` accepts `excludeFromContext`; require exactly true before sending excluded commands."""
+    attachment_id: str | None = None
+    """Opaque server-chosen id for this WebSocket attachment; absent on stdio pipes."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -3077,6 +3079,7 @@ def parse_ready_event(value: object, path: str = "ReadyEvent") -> ReadyEvent:
         max_frame_bytes=optional(payload, "maxFrameBytes", decode_int, path),
         max_reassembled_frame_bytes=optional(payload, "maxReassembledFrameBytes", decode_int, path),
         supports_bash_exclude_from_context=optional(payload, "supportsBashExcludeFromContext", decode_bool, path),
+        attachment_id=optional(payload, "attachmentId", decode_str, path),
     )
 
 

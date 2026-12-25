@@ -39,6 +39,7 @@ import { FileSessionStorage, tryAcquireSessionLease } from "../session/session-s
 import { computeDefaultSessionDir } from "../session/session-paths";
 import { setSessionTerminalTitle } from "../utils/title-generator";
 import { ATTACH_SESSION_CLIENT, AttachWire } from "./attach-wire";
+import { attachmentCloseAction } from "./attach-close";
 import { BackendTabsController } from "./attach-tabs";
 import { type AttachedWorkspaceSwitch, switchAttachedWorkspace } from "./attach-workspace";
 import { mirrorSubagents } from "./subagent-mirror";
@@ -262,6 +263,8 @@ export class BackendAttachLink {
 	/** Backoff state for an unexpected stream drop (backend restart included). */
 	#reconnectTimer: NodeJS.Timeout | undefined;
 	#reconnectAttempts = 0;
+	/** ADR-0203: the single reattach after a 4009 redirect is in flight or spent. */
+	#movedReattachUsed = false;
 	#pumping = false;
 	#reconnectNoticeShown = false;
 	/** A 409 attach refusal is terminal: stop reconnecting and keep the error visible. */
@@ -972,6 +975,7 @@ export class BackendAttachLink {
 		this.#closed = false;
 		this.#joined = false;
 		this.#terminalConflict = undefined;
+		this.#movedReattachUsed = false;
 		this.#abort = new AbortController();
 		this.#knownEntryIds.clear();
 		this.#pendingDialogs.clear();
@@ -1323,10 +1327,24 @@ export class BackendAttachLink {
 					if (signal.aborted) return;
 					this.#ctx.showStatus(text, { dim: true });
 				},
-				onClose: reason => {
+				onClose: (reason, code) => {
 					if (signal.aborted) return;
 					this.#wire = undefined;
-					logger.warn("backend attach protocol link closed", { reason });
+					logger.warn("backend attach protocol link closed", { reason, code });
+					const action = attachmentCloseAction(code, this.#movedReattachUsed);
+					if (action === "stop") {
+						this.#ctx.showStatus("Session moved again; not reattaching.", { dim: true });
+						return;
+					}
+					if (action === "reattach-once") {
+						this.#reconnectAttempts = 0;
+						// Schedule while the guard is open, then close it: from here
+						// only this one attempt may run until it succeeds.
+						this.#scheduleReconnect(true);
+						this.#movedReattachUsed = true;
+						this.#ctx.showStatus("Session moved; reattaching once…", { dim: true });
+						return;
+					}
 					// Do not announce the HTTP fallback during a backend restart:
 					// the reconnect loop restores the socket in a moment.
 					if (this.#joined) this.#scheduleReconnect();
@@ -1337,8 +1355,9 @@ export class BackendAttachLink {
 		} catch (error) {
 			logger.debug("backend attach: protocol link unavailable", { error: String(error) });
 			// The initial join reports a missing socket to its caller; only an
-			// established link retries in the background.
-			if (!signal.aborted && (this.#joined || this.#pumping)) this.#scheduleReconnect();
+			// established link retries in the background. A spent 4009 reattach
+			// attempt must not fall back into the backoff loop.
+			if (!signal.aborted && !this.#movedReattachUsed && (this.#joined || this.#pumping)) this.#scheduleReconnect();
 		}
 	}
 
@@ -1380,9 +1399,16 @@ export class BackendAttachLink {
 	}
 
 	/** Retry discovery/health with bounded backoff after a dropped stream. */
-	#scheduleReconnect(): void {
-		if (this.#closed || this.#abort.signal.aborted || this.#reconnectTimer || this.#terminalConflict) return;
-		const delay = Math.min(500 * 2 ** Math.min(this.#reconnectAttempts, 4), 8_000);
+	#scheduleReconnect(immediate = false): void {
+		if (this.#closed || this.#abort.signal.aborted || this.#terminalConflict) return;
+		// After a 4009 the single reattach attempt is the budget; later stream
+		// drops must not resurrect the backoff loop (ADR-0203).
+		if (this.#movedReattachUsed) return;
+		if (this.#reconnectTimer) {
+			if (!immediate) return;
+			clearTimeout(this.#reconnectTimer);
+		}
+		const delay = immediate ? 0 : Math.min(500 * 2 ** Math.min(this.#reconnectAttempts, 4), 8_000);
 		this.#reconnectTimer = setTimeout(() => {
 			this.#reconnectTimer = undefined;
 			void this.#attemptReconnect();
@@ -1433,6 +1459,9 @@ export class BackendAttachLink {
 				await this.#scheduleStateRefreshNow();
 			}
 			if (signal.aborted || this.#closed) return;
+			// The single reattach after a 4009 completed: normal reconnect
+			// behavior applies again.
+			this.#movedReattachUsed = false;
 			// Commit the generation only after the full rebuild succeeded. If the
 			// resync failed, the next reconnect must still see the replacement and
 			// retry, instead of falling back to a stale incremental refresh.
@@ -1461,6 +1490,13 @@ export class BackendAttachLink {
 			if (isTerminalAttachConflict(error)) {
 				this.#terminalConflict = error.message;
 				this.#ctx.showError(`Backend refused the session: ${error.message}`);
+				return;
+			}
+			if (this.#movedReattachUsed) {
+				// The session moved and this was the one reattach (ADR-0203);
+				// scheduling another attempt would be the blind retry loop.
+				logger.debug("backend attach reattach after session move failed", { error: String(error) });
+				this.#ctx.showStatus("Session moved; could not reattach.", { dim: true });
 				return;
 			}
 			this.#reconnectAttempts += 1;

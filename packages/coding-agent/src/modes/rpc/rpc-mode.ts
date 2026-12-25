@@ -1583,6 +1583,11 @@ export interface RpcModeOptions {
 	createDictationController?: RpcDictationControllerFactory;
 	/** The client and transport of a session owned by a running gateway. */
 	client?: SessionClient;
+	/**
+	 * Opaque per-attach id for a WebSocket attach (ADR-0203); echoed in `ready`.
+	 * Absent on stdio, where the process itself is the attachment.
+	 */
+	attachmentId?: string;
 	sink?: Writable;
 	disposeSession?: boolean;
 	onClosed?: (code: number) => void;
@@ -1646,6 +1651,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			maxFrameBytes: MAX_RPC_FRAME_BYTES,
 			maxReassembledFrameBytes: MAX_RPC_REASSEMBLED_BYTES,
 			supportsBashExcludeFromContext: true,
+			...(options.attachmentId === undefined ? {} : { attachmentId: options.attachmentId }),
 		}),
 	);
 	const output = (obj: RpcResponse | RpcExtensionUIRequest | object) => {

@@ -428,6 +428,8 @@ export interface RpcReadyFrame {
 	maxReassembledFrameBytes: number;
 	/** `bash` accepts `excludeFromContext`; older runtimes omit this capability. Require exactly `true`. */
 	supportsBashExcludeFromContext?: boolean;
+	/** Opaque per-attach id on a WebSocket attach; absent on stdio. */
+	attachmentId?: string;
 }
 
 export interface RpcChunkFrame {

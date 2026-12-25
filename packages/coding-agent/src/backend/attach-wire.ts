@@ -43,7 +43,7 @@ export interface AttachWireOptions {
 	 */
 	onCommandOutput?: (text: string) => void;
 	/** The socket ended; the mirror keeps working through its own stream. */
-	onClose?: (reason: string) => void;
+	onClose?: (reason: string, code: number) => void;
 }
 
 export class AttachWire {
@@ -70,7 +70,7 @@ export class AttachWire {
 				options.onCommandOutput?.(frame.text);
 			}
 		});
-		client.onClose(reason => options.onClose?.(reason));
+		client.onClose((reason, code) => options.onClose?.(reason, code));
 		return new AttachWire(client);
 	}
 

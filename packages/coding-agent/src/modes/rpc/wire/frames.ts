@@ -19,6 +19,10 @@ export const frameDefs = {
 				"boolean",
 				"`bash` accepts `excludeFromContext`; require exactly true before sending excluded commands.",
 			),
+			"attachmentId?": doc(
+				"string",
+				"Opaque server-chosen id for this WebSocket attachment; absent on stdio pipes.",
+			),
 		},
 		"First frame after startup; transport fields are absent on servers without protocol v2.",
 	),

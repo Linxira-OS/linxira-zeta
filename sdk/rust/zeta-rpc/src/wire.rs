@@ -4575,6 +4575,9 @@ pub struct ReadyEvent {
 	/// `bash` accepts `excludeFromContext`; require exactly true before sending excluded commands.
 	#[serde(rename = "supportsBashExcludeFromContext", default, skip_serializing_if = "Option::is_none")]
 	pub supports_bash_exclude_from_context: Option<bool>,
+	/// Opaque server-chosen id for this WebSocket attachment; absent on stdio pipes.
+	#[serde(rename = "attachmentId", default, skip_serializing_if = "Option::is_none")]
+	pub attachment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

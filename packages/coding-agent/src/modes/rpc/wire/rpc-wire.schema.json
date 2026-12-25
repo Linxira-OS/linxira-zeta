@@ -5054,6 +5054,10 @@
 				"supportsBashExcludeFromContext": {
 					"type": "boolean",
 					"description": "`bash` accepts `excludeFromContext`; require exactly true before sending excluded commands."
+				},
+				"attachmentId": {
+					"type": "string",
+					"description": "Opaque server-chosen id for this WebSocket attachment; absent on stdio pipes."
 				}
 			},
 			"required": [
