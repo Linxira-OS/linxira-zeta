@@ -30,6 +30,51 @@ func TestDefaultAgentRendererIsTui(t *testing.T) {
 	}
 }
 
+func TestDefaultWindowLayoutIsTiled(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.WindowLayout != "tiled" {
+		t.Fatalf("default window:layout = %q, want tiled", fullConfig.Settings.WindowLayout)
+	}
+}
+
+func TestWindowLayoutValueSurvivesFullConfig(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+	if err := os.WriteFile(filepath.Join(configDir, SettingsFile), []byte(`{"window:layout": "studio"}`), 0o600); err != nil {
+		t.Fatalf("write settings.json: %v", err)
+	}
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.WindowLayout != "studio" {
+		t.Fatalf("window:layout = %q, want studio", fullConfig.Settings.WindowLayout)
+	}
+
+	data, err := json.Marshal(fullConfig)
+	if err != nil {
+		t.Fatalf("marshal full config: %v", err)
+	}
+	var payload struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatalf("unmarshal full config: %v", err)
+	}
+	if got := payload.Settings[ConfigKey_WindowLayout]; got != "studio" {
+		t.Fatalf("window:layout payload = %v, want studio", got)
+	}
+}
+
 func TestTermDisableWebGlFalseSurvivesFullConfig(t *testing.T) {
 	configDir := t.TempDir()
 	oldConfigHome := wavebase.ConfigHome_VarCache

@@ -59,6 +59,30 @@ than a second store.
    width; `display.chatStyle` (TUI) and the TSP content choose the conversation
    column. The rail does not impose a column on the agent.
 
+## Amendment 2 (2026-12-25, [ADR-0205](0205-terminal-layouts-tiled-sidebar-studio.md))
+
+This amendment supersedes decision 1 ("one left rail, two sections") and the
+"terminal tabs stay horizontal" clause of decision 2:
+
+1. **The left rail is real and layout-dependent.** It is Terminal-owned, 280 px
+   in Tiled/Sidebar and 320 px in Studio, and starts closed in Tiled. In Tiled
+   it shows saved workspaces and the conversation list; in Sidebar and Studio it
+   adds the workspace's terminal tabs and hides the top strip. Closing the rail
+   in a structural layout falls back to Tiled.
+2. **The right Agents dock is retired.** Conversations live in the left rail.
+   The right widget rail and Git dock remain, and the agent's right panel
+   (`tui.sidebar`) is TSP content inside the chat, not a Terminal rail.
+3. **Top tabs are host terminal tabs.** Tiled renders them in the top strip;
+   Sidebar and Studio render the same tabs as left-rail rows, so one terminal
+   tab never has two chromes. Zeta Code session tabs are standalone-only and are
+   suppressed when hosted.
+4. **Mobile.** The pages drawer remains the mobile analogue of the left rail
+   and hosts conversations only; there is no mobile Terminal rail.
+
+The `?embed=rail` page contract, the read-only guarantee and the
+`zeta.pages.agent-open` message are unchanged; the embed now lives in the left
+rail's Conversations section.
+
 ## Consequences
 
 - MyGo and the mobile drawer need a companion change to host the rail and

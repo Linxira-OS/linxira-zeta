@@ -59,13 +59,13 @@ page, and `/api/models/control` backs the model page and never returns
 credentials. The pages use the normal `/api/*` cookies, CSRF and event socket;
 they are not the retired Work Studio renderer.
 
-### Embeddable Agents rail (`?embed=rail`)
+### Embeddable conversation rail (`?embed=rail`)
 
 `/pages/resume?embed=rail` (and `/resume?embed=rail`) renders the Resume session
-list alone for an embedding shell's **Agents** rail or a mobile drawer: search,
-active/archived, show-hidden, count, refresh and rows. It does not render the
-page header or the transcript panel, and never calls `conversation.open`, so an
-embed cannot resume, steer or delete a session.
+list alone for an embedding shell's left-rail **Conversations** section or a
+mobile drawer: search, active/archived, show-hidden, count, refresh and rows. It
+does not render the page header or the transcript panel, and never calls
+`conversation.open`, so an embed cannot resume, steer or delete a session.
 
 - `hostOrigin`: the embedding shell's absolute `http(s)` origin. Without it (or
   with an invalid value) the rail posts to its own origin; pass
@@ -74,9 +74,12 @@ embed cannot resume, steer or delete a session.
   to `hostOrigin`; the shell opens or focuses that agent. The message carries
   ids only.
 - Opening the embed URL directly falls back to the full `/resume` page.
-- Contract: ADR-0200. One left rail with `Terminal` and `Agents` sections;
-  terminal tabs stay horizontal; the agent keeps width authority
-  (`display.chatStyle`), and the shell only supplies the available width.
+- Contract: ADR-0200 as amended by ADR-0205. The Terminal-owned left rail
+  embeds this list in every layout (Tiled when opened, always open in Sidebar
+  and Studio); Terminal tabs move between the top strip and the rail so one tab
+  never has two chromes; the right Agents dock is retired. The agent keeps
+  width authority (`display.chatStyle`), and the shell only supplies the
+  available width.
 
 ### Resume storage cleanup
 

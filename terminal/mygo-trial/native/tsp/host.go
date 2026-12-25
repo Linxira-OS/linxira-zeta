@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +55,12 @@ type HostOptions struct {
 	ReplyFraming ReplyFraming
 	// OnSnapshot is called synchronously for every published snapshot.
 	OnSnapshot func(HostSnapshot)
+	// OnHostQuery receives a guest host command
+	// (q {"q":"host","cmd":"rail.toggle","side":"left"}). It runs after the
+	// host releases its lock, so the callback may call back into the Host.
+	// The host sends no reply for a host command; a false result means the
+	// command was unknown and was ignored.
+	OnHostQuery func(command string, fields map[string]any) bool
 	// AfterFunc optionally replaces time.AfterFunc for the activation timer.
 	AfterFunc AfterFunc
 }
@@ -73,6 +80,16 @@ type listenerEntry struct {
 	fn func(HostSnapshot)
 }
 
+// hostQuery is one guest host command waiting for delivery outside the lock.
+type hostQuery struct {
+	command string
+	fields  map[string]any
+}
+
+// maxHostQueriesPerAccept bounds queued host commands from one pty read so a
+// hostile guest cannot grow native memory with a single frame burst.
+const maxHostQueriesPerAccept = 16
+
 // Host is the terminal side of TSP: stream framing, document state, reply
 // handling, blob storage and guest events. Public methods are safe for
 // concurrent use from a main and UI goroutine; snapshot and Send callbacks run
@@ -91,6 +108,8 @@ type Host struct {
 	activationTimeout time.Duration
 	afterFunc         AfterFunc
 	replyFraming      ReplyFraming
+	onHostQuery       func(command string, fields map[string]any) bool
+	hostQueries       []hostQuery
 
 	timerGen          uint64
 	stopTimer         func()
@@ -134,6 +153,7 @@ func NewHost(options HostOptions) *Host {
 		activationTimeout: DefaultActivationTimeout,
 		afterFunc:         options.AfterFunc,
 		replyFraming:      options.ReplyFraming,
+		onHostQuery:       options.OnHostQuery,
 		surfaces:          make(map[string]*surfaceState),
 		detached:          make(map[string]string),
 		blobs:             make(map[string]Blob),
@@ -197,10 +217,12 @@ func (h *Host) Accept(raw []byte) (passthrough []byte, dropped int) {
 		if whole != nil {
 			emits = h.dispatchMessageLocked(*whole)
 		}
+		queries := h.takeHostQueriesLocked()
 		h.mu.Unlock()
 		if len(emits) > 0 {
 			h.deliver(emits)
 		}
+		h.deliverHostQueries(queries)
 	}
 
 	h.mu.Lock()
@@ -626,6 +648,31 @@ func (h *Host) callListener(listener func(HostSnapshot), snapshot HostSnapshot) 
 	listener(snapshot)
 }
 
+// takeHostQueriesLocked removes queued host commands; the caller delivers
+// them after releasing the lock.
+func (h *Host) takeHostQueriesLocked() []hostQuery {
+	if len(h.hostQueries) == 0 {
+		return nil
+	}
+	queries := h.hostQueries
+	h.hostQueries = nil
+	return queries
+}
+
+// deliverHostQueries invokes the host-query callback outside the host lock so
+// a callback may call back into the Host (for example, to send an event).
+func (h *Host) deliverHostQueries(queries []hostQuery) {
+	if len(queries) == 0 || h.onHostQuery == nil {
+		return
+	}
+	for _, query := range queries {
+		func() {
+			defer func() { _ = recover() }()
+			h.onHostQuery(query.command, query.fields)
+		}()
+	}
+}
+
 func (h *Host) emitLocked() []emitRecord {
 	h.revision++
 	snapshot := h.buildSnapshotLocked()
@@ -829,6 +876,19 @@ func (h *Host) onQueryLocked(body string) []emitRecord {
 			}
 		}
 		h.sendJSONLocked("r", blobsReply{R: "blobs", Have: have})
+		return nil
+	case "host":
+		command, ok := query["cmd"].(string)
+		if !ok {
+			return nil
+		}
+		command = strings.TrimSpace(command)
+		if command == "" || len(h.hostQueries) >= maxHostQueriesPerAccept {
+			return nil
+		}
+		// Host commands are fire-and-forget: no reply is queued here, and an
+		// unknown command is simply ignored by the callback.
+		h.hostQueries = append(h.hostQueries, hostQuery{command: command, fields: query})
 		return nil
 	}
 	return nil

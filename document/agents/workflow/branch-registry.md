@@ -54,7 +54,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-splits` | `feat` | MyGo native 四向分屏补全：Split Up/Left 图标、chrome 按钮、i18n、pane 菜单；四向都走现有 splitFocusedBlock；`+`/材质/模糊/TSP 未改；worktree `temp/terminal-splits` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `c941bd972f4`） |
 | `feat/chat-styles` | `feat` | display.chatStyle 会话列（88/76/68）与 composer；hosted TUI chrome：删除假左开关、hosted 时抑制 TUI header、host-rail 命令、agent-panel 键位；worktree `temp/chat-styles` 暂留 | main agent（engineer 子代理 ChatStylesAllThree） | 2026-12-25 | 已并入 main `cfcfb100cd9` |
 | `feat/history-segments` | `feat` | 会话分段读取：`session://` 分段/拼接、`history://` 分段拼接、分段解析复用；worktree `temp/history-segments`，commit `1edb3bcda09`（based `f893e3bb8ce`） | main agent（engineer 子代理 HistorySegmentRead） | 2026-12-25 | 未并入；待整合 |
-| `feat/terminal-layouts` | `feat` | MyGo native Terminal 布局：`window:layout`、真实左栏、Tiled/Sidebar/Studio、右 Agents dock 退役、host-rail/`host-chrome`；worktree `temp/layout-native` | main agent（engineer 子代理 NativeTerminalLayouts） | 2026-12-25 | 在飞；待整合 |
+| `feat/terminal-layouts` | `feat` | ADR-0205：`window:layout`（tiled 默认 / sidebar / studio；floating、dock 预留）+ 真实左侧栏（Workspaces + Conversations，Sidebar/Studio 加终端行）+ 退役右侧 Agents dock + `host-rail`/`host-chrome` host query；worktree `temp/layout-native` 暂留 | main agent（NativeTerminalLayouts 子代理） | 2026-12-25 | 已并入 main（本轮） |
 | `feat/remote-auth-s2` | `feat` | ADR-0201 S2：配对 QR/展示与设备记录加入 serve 端点 TLS SPKI 指纹（不传私钥），`POST /api/v1/pair` 校验指纹不匹配；设备记录/公开投影/issue 输入加 `twoFactor: inherit\|required`（默认 inherit、无 off），写入门禁按调用设备生效，`PUT /api/remote/devices/:id/two-factor` 需 write + 本地/step-up；worktree `temp/remote-auth-s2` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main） |
 
 

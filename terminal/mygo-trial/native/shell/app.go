@@ -195,7 +195,6 @@ type App struct {
 	welcomeSeen          bool
 	welcomeLangWatched   bool
 	sidebarModeBridge    bool
-	dockExclusiveBridge  bool
 	layoutPersistSeq     uint64
 	layoutPersistTimer   *time.Timer
 	browserMgr           *browser.Manager
@@ -217,8 +216,9 @@ type App struct {
 	gitSelectedCommit    *ui.Signal[string]
 	gitPaneOpen          *ui.Signal[bool]
 	gitPaneTab           *ui.Signal[string]
-	agentsPaneOpen       *ui.Signal[bool]
-	agentsRail           *agentsRail
+	layout               *ui.Signal[string]
+	leftRailOpen         *ui.Signal[bool]
+	leftRail             *leftRail
 	gitLoading           *ui.Signal[bool]
 	gitError             *ui.Signal[string]
 	gitDir               string
@@ -382,8 +382,9 @@ func NewApp(client *wavesrv.Client) *App {
 		gitSelectedCommit:    ui.NewSignal(""),
 		gitPaneOpen:          ui.NewSignal(false),
 		gitPaneTab:           ui.NewSignal("history"),
-		agentsPaneOpen:       ui.NewSignal(false),
-		agentsRail:           newAgentsRail(),
+		layout:               ui.NewSignal(layoutTiled),
+		leftRailOpen:         ui.NewSignal(false),
+		leftRail:             newLeftRail(),
 		gitLoading:           ui.NewSignal(false),
 		gitError:             ui.NewSignal(""),
 		blockMenus:           make(map[string]*ui.Signal[bool]),
@@ -833,9 +834,9 @@ func (a *App) Close() {
 	if a.browserMgr != nil {
 		a.browserMgr.Close()
 	}
-	if a.agentsRail != nil && a.agentsRail.view != nil {
-		a.agentsRail.view.Destroy()
-		a.agentsRail.view = nil
+	if a.leftRail != nil && a.leftRail.view != nil {
+		a.leftRail.view.Destroy()
+		a.leftRail.view = nil
 	}
 	for id, host := range a.tspHosts {
 		if host != nil {
@@ -981,6 +982,7 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 		lang = raw
 	}
 	a.setLocale(i18n.Resolve(lang))
+	a.applyWindowLayout(configStringValue(copied, layoutSettingKey))
 }
 
 func (a *App) configString(key string) string {
@@ -1097,6 +1099,11 @@ func (a *App) applySavedSettings(updates map[string]any, st *settingsState) {
 		}
 		st.saveErr = ""
 		st.err = ""
+	}
+	if raw, ok := updates[layoutSettingKey]; ok {
+		if text, ok := scalarSettingString(raw); ok {
+			a.applyWindowLayout(text)
+		}
 	}
 	a.bumpSettingsRev()
 }

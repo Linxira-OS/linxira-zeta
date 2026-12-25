@@ -3,7 +3,6 @@
 package shell
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -62,7 +61,7 @@ func TestApplySplitPercentPreservesSiblingRatios(t *testing.T) {
 	}
 }
 
-func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
+func TestShellTiledChromeAndRightRail(t *testing.T) {
 	app := NewApp(nil)
 	snap := testSnapshot("notes", map[string]any{"title": "Scratch"})
 	app.Snapshot.Set(snap)
@@ -72,8 +71,19 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// The left sidebar is gone: no workspace heading/mode row, sidebar
-	// collapse controls or bottom New-block row.
+	// Tiled is the startup layout and its left rail is closed.
+	if app.windowLayout() != layoutTiled || app.leftRailOpen.Peek() {
+		t.Fatalf("startup layout = %q railOpen=%v, want tiled and closed", app.windowLayout(), app.leftRailOpen.Peek())
+	}
+	for _, gone := range []string{"Navigator", "Conversations", "Workspace"} {
+		if tt.HasExactText(gone) {
+			t.Errorf("closed left rail still shows %q: %v", gone, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Show left rail"); !ok {
+		t.Fatalf("top chrome has no rail toggle: %v", tt.Texts())
+	}
+	// The old permanent sidebar and its controls stay gone.
 	for _, gone := range []string{
 		"Workspaces", "New block", "New browser block",
 		"New preview block", "New help block",
@@ -87,11 +97,11 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 			t.Errorf("removed sidebar control %q still present", gone)
 		}
 	}
-	// Cmd+B no longer toggles a sidebar.
+	// Cmd+B is not a native sidebar shortcut.
 	tt.Key(ui.Cmd, ui.KeyB)
 	tt.Frame()
 	if app.sidebarCollapsed.Peek() {
-		t.Fatal("Cmd+B toggled the removed sidebar")
+		t.Fatal("Cmd+B toggled the legacy sidebar state")
 	}
 
 	// Workspace name lives in the top-left chrome.
@@ -166,7 +176,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	tt.Frame()
 
 	// Right widget rail entries in Wave-like order, each in the 48px rail.
-	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Agents", "Git", "Settings"}
+	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Git", "Settings"}
 	prevY := float32(-1)
 	for _, label := range railLabels {
 		rect, ok := tt.Find(label)
@@ -193,7 +203,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	// Rail labels and tooltips are localized in zh-CN.
 	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
 	tt.Frame()
-	for _, label := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "智能体", "Git", "设置"} {
+	for _, label := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "Git", "设置"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Errorf("localized right rail entry %q missing; texts=%v", label, tt.Texts())
 		}
@@ -752,38 +762,35 @@ func TestRightRailWidgetActions(t *testing.T) {
 		t.Fatal("second Git rail click did not close the dock")
 	}
 
-	// Agents opens the right-side dock from the discovered serve page. It is
-	// a section, not a block, and takes the right edge from Git so the two
-	// docks never divide the 760 px window between them.
-	oldRunServePagesCLI := runServePagesCLI
-	runServePagesCLI = func(context.Context) ([]byte, error) {
-		return []byte(`{"url":"http://127.0.0.1:43141/pages/resume/","opened":false}`), nil
+	// The retired Agents dock is gone. Opening the left rail is a separate
+	// surface and never takes the right edge from an open Git dock.
+	stubServePagesCLI(t, []byte(`{"url":"http://127.0.0.1:43141/pages/resume/","opened":false}`), nil)
+	if _, ok := tt.Find("Agents"); ok {
+		t.Fatal("right rail still has an Agents entry")
 	}
-	t.Cleanup(func() { runServePagesCLI = oldRunServePagesCLI })
 	if err := tt.Click("Git"); err != nil {
 		t.Fatalf("git rail reopen: %v", err)
 	}
 	tt.Frame()
-	beforeAgents := len(fake.callsOf("createblock"))
-	if err := tt.Click("Agents"); err != nil {
-		t.Fatalf("agents rail: %v", err)
+	beforeRail := len(fake.callsOf("createblock"))
+	if err := tt.Click("Show left rail"); err != nil {
+		t.Fatalf("left rail toggle: %v", err)
 	}
-	waitForShellTestUI(t, tt, "agents dock", func() bool { return tt.HasText("Open in browser") })
-	if !app.agentsPaneOpen.Peek() {
-		t.Fatal("Agents rail did not open the right-side dock")
+	waitForShellTestUI(t, tt, "left rail discovery", func() bool {
+		return app.leftRail.pageURL.Peek() != ""
+	})
+	if !app.gitPaneOpen.Peek() {
+		t.Fatal("opening the left rail closed the Git dock")
 	}
-	if app.gitPaneOpen.Peek() {
-		t.Fatal("Agents dock did not close the Git dock")
+	if len(fake.callsOf("createblock")) != beforeRail {
+		t.Fatal("left rail unexpectedly created a block")
 	}
-	if len(fake.callsOf("createblock")) != beforeAgents {
-		t.Fatal("Agents rail unexpectedly created a block")
-	}
-	if err := tt.Click("Agents"); err != nil {
-		t.Fatalf("agents rail toggle close: %v", err)
+	if err := tt.Click("Hide left rail"); err != nil {
+		t.Fatalf("left rail close: %v", err)
 	}
 	tt.Frame()
-	if app.agentsPaneOpen.Peek() {
-		t.Fatal("second Agents rail click did not close the dock")
+	if app.leftRailOpen.Peek() {
+		t.Fatal("left rail toggle did not close the rail")
 	}
 
 	// Settings opens the existing settings surface without creating a block.

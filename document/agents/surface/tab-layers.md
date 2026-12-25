@@ -7,7 +7,7 @@
 
 | 层 | 固定名称 | 代码实体 | 所有者 | 出现位置 |
 |---|---|---|---|---|
-| L1 | **Terminal tab**（一级 / big tab） | `TabEntry` + `widgets.TabBig`（`native/shell/view.go:renderTabs`） | Zeta Terminal（wavesrv `Tab`） | 终端窗口最上方 |
+| L1 | **Terminal tab**（一级 / big tab） | `TabEntry` + `native/shell/renderTabs`（顶部栏）或左侧栏终端行 | Zeta Terminal（wavesrv `Tab`） | Tiled：终端窗口最上方；Sidebar/Studio：左侧栏 |
 | L2 | **Session tab strip**（二级 / 会话标签条） | 后端 `SessionTabsRegistry`；TUI 侧 `SessionTabs`（`packages/coding-agent/src/ui/components/session-tabs.tsx`），浏览器侧 `SessionTabStrip`（`terminal/frontend/zeta-pages/TabStrip.tsx`） | `zetacode serve` 的 tabs 注册表（`tabs.list/activate/close/open`） | 连接模式的 agent 壳层；页面 App 头部 |
 | L3 | **Page nav**（页面导航） | `zeta-pages/App.tsx` 顶部的 page 链接 | zeta-pages | 仅页面内 |
 
@@ -24,6 +24,8 @@
    但**永不映射进 L1**。
 3. **L1 永不显示 agent 会话**。agent/页面不得创建、关闭或重排 L1。
 4. **页面内不出现 L2 之外的第二条会话条**；页面 chrome 与宿主 chrome 二选一。
+5. **L1 每个标签只出现一次**：Tiled 顶部栏和 Sidebar/Studio 左侧栏互斥
+   （ADR-0205）。左侧栏在 Tiled 只放工作区与会话，永不重复 L1。
 
 ## 点击与命令的归属
 

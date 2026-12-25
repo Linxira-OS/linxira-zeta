@@ -224,7 +224,7 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "pane.close", Title: a.t(i18n.MenuClosePane), Keywords: "pane close", Shortcut: cmd(ui.Cmd, ui.KeyW)},
 		{ID: "view.files", Title: a.t(i18n.RailFiles), Keywords: "files preview tree", Shortcut: cmd(ui.Cmd|ui.Shift, ui.KeyE)},
 		{ID: "view.git", Title: a.t(i18n.RailGit), Keywords: "git changes branches"},
-		{ID: "view.agents", Title: a.t(i18n.RailAgents), Keywords: "agents sessions resume history"},
+		{ID: "view.leftRail", Title: a.t(i18n.LeftRailTitle), Keywords: "left rail conversations sessions resume workspaces"},
 		{ID: "view.notes", Title: a.t(i18n.BlockNotes), Keywords: "notes markdown note"},
 		{ID: "view.notebook", Title: a.t(i18n.BlockNotebook), Keywords: "notebook cells docs"},
 		{ID: "view.kanban", Title: a.t(i18n.BlockKanban), Keywords: "kanban board cards"},
@@ -262,8 +262,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.openFilesPreview()
 	case "view.git":
 		a.toggleGitPane("changes")
-	case "view.agents":
-		a.toggleAgentsRail()
+	case "view.leftRail":
+		a.toggleLeftRail()
 	case "view.notes":
 		a.createBlockOfView(NotesViewID)
 	case "view.notebook":

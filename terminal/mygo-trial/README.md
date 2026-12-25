@@ -57,19 +57,30 @@ layout.
 The native host owns a single-instance lock, a system-tray icon with its own
 logo, Close-to-tray (default on) and Start-at-login (default off) preferences
 in `<profile>/state/native-host.json`, multiple windows bound to backend
-windows, and tear-out for big tabs and pane tabs. Sidebar layout preferences
-live in `<profile>/state/shell-ui.json`. The in-window Settings dialog groups
-Terminal and Zeta Code options with human labels, exposes Start at login and
-Close to tray, and loads the Zeta Code model catalog through the
-`agent.ListModels` backend service. The live performance block uses the native
-`sysmon` package on Windows and Linux and never fabricates unavailable
-metrics. Full packages place a matching `zetacode`/`zetacode.exe` beside the
-host; when the host finds it, it sets `ZETACODE_PATH` for the backend, so model
-discovery prefers the bundled CLI over a system installation. Pure packages do
-not bundle it and use a separately installed CLI (for example a system
-package). In development, `-cli <path>` (or an exported `ZETACODE_PATH`) pins
-the CLI every agent pane launches; without either, `acp.BundledZetcode()` stays
-ahead of PATH for packaged builds.
+windows, and tear-out for big tabs and pane tabs. The first-run welcome flag
+lives in `<profile>/state/shell-ui.json`; the window layout comes from
+`window:layout` in `settings.json`. The in-window Settings dialog groups
+Terminal and Zeta Code options with human labels, exposes Start at login,
+Close to tray and the window layout, and loads the Zeta Code model catalog
+through the `agent.ListModels` backend service. The live performance block uses
+the native `sysmon` package on Windows and Linux and never fabricates
+unavailable metrics. Full packages place a matching `zetacode`/`zetacode.exe`
+beside the host; when the host finds it, it sets `ZETACODE_PATH` for the
+backend, so model discovery prefers the bundled CLI over a system
+installation. Pure packages do not bundle it and use a separately installed CLI
+(for example a system package). In development, `-cli <path>` (or an exported
+`ZETACODE_PATH`) pins the CLI every agent pane launches; without either,
+`acp.BundledZetcode()` stays ahead of PATH for packaged builds.
+
+Terminal layouts follow `window:layout`: **Tiled** (default) keeps terminal tabs
+in the top strip and opens the left rail only for workspaces and conversations;
+**Sidebar** hides the top strip and moves terminal tabs into the left rail;
+**Studio** adds a wider rail and a labelled terminal stage, with its right agent
+dock deferred. One terminal tab has exactly one chrome, and closing the rail in
+Sidebar or Studio returns to Tiled. `floating` and `dock` are accepted reserved
+values that render as Tiled. The right Agents dock is retired; the right widget
+rail and Git dock remain (ADR-0205).
+
 Set `ZETA_MYGO_TEST_SHELL` to an absolute path to PowerShell 7 (`pwsh.exe`)
 on Windows or `sh` on Linux to also test a real PTY round trip through the
 bridge. This runs without a visible window.
