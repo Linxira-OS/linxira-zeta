@@ -1,8 +1,9 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The sidebar rail's chrome, shared by a future left rail and today's right
- * one: the panel background, the drag divider that separates the rail from
- * the transcript, and the corner toggle that closes and reopens it.
+ * The sidebar rail's chrome for the agent panel on the right: the panel
+ * background, the drag divider that separates it from the transcript, and the
+ * corner toggle that closes and reopens it. The Terminal's left rail is
+ * native host chrome, not a TSP side region.
  *
  * The rail is one node of the shell's `side` region: a `row` whose `basis` is
  * the rail's whole width, holding the divider on its inner edge and the body.
@@ -53,9 +54,6 @@ export const SIDEBAR_RESIZE_ACTION = "sidebar.resize";
 
 /** The action the corner toggles raise (both close and reopen the rail). */
 export const SIDEBAR_TOGGLE_ACTION = "sidebar.toggle";
-
-/** Role of the top-left toggle (a mirror of the rail's own corner control). */
-export const SIDEBAR_TOGGLE_LEFT_ROLE = "zeta.sidebar.toggle.left";
 
 /** Role of the top-right toggle. */
 export const SIDEBAR_TOGGLE_RIGHT_ROLE = "zeta.sidebar.toggle.right";
@@ -137,14 +135,13 @@ function SidebarToggle(props: { readonly role: string; readonly shown: Accessor<
 }
 
 /**
- * The top corner toggles: the left one mirrors the right one, and both close
- * and reopen the rail. A `side` parameter (not a second rail) is what a left
- * rail will add, so the mirror control is already in place.
+ * The top-right corner toggle for the agent panel. The Terminal owns the left
+ * edge; its native rail toggle and the host-rail query are outside this TSP
+ * surface, so no mirrored left control exists here.
  */
 export function SidebarCorners(props: SidebarCornersProps): JSXNode {
 	return (
 		<row role="zeta.sidebar.corners" gap="sm" onAction={(act: string) => props.onAction(act)}>
-			<SidebarToggle key="sidebar.toggle.left" role={SIDEBAR_TOGGLE_LEFT_ROLE} shown={props.shown} />
 			<row key="sidebar.corners.gap" grow={1} />
 			<SidebarToggle key="sidebar.toggle.right" role={SIDEBAR_TOGGLE_RIGHT_ROLE} shown={props.shown} />
 		</row>

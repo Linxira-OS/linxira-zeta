@@ -432,6 +432,25 @@ export class AppFrame {
 		if (Number.isFinite(width)) this.#sidebarWidth.set(clampConfiguredWidth(width));
 	}
 
+	/** Close or reopen the agent panel from the corner toggle or the hosted agent-panel keybinding. */
+	toggleAgentPanel(): void {
+		this.#toggleSidebar();
+	}
+
+	/** Ask the hosted Terminal to toggle its real left rail; false without a host rail. */
+	requestLeftRail(): boolean {
+		const host = this.shell.host;
+		if (!host?.feature("host-rail")) return false;
+		return host.hostCommand?.("rail.toggle", { side: "left" }) ?? false;
+	}
+
+	/** The Terminal owns the top chrome: no TUI header, corners or session strip. */
+	#hostedChrome(): boolean {
+		if (this.shell.host?.feature("host-chrome") === true) return true;
+		const program = process.env.TERM_PROGRAM?.toLowerCase();
+		return process.env.ZETA_TERMINAL === "1" || program === "zetaterm" || program === "waveterm";
+	}
+
 	/** Close or reopen the rail from a corner toggle (a session-local hide, not a `tui.sidebar` change). */
 	#toggleSidebar(): void {
 		if (this.sidebarVisible()) {
@@ -463,19 +482,22 @@ export class AppFrame {
 	}
 
 	/**
-	 * Mount the header strip while it has content: the corner toggles (standalone
-	 * `zeta` and every attached session) and, below them, the connected-mode tab
-	 * bar. The tabs keep their own row, so the corner row never overwrites them.
+	 * Mount the header strip while it has content: the agent-panel corner toggle
+	 * (standalone `zeta` and every attached session) and, below it, the
+	 * connected-mode tab bar. A hosted Terminal owns that chrome: the TSP
+	 * surface then carries neither row, and the host's left-rail command plus
+	 * keybindings replace the corners.
 	 */
 	#syncHeader(): void {
-		const mount = this.#tabs() !== undefined || this.#sidebar() !== undefined;
+		const mount = !this.#hostedChrome() && (this.#tabs() !== undefined || this.#sidebar() !== undefined);
 		if (mount === this.#headerMounted) return;
 		this.#headerMounted = mount;
 		this.shell.setHeader(mount ? () => this.#headerNode() : undefined);
 	}
 
 	#headerNode(): JSXNode {
-		// Two sibling rows, never one overwriting the other: the corner toggles on top, then the
+		if (this.#hostedChrome()) return undefined;
+		// Two sibling rows, never one overwriting the other: the corner toggle on top, then the
 		// attached tab strip. Standalone `zeta` has no tab controller, so it gets only the corners.
 		return [
 			() =>

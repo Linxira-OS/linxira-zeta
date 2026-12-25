@@ -16,7 +16,6 @@ import { initTheme } from "../../src/ui/theme/service";
 import {
 	SIDEBAR_MAX_WIDTH,
 	SIDEBAR_MIN_WIDTH,
-	SIDEBAR_TOGGLE_LEFT_ROLE,
 	SIDEBAR_TOGGLE_RIGHT_ROLE,
 } from "../../src/modes/components/sidebar-rail";
 import type { StatusLineSettings } from "../../src/modes/view-model/status-line/types";
@@ -196,13 +195,32 @@ describe("sidebar chrome", () => {
 		await term.waitFor(rows => !rows.some(line => line.includes(RAIL_TEXT)));
 		expect(term.frame.sidebarVisible()).toBe(false);
 
-		// The toggles survive the hide (the defect was a rail with no way back).
+		// The surviving toggle reopens the agent panel; the left edge belongs to the Terminal.
 		const reopenRow = term.screen().findIndex(line => line.includes("◫"));
 		expect(reopenRow).toBeGreaterThanOrEqual(0);
-		expect(roles(term.frame.shell.surface.header?.() ?? [])).toContain(SIDEBAR_TOGGLE_LEFT_ROLE);
+		expect(roles(term.frame.shell.surface.header?.() ?? [])).toContain(SIDEBAR_TOGGLE_RIGHT_ROLE);
 		term.mouse({ x: term.screen()[reopenRow]!.indexOf("◫"), y: reopenRow });
 		await term.waitFor(rows => rows.some(line => line.includes(RAIL_TEXT)));
 		expect(term.frame.sidebarVisible()).toBe(true);
+	});
+
+	it("suppresses the TUI header when the Terminal owns the chrome", async () => {
+		const previous = process.env.ZETA_TERMINAL;
+		process.env.ZETA_TERMINAL = "1";
+		try {
+			await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+			term = createModeTerminal({ columns: 130, rows: 24 });
+			term.frame.screen.set("fullscreen");
+			mountSidebar(term.frame);
+			await term.start();
+			await term.waitFor(rows => rows.some(row => row.includes(RAIL_TEXT)));
+
+			expect(roles(term.frame.shell.surface.header?.() ?? [])).not.toContain(SIDEBAR_TOGGLE_RIGHT_ROLE);
+			expect(term.frame.sidebarVisible()).toBe(true);
+		} finally {
+			if (previous === undefined) delete process.env.ZETA_TERMINAL;
+			else process.env.ZETA_TERMINAL = previous;
+		}
 	});
 
 	it("resizes the rail by dragging the divider, clamped at both ends", async () => {
