@@ -21,6 +21,7 @@
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
+import * as path from "node:path";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { readerIncludesThinking, textWithoutThinking } from "@linxiraos/zeta-compact";
 import type { AgentRef } from "../registry/agent-registry";
@@ -45,7 +46,13 @@ import {
 	type HookMessage,
 	type PythonExecutionMessage,
 } from "../session/messages";
-import { loadSessionMessagesReadOnly } from "../session/session-loader";
+import {
+	conversationProvenance,
+	describeConversation,
+	extendBranchWithPriorSegments,
+	loadConversationMessagesReadOnly,
+	withProvenanceAfterHeading,
+} from "../session/conversation-loader";
 import type { SessionEntry } from "../session/session-entries";
 import historyPromptDoc from "../prompts/internal-urls/history.md" with { type: "text" };
 import { artifactsDirsFromRegistry, sessionFilesFromDisk } from "./registry-helpers";
@@ -386,17 +393,28 @@ function renderRawEntry(lines: string[], entry: SessionEntry, includeThinking: b
  * and branch rewinds. `includeThinking: false` leaves assistant reasoning out,
  * for a reader whose classifier refuses its own reasoning quoted back as text
  * (`classifier-cot-extraction`, Claude's `reasoning_extraction`).
+ *
+ * `source` and `provenance` annotate a view whose live branch was extended
+ * with the conversation's earlier on-disk segments; the defaults describe a
+ * purely in-memory branch.
  */
 export function formatCurrentBranchFullHistory(
 	entries: readonly SessionEntry[],
-	options: { includeThinking: boolean } = { includeThinking: true },
+	options: {
+		includeThinking: boolean;
+		/** Overrides the source sentence under the heading. */
+		source?: string;
+		/** Extra provenance lines printed after the source sentence. */
+		provenance?: readonly string[];
+	} = { includeThinking: true },
 ): string {
 	const lines = [
 		"# Current branch — full history",
 		"",
-		"Source: caller-bound live session branch. Context-window boundaries are retained below; this view never uses a registry or on-disk fallback.",
+		`Source: ${options.source ?? "caller-bound live session branch. Context-window boundaries are retained below; this view never uses a registry or on-disk fallback."}`,
 		"",
 	];
+	if (options.provenance && options.provenance.length > 0) lines.push(...options.provenance, "");
 	for (const entry of entries) {
 		renderRawEntry(lines, entry, options.includeThinking);
 		lines.push("");
@@ -476,7 +494,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		return { ref, visible, preferredArtifactDir };
 	}
 
-	#resolveCurrentFull(url: InternalUrl, context: ResolveContext | undefined): InternalResource {
+	async #resolveCurrentFull(url: InternalUrl, context: ResolveContext | undefined): Promise<InternalResource> {
 		if (!context?.experimentalContextManagement) {
 			throw new Error(
 				"history://current/full is available only when compaction.experimentalContextManagement is enabled; " +
@@ -489,15 +507,33 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		}
 		// The caller reads its own branch: reasoning goes back to the model that wrote it.
 		const reader = context.session?.getActiveModel?.();
-		const content = formatCurrentBranchFullHistory(branch, {
+		// The live branch starts at the current segment; extend it with the
+		// conversation's earlier segments so a rotated conversation stays
+		// readable through this URI, as its callers were promised.
+		const extended = await extendBranchWithPriorSegments(branch, context.sessionFile);
+		const conversation = extended.conversation;
+		const content = formatCurrentBranchFullHistory(extended.entries, {
 			includeThinking: reader !== undefined && readerIncludesThinking(reader),
+			...(conversation
+				? {
+						source:
+							"caller-bound live session branch extended with the conversation's earlier on-disk segments (read-only). Context-window boundaries are retained below.",
+						provenance: [
+							`Conversation ${conversation.session} segments (oldest → newest): ${conversation.segments.map(segment => segment.id).join(", ")}`,
+						],
+					}
+				: {}),
 		});
 		return {
 			url: url.href,
 			content,
 			contentType: "text/markdown",
 			size: Buffer.byteLength(content, "utf-8"),
-			notes: ["Source: caller-bound live session branch (full, uncompacted)"],
+			notes: [
+				conversation
+					? `Source: caller-bound live session branch (full, uncompacted) · ${conversation.segments.length} segments`
+					: "Source: caller-bound live session branch (full, uncompacted)",
+			],
 		};
 	}
 	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
@@ -531,12 +567,34 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 
 		const notes: string[] = [];
 		let messages: readonly AgentMessage[];
+		/** Segment provenance when the transcript covers one segment of a rotated conversation. */
+		let provenance = "";
 		if (ref.session) {
 			messages = ref.session.messages;
 			notes.push("Source: live session");
+			// The live array is the current segment's model context. Name the
+			// conversation's other segments rather than passing it off as all of it.
+			if (ref.sessionFile) {
+				const conversation = await describeConversation(ref.sessionFile);
+				if (conversation) {
+					provenance = conversationProvenance(
+						conversation,
+						{ mode: "live", path: path.resolve(ref.sessionFile) },
+						`session://${conversation.session}`,
+					);
+				}
+			}
 		} else if (ref.sessionFile) {
-			messages = await loadSessionMessagesReadOnly(ref.sessionFile);
+			// A retained file may be the retained tail of a rotated conversation:
+			// stitch its segments instead of reading only the newest file.
+			const transcript = await loadConversationMessagesReadOnly(ref.sessionFile);
+			messages = transcript.messages;
 			notes.push(`Source: session file (read-only, ${ref.status})`);
+			provenance = conversationProvenance(
+				transcript,
+				{ mode: "stitched" },
+				transcript.segments.length > 1 ? `session://${transcript.session}` : undefined,
+			);
 		} else {
 			// No live session and no retained sessionFile — try the disk scan before
 			// giving up, in case the transcript lingers under an artifacts dir.
@@ -563,7 +621,11 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			throw new Error(`Agent ${ref.id} has no transcript: session is gone and no session file was retained`);
 		}
 
-		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${ref.id} (${ref.status})`)).text;
+		const content = withProvenanceAfterHeading(
+			renderTranscriptMessages(messages, historyViewOptions(url, `# ${ref.id} (${ref.status})`)).text,
+			provenance,
+		);
+		if (provenance) notes.push("Scope: a rotated conversation's segments are listed above the transcript");
 		return {
 			url: url.href,
 			content,
@@ -588,8 +650,15 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	): Promise<InternalResource | undefined> {
 		const match = await this.#findOnDisk(agentId, preferredArtifactDir);
 		if (!match) return undefined;
-		const messages = await loadSessionMessagesReadOnly(match.file);
-		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${match.id} (on disk)`)).text;
+		const transcript = await loadConversationMessagesReadOnly(match.file);
+		const content = withProvenanceAfterHeading(
+			renderTranscriptMessages(transcript.messages, historyViewOptions(url, `# ${match.id} (on disk)`)).text,
+			conversationProvenance(
+				transcript,
+				{ mode: "stitched" },
+				transcript.segments.length > 1 ? `session://${transcript.session}` : undefined,
+			),
+		);
 		return {
 			url: "",
 			content,

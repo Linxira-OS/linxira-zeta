@@ -738,23 +738,29 @@ export function resolveBlobRefsInEntriesSync(entries: FileEntry[], blobStore: Bl
 	}
 }
 
-/**
- * Read-only transcript view of a session file: load entries, migrate to the
- * current version, resolve blob refs, and build the display transcript along
- * the persisted leaf path (last entry). Uses transcript mode including turns
- * before compaction so history:// and session:// keep the whole conversation
- * (and failed/aborted tail turns stay visible, unlike the provider-context
- * builder which drops them). Does NOT create a writer or take the session lock
- * — safe to call against a file another session is writing.
- */
-export async function loadSessionMessagesReadOnly(filePath: string): Promise<AgentMessage[]> {
+/** The non-header entries of one session file, migrated and repaired for a display transcript. */
+export async function loadTranscriptEntries(filePath: string): Promise<SessionEntry[]> {
 	const entries = await loadEntriesFromFile(filePath);
 	if (entries.length === 0) return [];
 	migrateToCurrentVersion(entries);
 	for (const entry of entries) repairTruncatedSnapcompactFrames(entry);
+	return entries.filter((entry): entry is SessionEntry => entry.type !== "session");
+}
+
+/**
+ * Display transcript along the `leafId` branch (default: the replayed leaf) of
+ * entries already loaded — one file, or every segment of a rotated
+ * conversation merged oldest to newest (`session/conversation-loader.ts`).
+ * Transcript mode includes turns before compaction, so history:// and
+ * session:// keep the whole conversation (and failed/aborted tail turns stay
+ * visible, unlike the provider-context builder which drops them).
+ */
+export async function transcriptMessagesFromEntries(
+	entries: readonly SessionEntry[],
+	leafId?: string | null,
+): Promise<AgentMessage[]> {
 	const blobs = new BlobStore(getBlobsDir());
-	const sessionEntries = entries.filter((e): e is SessionEntry => e.type !== "session");
-	const { messages } = buildSessionContext(sessionEntries, undefined, undefined, {
+	const { messages } = buildSessionContext([...entries], leafId, undefined, {
 		transcript: true,
 		collapseCompactedHistory: false,
 		resolveFrameData: data => lazyImageDataSync(blobs, data),
@@ -770,4 +776,17 @@ export async function loadSessionMessagesReadOnly(filePath: string): Promise<Age
 	);
 	await resolveBlobRefs(displayMessages, blobs);
 	return displayMessages;
+}
+
+/**
+ * Read-only transcript view of one session file: load entries, migrate to the
+ * current version, resolve blob refs, and build the display transcript along
+ * the persisted leaf path (last entry). A conversation that rotated into
+ * `continuationOf` siblings holds only its retained tail in the newest file;
+ * {@link loadConversationMessagesReadOnly} in `session/conversation-loader.ts`
+ * stitches those segments. Does NOT create a writer or take the session lock
+ * — safe to call against a file another session is writing.
+ */
+export async function loadSessionMessagesReadOnly(filePath: string): Promise<AgentMessage[]> {
+	return transcriptMessagesFromEntries(await loadTranscriptEntries(filePath));
 }

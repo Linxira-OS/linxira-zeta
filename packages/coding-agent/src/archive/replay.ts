@@ -396,12 +396,28 @@ async function resolveStartFile(ctx: ReplayContext, idOrFile: string, cwd: strin
 	return groups.values().next().value![0]!;
 }
 
-/** All continuation segments of the start file's conversation, ordered oldest to newest. */
-async function loadSegments(
-	ctx: ReplayContext,
+/** Segment files of a conversation and their parsed headers, ordered oldest to newest. */
+export interface ConversationSegments {
+	/** Canonical conversation id, or the earliest segment's id for a legacy chain. */
+	session: string;
+	/** Segment files in continuation order, oldest → newest. */
+	files: string[];
+	/** Parsed header per file, from bounded prefix reads; the start file's header included. */
+	headers: ReadonlyMap<string, SessionHeader>;
+}
+
+/**
+ * Every continuation segment of `startFile`'s conversation, ordered oldest to
+ * newest by `continuationOf` depth. This is the one chain walk for both the
+ * `archive.replay` view and the read-only whole-conversation transcript: v4
+ * siblings sharing a `conversationId` join even without a link, and a link is
+ * followed only to a file present in the directory.
+ */
+export async function findConversationSegments(
 	startFile: string,
-	sessionCwd: string,
-): Promise<{ session: string; segments: ReplaySegment[] }> {
+	options: { signal?: AbortSignal } = {},
+): Promise<ConversationSegments> {
+	const ctx: ReplayContext = { headers: new Map(), directories: new Map(), signal: options.signal };
 	const start = path.resolve(startFile);
 	const startHeader = await headerOf(ctx, start);
 	if (!startHeader) throw new ToolError(`Not a readable session file: ${shortenPath(start)}`);
@@ -456,9 +472,40 @@ async function loadSegments(
 			if (header.conversationId && conversationIds.has(header.conversationId)) included.add(file);
 		}
 	}
+	// Generated file names start with their creation time, so a path tiebreak
+	// keeps same-depth siblings chronological.
+	const depthOf = (file: string): number => {
+		let depth = 0;
+		let current = file;
+		const seen = new Set<string>();
+		while (!seen.has(current)) {
+			seen.add(current);
+			const header = headers.get(current);
+			const parent = header?.continuationOf ? bySegmentId.get(header.continuationOf) : undefined;
+			if (!parent) break;
+			depth++;
+			current = parent;
+		}
+		return depth;
+	};
+	const files = [...included].toSorted((a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b));
+	const conversationId = files
+		.map(file => headers.get(file))
+		.find(header => typeof header?.conversationId === "string" && header.conversationId.length > 0)?.conversationId;
+	return { session: conversationId ?? headers.get(files[0]!)!.id, files, headers };
+}
+
+/** All continuation segments of the start file's conversation, ordered oldest to newest. */
+async function loadSegments(
+	ctx: ReplayContext,
+	startFile: string,
+	sessionCwd: string,
+): Promise<{ session: string; segments: ReplaySegment[] }> {
+	const start = path.resolve(startFile);
+	const chain = await findConversationSegments(start, { signal: ctx.signal });
 	const loaded: ReplaySegment[] = [];
-	for (const file of included) {
-		const header = headers.get(file);
+	for (const file of chain.files) {
+		const header = chain.headers.get(file);
 		if (!header) continue;
 		let entries: unknown[];
 		try {
@@ -514,11 +561,8 @@ async function loadSegments(
 			a.mtimeMs - b.mtimeMs ||
 			a.file.localeCompare(b.file),
 	);
-	const conversationId = loaded.find(
-		segment => typeof segment.header.conversationId === "string" && segment.header.conversationId.length > 0,
-	)?.header.conversationId;
 	return {
-		session: conversationId ?? loaded[0]!.header.id,
+		session: chain.session,
 		segments: loaded,
 	};
 }

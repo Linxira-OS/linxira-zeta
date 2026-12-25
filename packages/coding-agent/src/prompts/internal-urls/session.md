@@ -1,1 +1,1 @@
-session://<id>: past conversation transcript (`?detail=brief`, `?budget=4000`, `?turns=-5`); bare session:// lists recent sessions for this project.
+session://<id>: past conversation transcript. A non-root segment id reads that segment file; a conversation id reads every compaction segment in order, oldest first (the root segment's id is the conversation id). Rotated conversations print the segment ids above the transcript. Query with `?detail=brief`, `?budget=4000`, `?turns=-5`; bare session:// lists recent sessions for this project with their segment counts and ids.

@@ -141,6 +141,9 @@ describe("canonical session identity", () => {
 		expect(row.messageCount).toBe(raw.reduce((sum, session) => sum + session.messageCount, 0));
 		expect(row.assistantTurns).toBe(raw.reduce((sum, session) => sum + (session.assistantTurns ?? 0), 0));
 		expect(row.aliases).toEqual(expect.arrayContaining([segmentIds[1]!]));
+		// The read-only history surface addresses an earlier segment by id.
+		expect(row.segments?.map(segment => segment.id)).toEqual(segmentIds);
+		expect(row.segments?.map(segment => segment.path)).toEqual(files.map(file => path.resolve(file)));
 	});
 
 	it("gives a fork a new canonical id while keeping parent ancestry", async () => {
