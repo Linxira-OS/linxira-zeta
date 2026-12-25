@@ -24,9 +24,12 @@ import {
 import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { CURRENT_SESSION_VERSION, type SessionEntry } from "@linxiraos/zeta/session/session-entries";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { createSegmentedConversation, SEGMENT_PROMPTS, type SegmentedConversation } from "../helpers/segmented-session";
 
 import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
 import { resourceText } from "../helpers/resource-text";
@@ -870,5 +873,81 @@ describe("history:// protocol", () => {
 			if (output?.type !== "text") throw new Error("Expected text output");
 			expect(output.text).toMatch(/\| Scanner \| parked \|/);
 		});
+	});
+});
+
+describe("history:// compaction segments", () => {
+	let root: string;
+	let segmented: SegmentedConversation;
+	beforeEach(async () => {
+		AgentRegistry.resetGlobalForTests();
+		InternalUrlRouter.resetForTests();
+		resetRegisteredArtifactDirsForTests();
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "history-segments-"));
+		__resetDirsFromEnvForTests();
+		setAgentDir(path.join(root, "agent"));
+		segmented = await createSegmentedConversation(path.join(root, "project"), path.join(root, "sessions"));
+	});
+	afterEach(async () => {
+		__resetDirsFromEnvForTests();
+		closeSessionIndex();
+		await removeWithRetries(root);
+		InternalUrlRouter.resetForTests();
+		AgentRegistry.resetGlobalForTests();
+		resetRegisteredArtifactDirsForTests();
+	});
+
+	it("stitches a parked ref's conversation segments", async () => {
+		AgentRegistry.global().register({
+			id: "ParkedSegments",
+			displayName: "task",
+			kind: "sub",
+			session: null,
+			sessionFile: segmented.segments[2]!.path,
+			status: "parked",
+		});
+
+		const resource = await InternalUrlRouter.instance().resolve("history://ParkedSegments");
+
+		expect(resource.content).toContain("# ParkedSegments (parked)");
+		expect(resource.content).toContain(SEGMENT_PROMPTS[0]);
+		expect(resource.content).toContain("spans 3 segments");
+		expect(resource.content).toContain("This read stitches every segment in order.");
+		expect(resource.content).toContain(segmented.segments[0]!.id);
+	});
+
+	it("annotates a live ref with its current segment and the other segment ids", async () => {
+		AgentRegistry.global().register({
+			id: "LiveSegments",
+			displayName: "task",
+			kind: "sub",
+			session: fakeLiveSession([{ role: "user", content: "live tail only", timestamp: 1 }]),
+			sessionFile: segmented.segments[2]!.path,
+			status: "idle",
+		});
+
+		const resource = await InternalUrlRouter.instance().resolve("history://LiveSegments");
+
+		expect(resource.content).toContain("live tail only");
+		expect(resource.content).toContain("live context of segment 3 of 3");
+		expect(resource.content).toContain(segmented.segments[0]!.id);
+		// The live array is the current segment's context, never the discarded prefix.
+		expect(resource.content).not.toContain(SEGMENT_PROMPTS[0]);
+	});
+
+	it("extends current/full with the conversation's earlier segments", async () => {
+		const branch = (await loadEntriesFromFile(segmented.segments[2]!.path)).filter(
+			(entry): entry is SessionEntry => entry.type !== "session",
+		);
+
+		const resource = await InternalUrlRouter.instance().resolve("history://current/full", {
+			experimentalContextManagement: true,
+			getSessionBranch: () => branch,
+			sessionFile: segmented.segments[2]!.path,
+		});
+
+		expect(resource.content).toContain(SEGMENT_PROMPTS[0]);
+		expect(resource.content).toContain(`Conversation ${segmented.conversationId} segments (oldest → newest):`);
+		expect(resource.content).toContain("extended with the conversation's earlier on-disk segments");
 	});
 });

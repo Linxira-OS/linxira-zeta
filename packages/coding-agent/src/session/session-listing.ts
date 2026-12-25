@@ -43,6 +43,16 @@ export type { SessionMode, SessionModeDetail } from "../modes/view-model/overlay
  */
 export type SessionStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "running" | "unknown";
 
+/** One file of a conversation that rotated into sibling segments (`continuationOf`, ADR-0095). */
+export interface SessionSegment {
+	/** Segment id (`header.segmentId ?? header.id`); what `session://<segmentId>` accepts. */
+	id: string;
+	/** Absolute path of the segment's JSONL file. */
+	path: string;
+	created: Date;
+	modified: Date;
+}
+
 export interface SessionInfo {
 	path: string;
 	/**
@@ -71,6 +81,13 @@ export interface SessionInfo {
 	continuationOf?: string;
 	/** Number of earlier files this conversation was rotated through (0 for an unrotated session). */
 	continuationCount?: number;
+	/**
+	 * Every segment file of the conversation, oldest → newest, when it rotated
+	 * into siblings ({@link continuationCount} > 0). {@link path} stays the
+	 * newest segment a resume opens; read-only history reads an earlier segment
+	 * by its id or stitches this list. Absent on a single-file row.
+	 */
+	segments?: SessionSegment[];
 	created: Date;
 	modified: Date;
 	messageCount: number;
@@ -1154,6 +1171,12 @@ export function collapseSessionContinuations(sessions: readonly SessionInfo[]): 
 			...(assistantTurns === undefined ? {} : { assistantTurns }),
 			allMessagesText,
 			continuationCount: ordered.length - 1,
+			segments: ordered.map(segment => ({
+				id: segment.segmentId ?? segment.id,
+				path: segment.path,
+				created: segment.created,
+				modified: segment.modified,
+			})),
 			...(aliases.length > 0 ? { aliases } : {}),
 		});
 	}
