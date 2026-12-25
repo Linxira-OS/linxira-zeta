@@ -26,7 +26,7 @@ import type { ScreenMode, SelectionMotion, TranscriptScroll } from "@linxiraos/p
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatNumber } from "@linxiraos/pi-utils";
-import type { ChatStyle } from "../../config/chat-style";
+import { CHAT_COLUMN_ROLE, type ChatColumn, chatColumn, type ChatStyle } from "../../config/chat-style";
 import { setSymbolPreset } from "../../ui/theme/service";
 import type { BackendTabsState } from "../../backend/client";
 import type { BackendTabsController } from "../../backend/attach-tabs";
@@ -273,6 +273,21 @@ export class AppFrame {
 	 * column; the lane returns with the first real turn (or after a `/clear`).
 	 */
 	readonly #scrollbarShown: Accessor<boolean> = computed(() => this.scrollbar() && !this.startScreen.active());
+	/**
+	 * Cells the chat column may use: the terminal's width less the visible side
+	 * rail, which the main region draws beside. The start screen owns the whole
+	 * width, and the rail is not drawn under it.
+	 */
+	readonly #chatColumns: Accessor<number> = computed(() =>
+		Math.max(1, this.shell.size().columns - (this.sidebarVisible() ? this.sidebarWidth() : 0)),
+	);
+	/**
+	 * `display.chatStyle`'s conversation column: the transcript blocks and the
+	 * composer read this one source; the status line stays outside it.
+	 */
+	readonly #chatColumn: Accessor<ChatColumn> = computed(() => chatColumn(this.#chatStyle(), this.#chatColumns()), {
+		equals: (a, b) => a.max.w === b.max.w && a.align === b.align,
+	});
 	readonly exitTranscript: Signal<boolean> = signal(true);
 	readonly fullscreenMouse: Signal<boolean> = signal(true);
 	readonly #shape: Signal<string>;
@@ -285,8 +300,9 @@ export class AppFrame {
 	constructor(options: AppFrameOptions) {
 		this.#terminal = options.terminal;
 		// Every AppFrame is a chat session surface: publish the ambient-state
-		// node Tern reads. Standalone shell apps never construct a frame.
+		// node Tern reads and the conversation column the transcript draws in.
 		this.shell.ambient.enable();
+		this.shell.setChatColumn(this.#chatColumn);
 		this.#rolls = { nag: Math.random(), tip: Math.random() };
 		this.#shape = signal(options.shape);
 		this.#quiet = signal(options.quiet === true);
@@ -406,7 +422,7 @@ export class AppFrame {
 		if (enabled) this.#sidebarCollapsed.set(false);
 	}
 
-	/** `display.chatStyle`: reader (centered), main column (left-aligned) or console; the transcript column is not bound yet. */
+	/** `display.chatStyle`: reader (centered 88), main column (76, content left) or console (68); drives the first screen and the conversation column. */
 	setChatStyle(style: ChatStyle): void {
 		this.#chatStyle.set(style);
 	}
@@ -414,6 +430,25 @@ export class AppFrame {
 	/** The rail's width in columns, 24–60 (the divider drag calls the same clamp through `#sidebarAction`). */
 	setSidebarWidth(width: number): void {
 		if (Number.isFinite(width)) this.#sidebarWidth.set(clampConfiguredWidth(width));
+	}
+
+	/** Close or reopen the agent panel from the corner toggle or the hosted agent-panel keybinding. */
+	toggleAgentPanel(): void {
+		this.#toggleSidebar();
+	}
+
+	/** Ask the hosted Terminal to toggle its real left rail; false without a host rail. */
+	requestLeftRail(): boolean {
+		const host = this.shell.host;
+		if (!host?.feature("host-rail")) return false;
+		return host.hostCommand?.("rail.toggle", { side: "left" }) ?? false;
+	}
+
+	/** The Terminal owns the top chrome: no TUI header, corners or session strip. */
+	#hostedChrome(): boolean {
+		if (this.shell.host?.feature("host-chrome") === true) return true;
+		const program = process.env.TERM_PROGRAM?.toLowerCase();
+		return process.env.ZETA_TERMINAL === "1" || program === "zetaterm" || program === "waveterm";
 	}
 
 	/** Close or reopen the rail from a corner toggle (a session-local hide, not a `tui.sidebar` change). */
@@ -447,19 +482,22 @@ export class AppFrame {
 	}
 
 	/**
-	 * Mount the header strip while it has content: the corner toggles (standalone
-	 * `zeta` and every attached session) and, below them, the connected-mode tab
-	 * bar. The tabs keep their own row, so the corner row never overwrites them.
+	 * Mount the header strip while it has content: the agent-panel corner toggle
+	 * (standalone `zeta` and every attached session) and, below it, the
+	 * connected-mode tab bar. A hosted Terminal owns that chrome: the TSP
+	 * surface then carries neither row, and the host's left-rail command plus
+	 * keybindings replace the corners.
 	 */
 	#syncHeader(): void {
-		const mount = this.#tabs() !== undefined || this.#sidebar() !== undefined;
+		const mount = !this.#hostedChrome() && (this.#tabs() !== undefined || this.#sidebar() !== undefined);
 		if (mount === this.#headerMounted) return;
 		this.#headerMounted = mount;
 		this.shell.setHeader(mount ? () => this.#headerNode() : undefined);
 	}
 
 	#headerNode(): JSXNode {
-		// Two sibling rows, never one overwriting the other: the corner toggles on top, then the
+		if (this.#hostedChrome()) return undefined;
+		// Two sibling rows, never one overwriting the other: the corner toggle on top, then the
 		// attached tab strip. Standalone `zeta` has no tab controller, so it gets only the corners.
 		return [
 			() =>
@@ -858,35 +896,46 @@ export class AppFrame {
 			));
 		dock.slot("widgetsAbove").set(() => <HookWidgets model={hud.widgets} placement="aboveEditor" />);
 		dock.slot("widgetsBelow").set(() => <HookWidgets model={hud.widgets} placement="belowEditor" />);
-		dock.slot("composer").set(() => (
-			<col key="composer-slot">
-				{() => {
-					const dialog = this.editorArea();
-					if (this.startScreen.active() && !dialog) {
+		dock.slot("composer").set(() => {
+			// The start screen paints its own first-screen column; every other
+			// composer shares the conversation column with the transcript.
+			const startScreenOnly = (): boolean => this.startScreen.active() && this.editorArea() === undefined;
+			return () => [
+				<col
+					key="composer-slot"
+					role={(): string | undefined => (startScreenOnly() ? undefined : CHAT_COLUMN_ROLE)}
+					max={(): ChatColumn["max"] | undefined => (startScreenOnly() ? undefined : this.#chatColumn().max)}
+					// The composer fills the column (its own rows carry the content alignment).
+					align={(): "stretch" | undefined => (startScreenOnly() ? undefined : "stretch")}
+				>
+					{() => {
+						const dialog = this.editorArea();
+						if (this.startScreen.active() && !dialog) {
+							return (
+								<StartScreen
+									composer={this.composer.node}
+									look={() => this.#startScreenLook()}
+									onOpenWorkdir={() => this.startScreen.onOpenWorkdir?.()}
+									onActivateVersion={() => this.startScreen.onActivateVersion?.()}
+									onSwitchModel={() => this.#barRoutes?.get("status.model")?.()}
+									onCycleEffort={() => this.#barRoutes?.get("thinking.cycle")?.()}
+									onOpenGit={() => this.#barRoutes?.get("status.git")?.()}
+								/>
+							);
+						}
 						return (
-							<StartScreen
-								composer={this.composer.node}
-								look={() => this.#startScreenLook()}
-								onOpenWorkdir={() => this.startScreen.onOpenWorkdir?.()}
-								onActivateVersion={() => this.startScreen.onActivateVersion?.()}
-								onSwitchModel={() => this.#barRoutes?.get("status.model")?.()}
-								onCycleEffort={() => this.#barRoutes?.get("thinking.cycle")?.()}
-								onOpenGit={() => this.#barRoutes?.get("status.git")?.()}
-							/>
+							<col key="composer">
+								{/* A waiting tool approval shares the composer's column, over the editor that takes its typing. */}
+								{dock.slot("approval").view()}
+								{dialog ?? this.composer.node}
+							</col>
 						);
-					}
-					return (
-						<col key="composer">
-							{/* A waiting tool approval shares the composer's column, over the editor that takes its typing. */}
-							{dock.slot("approval").view()}
-							{dialog ?? this.composer.node}
-							{/* Tern draws zetacode's composer with its own bar: the terminal status bar is the terminal's. */}
-							{this.shell.native() ? undefined : this.#statusPanel()}
-						</col>
-					);
-				}}
-			</col>
-		));
+					}}
+				</col>,
+				// The status line spans the dock, never the conversation column. (Tern draws its own.)
+				() => (this.shell.native() || startScreenOnly() ? undefined : this.#statusPanel()),
+			];
+		});
 		dock.slot("pills").set(() => <HudPills model={hud.pills} />);
 		dock.slot("tray").set(() => <Tray model={hud.tray} />);
 	}

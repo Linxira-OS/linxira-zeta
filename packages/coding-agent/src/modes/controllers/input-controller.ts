@@ -645,6 +645,8 @@ export class InputController {
 			["app.message.followUp", () => void this.handleFollowUp()],
 			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
 			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
+			["app.host.leftRail", () => void this.ctx.requestHostLeftRail()],
+			["app.host.agentPanel", () => this.ctx.toggleAgentPanel()],
 			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
 			// A modifier chord, not a bare letter: it sends text into the main session, mid-run if it is working.
 			["app.btw.inject", () => this.ctx.handleBtwInjectKey()],

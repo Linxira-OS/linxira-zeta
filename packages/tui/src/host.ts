@@ -164,6 +164,13 @@ export interface Host {
 	/** Whether the terminal advertises TSP feature `name` (reactive; always false in the terminal renderer). */
 	feature(name: string): boolean;
 	/**
+	 * Send a host query to the terminal (`q` with a `host` command). True when
+	 * the query left this process; the native renderer forwards it, the plain
+	 * terminal renderer returns false. Hosts ignore unknown commands, so the
+	 * presence of the channel does not imply the command is implemented.
+	 */
+	hostCommand?(cmd: string, fields?: Readonly<Record<string, unknown>>): boolean;
+	/**
 	 * Whether the terminal reads and shows this session's checkout itself
 	 * (Tern's `checkout` event, reactive; always false in the terminal
 	 * renderer): the app shows the branch, its changes and its pull request
@@ -276,6 +283,7 @@ type Renderer = Pick<
 	| "redescribe"
 	| "dispatch"
 	| "feature"
+	| "hostCommand"
 	| "checkoutShown"
 	| "setMouse"
 	| "scroll"
@@ -456,6 +464,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			redescribe: node => backend.redescribe(node),
 			dispatch: event => backend.dispatch(event),
 			feature: name => connection.hasFeature(name),
+			hostCommand: (cmd, fields) => {
+				connection.sendJson("q", { ...(fields ?? {}), q: "host", cmd });
+				return true;
+			},
 			checkoutShown: () => connection.checkout(),
 			setMouse: tracking => driver.setMouse(tracking, true),
 			scroll: () => false,
@@ -531,6 +543,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			redescribe: () => {},
 			dispatch: event => backend.dispatch(event),
 			feature: () => false,
+			hostCommand: () => false,
 			checkoutShown: () => false,
 			requestFrame: () => backend.requestRender(),
 			setMouse(tracking) {
@@ -589,6 +602,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		redescribe: node => renderer.redescribe(node),
 		dispatch: event => renderer.dispatch(event),
 		feature: name => renderer.feature(name),
+		hostCommand: (cmd, fields) => renderer.hostCommand?.(cmd, fields) ?? false,
 		checkoutShown: () => renderer.checkoutShown(),
 		suspend: run => renderer.suspend(run),
 		requestFrame: () => renderer.requestFrame(),

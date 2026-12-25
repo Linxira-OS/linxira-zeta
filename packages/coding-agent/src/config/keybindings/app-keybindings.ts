@@ -74,6 +74,8 @@ interface AppKeybindings {
 	"app.stt.pushToTalk": true;
 	"app.stt.toggle": true;
 	"app.live.toggle": true;
+	"app.host.leftRail": true;
+	"app.host.agentPanel": true;
 }
 
 /** Application action identifier registered alongside the base TUI keybindings. */
@@ -379,6 +381,14 @@ export const KEYBINDINGS = {
 	"app.live.toggle": {
 		defaultKeys: "ctrl+l",
 		description: "Start or stop live voice mode (/live)",
+	},
+	"app.host.leftRail": {
+		defaultKeys: ["super+b", "ctrl+shift+b"],
+		description: "Toggle the Terminal's native left rail when hosted",
+	},
+	"app.host.agentPanel": {
+		defaultKeys: ["super+shift+b", "ctrl+alt+b"],
+		description: "Hide or reopen the agent panel",
 	},
 } as const satisfies KeybindingDefinitions;
 

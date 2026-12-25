@@ -9156,6 +9156,16 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#liveCommandController.handleCommand();
 	}
 
+	/** Ask the hosted Terminal to toggle its native left rail. */
+	requestHostLeftRail(): boolean {
+		return this.#frame.requestLeftRail();
+	}
+
+	/** Close or reopen the agent right panel without a header corner. */
+	toggleAgentPanel(): void {
+		this.#frame.toggleAgentPanel();
+	}
+
 	/** Start a live session whose audio runs on an extension's own WebRTC peer. */
 	async startRemoteLive(options: ExtensionLiveStartOptions): Promise<ExtensionLiveSession> {
 		const blocker = this.#liveStartBlocker();

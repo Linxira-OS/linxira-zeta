@@ -1096,6 +1096,10 @@ export interface InteractiveModeContext {
 	dictationSpaceHold(target: DictationTarget): SpaceHoldHandler;
 	/** Start or stop the realtime voice session. */
 	handleLiveCommand(): Promise<void>;
+	/** Ask the hosted Terminal to toggle its native left rail; false when no host rail is available. */
+	requestHostLeftRail(): boolean;
+	/** Close or reopen the agent right panel (`tui.sidebar`) without the hosted header's corner control. */
+	toggleAgentPanel(): void;
 	/** Start a live session whose audio runs on an extension's own WebRTC peer (`ctx.startLive`). */
 	startRemoteLive(options: ExtensionLiveStartOptions): Promise<ExtensionLiveSession>;
 	/** Start a `/record` screen capture, or stop the running one. */
