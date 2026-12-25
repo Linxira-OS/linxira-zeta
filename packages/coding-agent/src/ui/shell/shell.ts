@@ -38,7 +38,6 @@ import type { MouseTracking } from "@linxiraos/pi-tui/driver/io";
 import type { TranscriptScroll } from "@linxiraos/pi-tui/term/backend";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
-import type { ChatColumn } from "../../config/chat-style";
 
 let terminalStylesLoaded = false;
 /**
@@ -110,8 +109,6 @@ export interface TerminalSize {
 export class Shell {
 	readonly transcript = new Transcript();
 	readonly dock = new Dock();
-	/** The conversation column the transcript draws in; unset for shell apps outside a chat. */
-	readonly #chatColumn: Signal<Accessor<ChatColumn | undefined> | undefined> = signal(undefined);
 	/**
 	 * Hidden conversation-state node Terminal reads for its ambient tank. A
 	 * chat surface enables it and keeps it updated; other shells never do.
@@ -147,7 +144,6 @@ export class Shell {
 	#copyToastTimer: Timer | undefined;
 
 	constructor() {
-		this.transcript.column = () => this.#chatColumn()?.();
 		this.overlays = new Overlays({
 			focused: () => this.surface.focused(),
 			focus: node => this.surface.focus(node),
@@ -177,17 +173,6 @@ export class Shell {
 
 	/** The terminal's size in cells (reactive; follows resizes once started). */
 	readonly size: Accessor<TerminalSize> = () => this.#size();
-
-	/** The conversation column the transcript draws in (reactive; undefined for non-chat shells). */
-	readonly chatColumn: Accessor<ChatColumn | undefined> = () => this.#chatColumn()?.();
-
-	/**
-	 * Bind the conversation column (a chat frame's `display.chatStyle` column);
-	 * `undefined` clears it, so the transcript blocks keep their plain layout.
-	 */
-	setChatColumn(column: Accessor<ChatColumn | undefined> | undefined): void {
-		this.#chatColumn.set(column);
-	}
 
 	/** The running host (driver access, scrollback queries); undefined until started. */
 	get host(): Host | undefined {

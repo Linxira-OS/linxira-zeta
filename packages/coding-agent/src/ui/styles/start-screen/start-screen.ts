@@ -19,7 +19,6 @@ import {
 	type StartScreenLook,
 	type StartScreenStatus,
 } from "../../../modes/view-model/start-screen";
-import { CHAT_COLUMN_CELLS, chatColumnAlign } from "../../../config/chat-style";
 import { keyLabel } from "../../keys/hints";
 import { M } from "../../../i18n";
 import { updatePercent, updateTone } from "../../welcome/welcome";
@@ -216,8 +215,8 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	if (!look || width < 8) return EMPTY_BLOCK;
 	const composer = node.children()[0];
 	const viewport = Math.max(0, Math.trunc(cx.height ?? look.rows));
-	const startAligned = chatColumnAlign(look.chatStyle) === "start";
-	const column = CHAT_COLUMN_CELLS[look.chatStyle];
+	const startAligned = look.chatStyle === "main";
+	const column = look.chatStyle === "reader" ? 88 : look.chatStyle === "console" ? 68 : 76;
 	const cardWidth = width >= 48 ? Math.min(width - 4, column) : Math.max(1, width - 2);
 	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
 	const columnLine = (line: string): string =>

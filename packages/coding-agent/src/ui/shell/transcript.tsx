@@ -20,7 +20,6 @@
 import {
 	type Accessor,
 	createContext,
-	derivedNode,
 	effect,
 	getOwner,
 	isSettled,
@@ -41,7 +40,6 @@ import { holdsImage } from "@linxiraos/pi-tui/driver/images/anchor";
 import type { ReplayOptions } from "@linxiraos/pi-tui/term/backend";
 import { type Block, defineRolePainter, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
-import { CHAT_COLUMN_ROLE, type ChatColumn } from "../../config/chat-style";
 import { mountNode, type ViewEntry, ViewList } from "./views";
 
 /** A block in the transcript. */
@@ -139,19 +137,10 @@ export class Transcript {
 	readonly #target = signal(this.#shown);
 	readonly #byNode = new WeakMap<UiNode, TranscriptBlock>();
 	readonly #holds = new WeakMap<UiNode, BlockHolds>();
-	/** Native views of block content with the conversation column laid on, keyed by the content node. */
-	readonly #columnViews = new WeakMap<UiNode, UiNode>();
 	/** Native wrappers of compact runs, keyed by the run's first member. */
 	#wrappers = new Map<UiNode, CompactRun>();
 	#host: TranscriptHost | undefined;
 	#insertionPoint: TranscriptBlock | undefined;
-
-	/**
-	 * The conversation column (`display.chatStyle`), when the host is a chat
-	 * surface. Blocks carry it as their `zeta.chat.column` wrapper; natively the
-	 * column props are laid on the described block content instead.
-	 */
-	column: Accessor<ChatColumn | undefined> = () => undefined;
 
 	/** A `select` no handler inside its block took: an extension link label clicked in Markdown (its href). */
 	onSelect: ((item: string) => void) | undefined;
@@ -373,36 +362,10 @@ export class Transcript {
 		const members = run.flatMap(block => block.native());
 		let wrapper = this.#wrappers.get(first);
 		if (wrapper) wrapper.members.set(members);
-		else wrapper = compactRun(members, this.column);
+		else wrapper = compactRun(members);
 		if (run.every(block => isSettled(block.node))) settle(wrapper.node);
 		runs.set(first, wrapper);
 		return wrapper.node;
-	}
-
-	/**
-	 * `child` as the native renderers receive it with the conversation column
-	 * laid on: the node keeps its kind, role and children, so tool grouping and
-	 * per-kind painting are unchanged; only the column's width and alignment
-	 * travel with it. The view is stable per content node and settles with the
-	 * block (see {@link settleBlock}).
-	 */
-	#columnView(child: UiNode): UiNode {
-		const cached = this.#columnViews.get(child);
-		if (cached) return cached;
-		const column = this.column;
-		const view = runWithOwner(null, () =>
-			derivedNode(child, props => {
-				const chat = column();
-				if (!chat) return props;
-				return {
-					...props,
-					max: chat.max,
-					...(child.kind === "col" || child.kind === "row" ? { align: chat.align } : {}),
-				} as typeof props;
-			}),
-		);
-		this.#columnViews.set(child, view);
-		return view;
 	}
 
 	/** Route `select`s and actions nothing under `node` handled to the transcript's handlers. */
@@ -432,24 +395,13 @@ export class Transcript {
 		// A self-spaced block keeps its blank rows; any other has them trimmed (the separator spaces it).
 		const entry = options?.spacedBelow
 			? mountNode(build, "A transcript block")
-			: mountNode(
-					() => (
-						<col
-							role={(): string | undefined => (this.column() ? CHAT_COLUMN_ROLE : "zeta.block")}
-							max={(): ChatColumn["max"] | undefined => this.column()?.max}
-							align={(): ChatColumn["align"] | undefined => this.column()?.align}
-						>
-							{build()}
-						</col>
-					),
-					"A transcript block",
-				);
+			: mountNode(() => <col role="zeta.block">{build()}</col>, "A transcript block");
 		this.#holds.set(entry.node, holds!);
 		const native: Accessor<readonly UiNode[]> = options?.spacedBelow
 			? options.inline
 				? () => entry.node.children()
 				: () => [entry.node]
-			: () => (this.column() ? entry.node.children().map(child => this.#columnView(child)) : entry.node.children());
+			: () => entry.node.children();
 		// A `select` nothing inside the block took (a link label in Markdown) reaches the transcript,
 		// as does an action nothing inside it handled (a task card's agent row). Natively the
 		// block's own nodes are the top of the path: they carry the fallbacks too.
@@ -499,20 +451,19 @@ function blankRow(row: string): boolean {
 
 /**
  * A block as the terminal transcript draws it: its blank edge rows dropped (the separator stands
- * between blocks) and bare `text`/`md` set one cell in, like the transcript's prose, in `width` cells.
+ * between blocks) and bare `text`/`md` set one cell in, like the transcript's prose.
  */
-function paintBlockRows(node: UiNode, cx: PaintContext, width: number): Block {
+function paintBlock(node: UiNode, cx: PaintContext): Block {
 	const child = node.children()[0];
 	if (!child) return { rows: [] };
-	const childProps = child.props();
-	const role = "role" in childProps ? childProps.role : undefined;
-	const bare = (child.kind === "text" || child.kind === "md") && role === undefined;
+	const bare =
+		(child.kind === "text" || child.kind === "md") && (child.props() as { role?: string }).role === undefined;
 	const painted = bare
 		? (() => {
-				const inner = cx.paint(child, Math.max(1, width - 2), cx.height);
+				const inner = cx.paint(child, Math.max(1, cx.width - 2), cx.height);
 				return { ...inner, rows: inner.rows.map(row => ` ${row}`) };
 			})()
-		: cx.paint(child, width, cx.height);
+		: cx.paint(child, cx.width, cx.height);
 	const rows = painted.rows;
 	let start = 0;
 	let end = rows.length;
@@ -530,38 +481,7 @@ function paintBlockRows(node: UiNode, cx: PaintContext, width: number): Block {
 	};
 }
 
-/** A `NNch` (or plain-cell) width extent as a cell count. */
-function columnCells(extent: unknown): number | undefined {
-	if (typeof extent === "number" && Number.isFinite(extent)) return Math.max(1, Math.floor(extent));
-	if (typeof extent !== "string") return undefined;
-	const match = /^(\d+(?:\.\d+)?)ch$/.exec(extent);
-	return match ? Math.max(1, Math.floor(Number(match[1]))) : undefined;
-}
-
-/**
- * A transcript block in the conversation column: the block painted at the
- * column's `max.w` (its own width when unset), centered in the width the
- * region offers (the main region already excludes the side rail). Content
- * alignment is the wire's job (the TSP hosts read `align`); terminal prose
- * stays flush left inside the column.
- */
-function paintChatColumn(node: UiNode, cx: PaintContext): Block {
-	const props = node.props() as { max?: { w?: unknown } };
-	const limit = columnCells(props.max?.w);
-	const width = limit === undefined ? cx.width : Math.max(1, Math.min(cx.width, limit));
-	const inner = paintBlockRows(node, cx, width);
-	const left = Math.max(0, Math.floor((cx.width - width) / 2));
-	if (left === 0 || inner.rows.length === 0) return inner;
-	return {
-		...inner,
-		rows: inner.rows.map(row => " ".repeat(left) + row),
-		...(inner.cursor ? { cursor: { ...inner.cursor, col: inner.cursor.col + left } } : {}),
-		...(inner.hits ? { hits: inner.hits.map(hit => ({ ...hit, col: hit.col + left })) } : {}),
-	};
-}
-
-defineRolePainter("col", "zeta.block", (node, cx) => paintBlockRows(node, cx, cx.width));
-defineRolePainter("col", CHAT_COLUMN_ROLE, paintChatColumn);
+defineRolePainter("col", "zeta.block", paintBlock);
 
 /** The native wrapper of a compact run: a gapless column over the run's members. */
 interface CompactRun {
@@ -570,14 +490,13 @@ interface CompactRun {
 	dispose(): void;
 }
 
-function compactRun(initial: readonly UiNode[], column: Accessor<ChatColumn | undefined>): CompactRun {
+function compactRun(initial: readonly UiNode[]): CompactRun {
 	const members = signal(initial);
 	// Members belong to their blocks; the wrapper only lists them, so it is built outside the
-	// region's reactive scope (a recompute must not dispose it). The column cap keeps the run in
-	// the conversation column even where a host does not center transcript blocks itself.
+	// region's reactive scope (a recompute must not dispose it).
 	const entry = mountNode(
 		() => (
-			<col role="zeta.compact" gap="none" max={() => column()?.max}>
+			<col role="zeta.compact" gap="none">
 				{members}
 			</col>
 		),
