@@ -116,6 +116,16 @@ async function handleRemove(cmd: SSHCommandArgs): Promise<void> {
 	const filePath = getSSHConfigPath(scope);
 
 	try {
+		const existing = (await readSSHConfigFile(filePath)).hosts?.[name];
+		if (existing?.kind === "serve") {
+			process.stdout.write(
+				chalk.red(
+					`Error: "${name}" is a serve endpoint, not an SSH account; use \`zetacode remote remove ${name}\`\n`,
+				),
+			);
+			process.exitCode = 1;
+			return;
+		}
 		await removeSSHHost(filePath, name);
 		process.stdout.write(chalk.green(`Removed SSH host "${name}" from ${scope} config\n`));
 	} catch (err) {
@@ -130,8 +140,8 @@ async function handleList(cmd: SSHCommandArgs): Promise<void> {
 
 	const [projectConfig, userConfig] = await Promise.all([readSSHConfigFile(projectPath), readSSHConfigFile(userPath)]);
 
-	const projectHosts = projectConfig.hosts ?? {};
-	const userHosts = userConfig.hosts ?? {};
+	const projectHosts = sshHostsOf(projectConfig.hosts);
+	const userHosts = sshHostsOf(userConfig.hosts);
 
 	if (cmd.flags.json) {
 		process.stdout.write(JSON.stringify({ project: projectHosts, user: userHosts }, null, 2));
@@ -166,6 +176,13 @@ async function handleList(cmd: SSHCommandArgs): Promise<void> {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+/** Only entries with no kind (today's shape) or an explicit SSH kind are SSH accounts. */
+function sshHostsOf(hosts: Record<string, SSHHostConfig> | undefined): Record<string, SSHHostConfig> {
+	return Object.fromEntries(
+		Object.entries(hosts ?? {}).filter(([, config]) => config?.kind === undefined || config.kind === "ssh"),
+	);
+}
 
 function printHosts(hosts: Record<string, SSHHostConfig>): void {
 	for (const [name, config] of Object.entries(hosts)) {

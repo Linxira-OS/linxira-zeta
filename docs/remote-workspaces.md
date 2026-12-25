@@ -315,6 +315,42 @@ passed without a local shell. Readiness requires the loopback URL to answer
 terminate the SSH child. The local side is loopback-only and the port is
 released with the tunnel.
 
+#### Endpoint kinds (ADR-0201 S1)
+
+The registry stores two endpoint kinds in the same `ssh.json` host store — there
+is no second registry. Discovery is explicit registration only: no mDNS/LAN
+scanning.
+
+- **SSH** (default; `--kind ssh` or no kind at all) — the account described
+  above. `remote list --json` keeps the ADR-0195 shape: no `kind` field, no
+  fingerprint.
+- **serve** (`--kind serve`) — a direct HTTPS `zetacode serve` endpoint. Such an
+  entry has `host`, `remotePort` (the HTTPS endpoint port, default 43141), an
+  optional `remoteCwd`/description, and the required TLS SPKI SHA-256
+  `fingerprint`. It never carries `username`, `port`, or `keyPath`, so an SSH
+  account cannot be converted to a serve endpoint (or back) in place; remove
+  and re-add instead.
+
+Fingerprints accept `sha256:<64 hex>` (any case), `SHA256:<base64>`, or
+`sha256/<base64>`; the canonical stored and displayed form is
+`sha256:<64 lowercase hex>`. Anything else is rejected. `remote list`, `remote
+list --json`, and the pages `remote.hosts.list` read model carry
+`kind: "serve"` and `fingerprint` only for serve entries; plain SSH rows are
+unchanged and never expose a fingerprint (this slice records no SSH host-key
+pin).
+
+S1 ships no direct-HTTPS transport: `zetacode remote tunnel <name>` and
+`zetacode remote attach <name>` on a serve entry fail closed with an explicit
+message instead of opening a tunnel or falling back to SSH. Every SSH-only
+surface (`/ssh list`, `zetacode ssh list`, `ssh_exec`, SSH discovery and
+`ssh://`) skips serve entries, so a serve endpoint is never attempted as an
+SSH account.
+
+```bash
+zetacode remote add edge --kind serve --host edge.example --remote-port 443 \
+  --fingerprint 'SHA256:<base64>' --desc "LAN serve"
+```
+
 SSH authentication is the default access boundary for a Remote SSH endpoint:
 **SSH endpoints do not require an extra Zeta TOTP**. Existing direct LAN,
 public, and reverse-proxy serve access rules (token/TLS/TOTP) are unchanged;
@@ -345,11 +381,12 @@ copies or prints key file contents, and the listed rows come from
 A paired phone (or any pages client) reads the same inventory without SSH:
 `zetacode serve` answers the Pages query `remote.hosts.list`, exposed as the
 read-only **Remote hosts** page at `/remote` (also reachable from the Android
-overflow menu). The read model carries name, address, user, ports, remote cwd,
-description and `ssh.json` scope only. Key paths and credentials never leave
-the serve host, and the phone never opens an SSH connection or edits the
-registry; attaching and host management stay in Zeta Terminal on the machine
-that owns the registry.
+overflow menu). The read model carries name, address, endpoint kind, ports,
+remote cwd, description and `ssh.json` scope; a serve row adds its TLS
+fingerprint and has no username or SSH port, and an SSH row keeps its existing
+shape. Key paths and credentials never leave the serve host, and the phone
+never opens an SSH connection or edits the registry; attaching and host
+management stay in Zeta Terminal on the machine that owns the registry.
 
 ```bash
 # loopback only (default): open http://127.0.0.1:43141

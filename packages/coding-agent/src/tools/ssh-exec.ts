@@ -38,7 +38,8 @@ export async function resolveTarget(name: string): Promise<SSHConnectionTarget |
 	const [projectConfig, userConfig] = await Promise.all([readSSHConfigFile(projectPath), readSSHConfigFile(userPath)]);
 	const merged = { ...userConfig.hosts, ...projectConfig.hosts };
 	const host = merged[name];
-	if (!host) return undefined;
+	// A serve endpoint shares ssh.json but has no SSH transport or account.
+	if (!host || host.kind === "serve") return undefined;
 	return {
 		name,
 		host: host.host,

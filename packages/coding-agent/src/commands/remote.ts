@@ -11,7 +11,6 @@ import { buildRemoteAttachArgs } from "../remote/attach";
 import {
 	addRemoteSshHost,
 	listRemoteSshHosts,
-	REMOTE_DEFAULT_PORT,
 	removeRemoteSshHost,
 	remoteHostJson,
 	remoteSshTunnelTarget,
@@ -32,6 +31,10 @@ function scopeOf(value: string | undefined): RemoteSshScope | undefined {
 }
 
 function formatHost(host: RemoteSshHost): string {
+	if (host.kind === "serve") {
+		const cwd = host.cwd ? ` · cwd ${host.cwd}` : "";
+		return `serve  ${host.name}  ${host.id}  https://${host.host}:${host.remotePort}  ${host.fingerprint ?? ""}  [${host.scope}]${cwd}`;
+	}
 	const target = `${host.username ? `${host.username}@` : ""}${host.host}${host.port ? `:${host.port}` : ""}`;
 	const cwd = host.cwd ? ` · cwd ${host.cwd}` : "";
 	return `${host.name}  ${host.id}  ${target}  remote:${host.remotePort}  [${host.scope}]${cwd}`;
@@ -41,7 +44,7 @@ async function hostOrDefault(name: string | undefined, cwd: string): Promise<Rem
 	if (!name) throw new Error("Host name required");
 	const host = await resolveRemoteSshHost(name, { cwd });
 	if (!host) {
-		throw new Error(`Remote SSH host "${name}" is not configured. Run \`zetacode remote list\`.`);
+		throw new Error(`Remote host "${name}" is not configured. Run \`zetacode remote list\`.`);
 	}
 	return host;
 }
@@ -137,7 +140,11 @@ export default class Remote extends Command {
 		desc: Flags.string({ description: "Host description" }),
 		cwd: Flags.string({ description: "Default remote working directory for new sessions" }),
 		"remote-port": Flags.integer({
-			description: `Remote serve gateway loopback port (default ${REMOTE_DEFAULT_PORT})`,
+			description: "Remote port (SSH gateway default 43143 / serve HTTPS default 43141)",
+		}),
+		kind: Flags.string({ description: "Endpoint kind (ssh|serve)", options: ["ssh", "serve"] }),
+		fingerprint: Flags.string({
+			description: "TLS SPKI SHA-256 pin for a serve endpoint (sha256:<hex>, SHA256:<base64>, or sha256/<base64>)",
 		}),
 		scope: Flags.string({ description: "SSH config scope (project|user)", options: ["project", "user"] }),
 		session: Flags.string({ description: "Attach to an existing remote session id" }),
@@ -168,10 +175,15 @@ export default class Remote extends Command {
 						return;
 					}
 					if (hosts.length === 0) {
-						process.stdout.write(chalk.dim("No Remote SSH hosts configured\n"));
+						process.stdout.write(chalk.dim("No remote endpoints configured\n"));
 						process.stdout.write(
 							chalk.dim(
 								"Add one with: zetacode remote add <name> --host <address> [--user <user>] [--port <port>]\n",
+							),
+						);
+						process.stdout.write(
+							chalk.dim(
+								"Or a direct serve endpoint: zetacode remote add <name> --kind serve --host <address> --fingerprint <sha256:...>\n",
 							),
 						);
 						return;
@@ -198,10 +210,13 @@ export default class Remote extends Command {
 							...(flags.desc !== undefined ? { description: flags.desc } : {}),
 							...(flags.cwd !== undefined ? { cwd: flags.cwd } : {}),
 							...(flags["remote-port"] !== undefined ? { remotePort: flags["remote-port"] } : {}),
+							...(flags.kind !== undefined ? { kind: flags.kind as "ssh" | "serve" } : {}),
+							...(flags.fingerprint !== undefined ? { fingerprint: flags.fingerprint } : {}),
 						},
 						{ cwd, ...(scope ? { scope } : {}) },
 					);
-					process.stdout.write(chalk.green(`Configured Remote SSH host "${host.name}" (${host.id})\n`));
+					const label = host.kind === "serve" ? "serve endpoint" : "Remote SSH host";
+					process.stdout.write(chalk.green(`Configured ${label} "${host.name}" (${host.id})\n`));
 					process.stdout.write(chalk.dim(`  ${formatHost(host)}\n`));
 					return;
 				}
@@ -231,7 +246,7 @@ export default class Remote extends Command {
 				}
 			}
 		} catch (error) {
-			process.stderr.write(chalk.red(`Remote SSH: ${error instanceof Error ? error.message : String(error)}\n`));
+			process.stderr.write(chalk.red(`Remote: ${error instanceof Error ? error.message : String(error)}\n`));
 			process.exitCode = 1;
 		}
 	}

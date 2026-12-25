@@ -203,7 +203,7 @@ export const sshHelp = { description: "Manage SSH host configurations" } satisfi
 
 export const remoteHelp = {
 	description:
-		"Configure Remote SSH hosts and attach through a managed loopback tunnel (remote serve owns sessions, tools and execution)",
+		"Configure remote endpoints — SSH hosts with a managed loopback tunnel, or direct serve endpoints pinned by TLS fingerprint",
 } satisfies CommandMetadata;
 
 export const statsHelp = { description: "View usage statistics" } satisfies CommandMetadata;

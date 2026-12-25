@@ -14,9 +14,17 @@ export interface SSHHostConfig {
 	keyPath?: string;
 	description?: string;
 	compat?: boolean;
+	/**
+	 * Endpoint kind (ADR-0201). Absent or `"ssh"` is today's SSH account.
+	 * `"serve"` is a direct HTTPS serve endpoint: it carries `fingerprint`
+	 * instead of SSH account fields, and no SSH surface may dial it.
+	 */
+	kind?: "ssh" | "serve";
+	/** TLS SPKI SHA-256 pin; required for `kind: "serve"`, rejected on SSH accounts. */
+	fingerprint?: string;
 	/** Stable Remote SSH host id (ADR-0195); absent on plain SSH configs. */
 	id?: string;
-	/** Loopback gateway port owned by remote `zetacode serve`; enables Remote SSH. */
+	/** SSH: loopback gateway port; serve: HTTPS endpoint port. Presence makes the entry a remote endpoint. */
 	remotePort?: number;
 	/** Default remote working directory for new attached sessions. */
 	remoteCwd?: string;
