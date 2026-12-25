@@ -1,18 +1,10 @@
 ## [Unreleased]
 
+## [1.5.41] - 2026-12-25
+
 ### Added
 
 - `Host.hostCommand` forwards a host query (`q` with `host`/`rail.toggle`) to a native Terminal host; the plain terminal renderer returns false. Hosted chat shells can suppress the TUI header when the host advertises `host-chrome`.
-
-## [1.5.40] - 2026-12-24
-
-### Added
-
-- `Hit.drag` and pointer-capture dragging in `TermBackend`: a left-button press on a drag hit raises its action with the pointer's screen column on motion and release (the sidebar divider resize).
-
-### Fixed
-
-- Bracketed paste consumes SGR/X10 mouse reports and focus in/out reports instead of pasting them into the draft, and the field, composer and editor strip control bytes before a draft or cell sees them.
 
 ## [19.3.0] - 2026-11-28
 
@@ -163,6 +155,16 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.40] - 2026-12-24
+
+### Added
+
+- `Hit.drag` and pointer-capture dragging in `TermBackend`: a left-button press on a drag hit raises its action with the pointer's screen column on motion and release (the sidebar divider resize).
+
+### Fixed
+
+- Bracketed paste consumes SGR/X10 mouse reports and focus in/out reports instead of pasting them into the draft, and the field, composer and editor strip control bytes before a draft or cell sees them.
 
 ## [1.5.39] - 2026-12-24
 
