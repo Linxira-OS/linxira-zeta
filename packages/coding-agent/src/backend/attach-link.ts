@@ -808,9 +808,16 @@ export class BackendAttachLink {
 		return typeof result.dropped === "number" ? result.dropped : 0;
 	}
 
-	/** Delete this backend session and move to a fresh one (local `/delete yes`). */
-	async deleteSession(): Promise<string> {
-		const result = (await this.client.send(this.#sessionId, { type: "delete_session" })) as {
+	/**
+	 * Delete this backend session and move to a fresh one (local `/delete yes`).
+	 * `purgeUsage` is the explicit advanced variant that also erases the
+	 * session's retained usage rows on the backend.
+	 */
+	async deleteSession(purgeUsage = false): Promise<string> {
+		const result = (await this.client.send(this.#sessionId, {
+			type: "delete_session",
+			...(purgeUsage ? { purgeUsage: true } : {}),
+		})) as {
 			cancelled?: boolean;
 			newSessionId?: string;
 		};

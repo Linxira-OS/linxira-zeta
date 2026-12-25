@@ -1022,7 +1022,7 @@ export interface InteractiveModeContext {
 	handleNewCommand(): Promise<void>;
 	handleFreshCommand(): Promise<void>;
 	handleResetContextCommand(): Promise<void>;
-	handleDeleteCommand(confirmed?: boolean): Promise<void>;
+	handleDeleteCommand(confirmed?: boolean, options?: { purgeUsage?: boolean }): Promise<void>;
 	handleForkCommand(placement?: "pane" | "window"): Promise<void>;
 	handleBashCommand(command: string, excludeFromContext?: boolean): Promise<void>;
 	handlePythonCommand(code: string, excludeFromContext?: boolean): Promise<void>;

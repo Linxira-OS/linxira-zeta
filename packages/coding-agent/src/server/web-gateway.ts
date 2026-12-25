@@ -76,6 +76,7 @@ import {
 	handleTwoFactorRecoveryRegeneratePost,
 	handleTwoFactorStatusGet,
 	handleTwoFactorVerifyPost,
+	twoFactorStepUpDenial,
 } from "./auth/two-factor-auth";
 import { handleChannelCredentials, handleChannelSend, renderWechatLoginQrSvg } from "./web-gateway/channels";
 import {
@@ -812,7 +813,17 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 		const [sessionId] = id;
 		if (req.method === "GET") return handleGetSession(req, sessionId);
 		if (req.method === "PATCH") return handleRenameSession(req, sessionId);
-		if (req.method === "DELETE") return handleDeleteSession(sessionId);
+		if (req.method === "DELETE") {
+			const purgeUsage = url.searchParams.get("purgeUsage") === "1";
+			// The full usage erase is the one session write that needs a fresh
+			// ten-minute step-up, not just the twelve-hour write window. A local
+			// caller is never challenged (twoFactorStepUpDenial).
+			if (purgeUsage) {
+				const denied = await twoFactorStepUpDenial(req, remoteAddr);
+				if (denied) return denied;
+			}
+			return handleDeleteSession(sessionId, { purgeUsage });
+		}
 		return json({ error: "Method not allowed" }, 405);
 	}
 

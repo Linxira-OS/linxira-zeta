@@ -148,7 +148,7 @@ export type AgentCommand =
 	| { type: "fork"; entryId: string }
 	| { type: "navigate_tree"; entryId: string }
 	| { type: "reset_context" }
-	| { type: "delete_session" }
+	| { type: "delete_session"; purgeUsage?: boolean }
 	| { type: "change_cwd"; cwd: string }
 	| { type: "set_thinking_level"; level: string }
 	| { type: "compact"; customInstructions?: string }
@@ -1194,7 +1194,7 @@ export class AgentSessionWrapper {
 					this.#loopController.stopForSessionChange();
 					await this.#goalController.beginSessionChange();
 					goalChangeStarted = true;
-					const created = await this.#inner.newSession({ drop: true });
+					const created = await this.#inner.newSession({ drop: true, purgeUsage: command.purgeUsage === true });
 					if (!created) {
 						tombstone.abort();
 						return { cancelled: true };
@@ -1217,7 +1217,11 @@ export class AgentSessionWrapper {
 						// shared permanent path so the old transcript + artifacts are gone
 						// and pin/visibility/history/stats metadata is cleaned. ENOENT
 						// (already dropped / fileless old session) is success.
-						await deleteSessionFiles(oldFile, { mode: "permanent", sessionIds: [...oldIds] });
+						await deleteSessionFiles(oldFile, {
+							mode: "permanent",
+							sessionIds: [...oldIds],
+							purgeUsage: command.purgeUsage === true,
+						});
 					} else {
 						await clearDeletedSessionMetadata([...oldIds]);
 					}

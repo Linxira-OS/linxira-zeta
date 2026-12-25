@@ -2,11 +2,17 @@
  * `/resume` — the hosted session Resume page for phones, tablets and any
  * browser WebView.
  *
- * It is a read-only listing of the same history the Host already serves to
- * Team Home (`history.list`): active sessions newest-first by default, with a
- * search filter, an archived view and Show-hidden. Selecting a row reads its
- * latest transcript page through `conversation.open`; the page never prompts,
- * steers, resumes or deletes, so opening it cannot change a running session.
+ * It is a listing of the same history the Host already serves to Team Home
+ * (`history.list`): active sessions newest-first by default, with a search
+ * filter, an archived view and Show-hidden. Selecting a row reads its latest
+ * transcript page through `conversation.open`; opening a row never prompts,
+ * steers or resumes a running session.
+ *
+ * Above the list the page offers a small storage-cleanup review: old, large or
+ * long active sessions, largest/oldest first, each with a confirmed delete.
+ * The plain delete removes the transcript but keeps the recorded usage; the
+ * separate advanced action is the only path that erases usage history. The
+ * embeddable rail (`?embed=rail`) stays read-only and never deletes.
  *
  * The page is the mobile face of the bundle: at 360–430 px the row meta wraps,
  * the filter controls wrap into rows instead of a horizontal scroll, and the
@@ -18,14 +24,18 @@ import { hostErrorMessage } from "./hostError";
 import { useHostInvalidation } from "./hostEvents";
 import { useI18n } from "./i18n";
 import {
+  deleteResumeSession,
   filterResumeEntries,
+  formatResumeSize,
   groupResumeEntries,
   loadResumeHistory,
   loadResumeTranscript,
   relativeTimeParts,
+  resumeCleanupSuggestions,
   resumeEntryTitle,
   resumeTaskText,
   sortResumeEntries,
+  type ResumeCleanupSuggestion,
   type ResumeTranscript,
 } from "./resumeGateway";
 import "./styles/resume.css";
@@ -202,6 +212,153 @@ export function ResumeTranscriptPanel({
   );
 }
 
+export interface ResumeCleanupPending {
+  readonly suggestion: ResumeCleanupSuggestion;
+  /** True only for the explicit advanced full erase. */
+  readonly eraseUsage: boolean;
+}
+
+export interface ResumeCleanupPanelProps {
+  readonly suggestions: readonly ResumeCleanupSuggestion[];
+  readonly pending: ResumeCleanupPending | undefined;
+  readonly busy: boolean;
+  readonly error: string;
+  readonly notice: string;
+  readonly locale: string;
+  readonly onRequest: (suggestion: ResumeCleanupSuggestion, eraseUsage: boolean) => void;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}
+
+/**
+ * The storage-cleanup review: old/large/long sessions, largest and oldest
+ * first. The row button is the safe delete (content only, usage kept); the
+ * smaller "erase usage" action is the separate advanced path. Both require an
+ * inline confirmation, and the erase confirmation repeats that usage history
+ * will be erased.
+ */
+export function ResumeCleanupPanel({
+  suggestions,
+  pending,
+  busy,
+  error,
+  notice,
+  locale,
+  onRequest,
+  onCancel,
+  onConfirm,
+}: ResumeCleanupPanelProps) {
+  const { t } = useI18n();
+  const open = pending !== undefined;
+  return (
+    <section className="resume-cleanup card" aria-label={t("resumePage.cleanup.label")}>
+      <header className="resume-cleanup-head">
+        <h2>{t("resumePage.cleanup.title")}</h2>
+        <p className="resume-cleanup-subtitle">{t("resumePage.cleanup.subtitle")}</p>
+      </header>
+      {notice !== "" ? (
+        <p className="resume-cleanup-notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {error !== "" ? (
+        <div className="banner red" role="alert">
+          {error}
+        </div>
+      ) : null}
+      <ul className="resume-cleanup-rows">
+        {suggestions.map(suggestion => {
+          const isPending = pending?.suggestion.entry.historyId === suggestion.entry.historyId;
+          return (
+            <li key={String(suggestion.entry.historyId)} className="resume-cleanup-row">
+              <div className="resume-cleanup-identity">
+                <span className="resume-cleanup-title">
+                  {resumeEntryTitle(suggestion.entry) ?? t("resumePage.untitled")}
+                </span>
+                <span className="resume-cleanup-meta">
+                  <span>{t("resumePage.cleanup.ageDays", { count: suggestion.ageDays })}</span>
+                  <span>{formatResumeSize(suggestion.entry.sizeBytes ?? 0, locale)}</span>
+                  <span>{messageCountLabel(suggestion.entry.messageCount, t)}</span>
+                  {suggestion.reasons.map(reason => (
+                    <span key={reason} className="chip gray xs">
+                      {t(`resumePage.cleanup.reason.${reason}`)}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              {isPending ? null : (
+                <div className="resume-cleanup-actions">
+                  <button
+                    type="button"
+                    className="btn outline small"
+                    disabled={open || busy}
+                    onClick={() => onRequest(suggestion, false)}
+                  >
+                    {t("resumePage.cleanup.delete")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    disabled={open || busy}
+                    onClick={() => onRequest(suggestion, true)}
+                  >
+                    {t("resumePage.cleanup.erase")}
+                  </button>
+                </div>
+              )}
+              {isPending ? (
+                <div
+                  className="resume-cleanup-confirm"
+                  role="alertdialog"
+                  aria-label={t(
+                    pending.eraseUsage
+                      ? "resumePage.cleanup.confirmEraseTitle"
+                      : "resumePage.cleanup.confirmDeleteTitle",
+                  )}
+                >
+                  <strong>
+                    {t(
+                      pending.eraseUsage
+                        ? "resumePage.cleanup.confirmEraseTitle"
+                        : "resumePage.cleanup.confirmDeleteTitle",
+                    )}
+                  </strong>
+                  <p>
+                    {t(
+                      pending.eraseUsage
+                        ? "resumePage.cleanup.confirmEraseBody"
+                        : "resumePage.cleanup.confirmDeleteBody",
+                    )}
+                  </p>
+                  <div className="resume-cleanup-actions">
+                    <button
+                      type="button"
+                      className={pending.eraseUsage ? "btn danger small" : "btn primary small"}
+                      disabled={busy}
+                      onClick={onConfirm}
+                    >
+                      {busy
+                        ? t("resumePage.cleanup.busy")
+                        : t(
+                            pending.eraseUsage
+                              ? "resumePage.cleanup.confirmErase"
+                              : "resumePage.cleanup.confirmDelete",
+                          )}
+                    </button>
+                    <button type="button" className="btn outline small" disabled={busy} onClick={onCancel}>
+                      {t("resumePage.cleanup.cancel")}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export interface ResumePageViewProps {
   readonly status: ResumeStatus;
   readonly query: string;
@@ -221,6 +378,15 @@ export interface ResumePageViewProps {
   readonly onSelect: (entry: SessionHistoryEntry) => void;
   readonly onCloseDetail: () => void;
   readonly onRefresh: () => void;
+  /** Storage-cleanup review rows; empty hides the section. */
+  readonly cleanupSuggestions: readonly ResumeCleanupSuggestion[];
+  readonly cleanupPending: ResumeCleanupPending | undefined;
+  readonly cleanupBusy: boolean;
+  readonly cleanupError: string;
+  readonly cleanupNotice: string;
+  readonly onRequestCleanup: (suggestion: ResumeCleanupSuggestion, eraseUsage: boolean) => void;
+  readonly onCancelCleanup: () => void;
+  readonly onConfirmCleanup: () => void;
   /** `page` is the full `/resume` page; `rail` is the embeddable Agents section. */
   readonly variant?: "page" | "rail";
   /** Rail row activation; the embedding shell opens/focuses the agent. */
@@ -250,6 +416,14 @@ export function ResumePageView({
   onSelect,
   onCloseDetail,
   onRefresh,
+  cleanupSuggestions,
+  cleanupPending,
+  cleanupBusy,
+  cleanupError,
+  cleanupNotice,
+  onRequestCleanup,
+  onCancelCleanup,
+  onConfirmCleanup,
   variant = "page",
   onOpenAgent,
 }: ResumePageViewProps) {
@@ -351,6 +525,25 @@ export function ResumePageView({
         </div>
       ) : null}
 
+      {!rail &&
+      status === "active" &&
+      (cleanupSuggestions.length > 0 ||
+        cleanupPending !== undefined ||
+        cleanupNotice !== "" ||
+        cleanupError !== "") ? (
+        <ResumeCleanupPanel
+          suggestions={cleanupSuggestions}
+          pending={cleanupPending}
+          busy={cleanupBusy}
+          error={cleanupError}
+          notice={cleanupNotice}
+          locale={locale}
+          onRequest={onRequestCleanup}
+          onCancel={onCancelCleanup}
+          onConfirm={onConfirmCleanup}
+        />
+      ) : null}
+
       <div className={rail ? "resume-body is-rail" : selected === undefined ? "resume-body" : "resume-body has-detail"}>
         <section className="resume-list-pane" aria-label={t("resumePage.listLabel")}>
           {displayed.length === 0 ? (
@@ -420,6 +613,10 @@ export function ResumePage({
   const [transcript, setTranscript] = useState<ResumeTranscript | undefined>();
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptError, setTranscriptError] = useState("");
+  const [cleanupPending, setCleanupPending] = useState<ResumeCleanupPending | undefined>();
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupError, setCleanupError] = useState("");
+  const [cleanupNotice, setCleanupNotice] = useState("");
   const loadToken = useRef(0);
 
   const load = useCallback(
@@ -487,6 +684,44 @@ export function ResumePage({
   }, [client, sessionId, selectedHistoryId, t]);
 
   const rail = variant === "rail";
+  const cleanupSuggestions = useMemo(
+    () => (rail ? [] : resumeCleanupSuggestions(entries)),
+    [entries, rail],
+  );
+  const requestCleanup = useCallback((suggestion: ResumeCleanupSuggestion, eraseUsage: boolean) => {
+    setCleanupPending({ suggestion, eraseUsage });
+    setCleanupError("");
+    setCleanupNotice("");
+  }, []);
+  const cancelCleanup = useCallback(() => {
+    setCleanupPending(undefined);
+    setCleanupError("");
+  }, []);
+  const confirmCleanup = useCallback(async () => {
+    const pending = cleanupPending;
+    if (pending === undefined) return;
+    setCleanupBusy(true);
+    setCleanupError("");
+    try {
+      await deleteResumeSession(client, pending.suggestion.entry, { purgeUsage: pending.eraseUsage });
+      setCleanupNotice(
+        t(pending.eraseUsage ? "resumePage.cleanup.doneErased" : "resumePage.cleanup.done"),
+      );
+      setCleanupPending(undefined);
+      if (selectedId === pending.suggestion.entry.historyId) setSelectedId(undefined);
+      // The Host answered the delete; drop the row immediately so a stale
+      // suggestion cannot be confirmed twice while the refresh runs.
+      setEntries(current =>
+        current.filter(entry => entry.historyId !== pending.suggestion.entry.historyId),
+      );
+      setTotal(current => Math.max(0, current - 1));
+      void load(true);
+    } catch (cause) {
+      setCleanupError(hostErrorMessage(cause, t("resumePage.cleanup.failed")));
+    } finally {
+      setCleanupBusy(false);
+    }
+  }, [cleanupPending, client, load, selectedId, t]);
   const select = useCallback(
     (entry: SessionHistoryEntry) => {
       if (rail && onOpenAgent !== undefined) {
@@ -515,6 +750,9 @@ export function ResumePage({
       onStatusChange={next => {
         setStatus(next);
         setSelectedId(undefined);
+        setCleanupPending(undefined);
+        setCleanupError("");
+        setCleanupNotice("");
       }}
       onQueryChange={setQuery}
       onToggleHidden={() => setIncludeHidden(current => !current)}
@@ -522,6 +760,14 @@ export function ResumePage({
       onOpenAgent={onOpenAgent}
       onCloseDetail={() => setSelectedId(undefined)}
       onRefresh={() => void load()}
+      cleanupSuggestions={cleanupSuggestions}
+      cleanupPending={cleanupPending}
+      cleanupBusy={cleanupBusy}
+      cleanupError={cleanupError}
+      cleanupNotice={cleanupNotice}
+      onRequestCleanup={requestCleanup}
+      onCancelCleanup={cancelCleanup}
+      onConfirmCleanup={() => void confirmCleanup()}
       variant={variant}
     />
   );

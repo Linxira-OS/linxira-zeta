@@ -1237,15 +1237,25 @@ export const sessionOps: PagesFamily = {
 			return snapshot;
 		},
 
-		/** `DELETE /api/sessions/:id`. Zeta always moves managed artifacts with the transcript. */
+		/**
+		 * `DELETE /api/sessions/:id[?purgeUsage=1]`. Zeta always moves managed
+		 * artifacts with the transcript; usage facts stay unless the caller
+		 * explicitly asks for the advanced full erase.
+		 */
 		"session.delete": async input => {
 			if (input.deleteManagedArtifacts === false) {
 				throw invalid("session.delete cannot keep managed artifacts on the Zeta host");
 			}
+			if (input.purgeUsage !== undefined && typeof input.purgeUsage !== "boolean") {
+				throw invalid("purgeUsage must be a boolean");
+			}
 			const threadId = requiredString(input, "threadId");
 			const path = `/api/sessions/${segment(threadId)}`;
 			const applied = confirmMutation(
-				await callGateway(path, { method: "DELETE" }),
+				await callGateway(path, {
+					method: "DELETE",
+					...(input.purgeUsage === true ? { query: "purgeUsage=1" } : {}),
+				}),
 				"DELETE",
 				path,
 				`unknown session: ${threadId}`,

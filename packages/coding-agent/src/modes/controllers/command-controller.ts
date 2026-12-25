@@ -1656,7 +1656,7 @@ export class CommandController {
 		this.ctx.shell.host?.replayHistory();
 	}
 
-	async handleDeleteCommand(confirmed = false): Promise<void> {
+	async handleDeleteCommand(confirmed = false, options: { purgeUsage?: boolean } = {}): Promise<void> {
 		if (!confirmed) {
 			this.ctx.showError("Usage: /delete yes — nothing was deleted.");
 			return;
@@ -1665,7 +1665,11 @@ export class CommandController {
 			this.ctx.showError("Nothing to delete (in-memory session)");
 			return;
 		}
-		await this.#runNewSessionFlow({ drop: true }, "Session deleted");
+		const purgeUsage = options.purgeUsage === true;
+		await this.#runNewSessionFlow(
+			{ drop: true, ...(purgeUsage ? { purgeUsage: true } : {}) },
+			purgeUsage ? "Session deleted · usage history erased" : "Session deleted · usage history kept",
+		);
 	}
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {

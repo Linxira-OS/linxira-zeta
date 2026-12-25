@@ -53,7 +53,7 @@ import { sessionStore, type LiveSession } from "../auth/session-store";
 import { WebConfig } from "../../config/web-config";
 import { logger } from "@linxiraos/pi-utils";
 import { deviceRegistry, inferPlatform, type PublicDevice } from "../auth/device-registry";
-import { guardPagesTwoFactor } from "../auth/two-factor-auth";
+import { guardPagesTwoFactor, twoFactorStepUpDenial } from "../auth/two-factor-auth";
 import { buildBootstrap } from "./bootstrap.js";
 import { PagesOperations, PagesOpError, toClientError } from "./registry.js";
 import type { PagesHostContext } from "./registry.js";
@@ -893,6 +893,12 @@ export class PagesHost {
 		if (body === null || typeof body !== "object" || typeof body.commandName !== "string") {
 			return json({ error: "bad_request" }, 400);
 		}
+		// The explicit full erase is the one write that needs a fresh step-up,
+		// not just the twelve-hour write window: it destroys retained usage.
+		if (requiresFreshStepUp(body.commandName, body.input)) {
+			const denied = await twoFactorStepUpDenial(req, remoteAddr);
+			if (denied) return denied;
+		}
 		if (session.binding !== undefined && body.input && typeof body.input === "object") {
 			const input = body.input;
 			if (
@@ -1369,6 +1375,18 @@ function wantsDeviceToken(body: unknown): boolean {
 	if (body === null || typeof body !== "object" || !("device" in body)) return false;
 	const device = body.device;
 	return device !== null && typeof device === "object" && "issueToken" in device && device.issueToken === true;
+}
+
+/**
+ * Commands that erase retained usage facts need a fresh (ten-minute) step-up
+ * from a remote caller; ordinary writes only need the twelve-hour window.
+ * `session.delete` keeps usage by default, so only the explicit
+ * `purgeUsage: true` variant is gated here. Local callers are never
+ * challenged (see `twoFactorStepUpDenial`).
+ */
+export function requiresFreshStepUp(commandName: string, input: unknown): boolean {
+	if (commandName !== "session.delete") return false;
+	return input !== null && typeof input === "object" && (input as Record<string, unknown>).purgeUsage === true;
 }
 
 /**

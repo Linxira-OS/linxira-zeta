@@ -43,7 +43,11 @@ Rename a session. Body: `{ "name": string }`.
 
 ### `DELETE /api/sessions/:id`
 
-Delete a session.
+Delete a session's transcript and artifacts. The conversation's retained usage
+facts (`stats.db` `messages` rows and rollup) are **kept** by default. Add
+`?purgeUsage=1` for the explicit advanced full erase; that variant also erases
+the retained usage rows and is the only delete form that may need a fresh 2FA
+step-up for a remote caller.
 
 ### `GET /api/sessions/:id/context`
 

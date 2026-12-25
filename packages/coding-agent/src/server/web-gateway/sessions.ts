@@ -1307,7 +1307,10 @@ export async function handleRenameSession(req: Request, sessionId: string): Prom
 	}
 }
 
-export async function handleDeleteSession(sessionId: string): Promise<Response> {
+export async function handleDeleteSession(
+	sessionId: string,
+	options: { purgeUsage?: boolean } = {},
+): Promise<Response> {
 	try {
 		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		const target = await resolveGatewaySessionTarget(sessionId);
@@ -1411,9 +1414,14 @@ export async function handleDeleteSession(sessionId: string): Promise<Response> 
 			// (plus artifacts and stale backups) moves to
 			// `~/.zeta/trash/sessions/<timestamp>_<id>/` so `/trash` + `/restore` can
 			// recover it until the retention sweeper expires it, and shared hide/pin
-			// metadata + history/stats rows are dropped in the same step.
+			// metadata + history content rows are dropped in the same step. Recorded
+			// usage stays unless the caller explicitly asks for `purgeUsage`.
 			await withSessionArtifactMutation(canonicalSessionId, async () => {
-				await deleteSessionFiles(filePath, { mode: "trash", sessionIds: [...ids] });
+				await deleteSessionFiles(filePath, {
+					mode: "trash",
+					sessionIds: [...ids],
+					purgeUsage: options.purgeUsage === true,
+				});
 				invalidateSessionPathCacheForFile(filePath);
 				for (const id of ids) invalidateSessionPathCache(id);
 				invalidateSessionPathCache(canonicalSessionId);

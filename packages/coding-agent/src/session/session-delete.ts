@@ -6,9 +6,12 @@
  * must reach the same storage semantics: by default the transcript, its
  * artifacts and stale backups move to the shared trash (`~/.zeta/trash`), and
  * the permanent mode removes them outright. Either way this drops the
- * conversation's shared metadata (hidden flag, pin) and its history/stats rows
- * so a later session id reuse or a stale listing cannot resurrect state for a
- * deleted file.
+ * conversation's shared metadata (hidden flag, pin) and its history/content
+ * rows so a later session id reuse or a stale listing cannot resurrect state
+ * for a deleted file. Recorded usage (`stats.db` `messages` rows and the
+ * per-session rollup) is deliberately kept: deleting a conversation frees its
+ * transcript but must not rewrite historical token totals. Only an explicit
+ * `purgeUsage` request erases those rows too.
  */
 import { isEnoent, logger } from "@linxiraos/pi-utils";
 
@@ -35,6 +38,16 @@ export interface DeleteSessionFilesOptions {
 	 * still happens after the header is gone.
 	 */
 	sessionIds?: readonly string[];
+	/** Override the resolved `history.db` path (custom session backends, tests). */
+	historyDbPath?: string;
+	/** Override the resolved `stats.db` path (custom session backends, tests). */
+	statsDbPath?: string;
+	/**
+	 * Also erase the session's retained usage rows (`messages` +
+	 * `session_rollup`). Default false: deleting content keeps the historical
+	 * usage facts. This is the explicit advanced erase, never the default.
+	 */
+	purgeUsage?: boolean;
 }
 
 export interface DeleteSessionFilesResult {
@@ -84,7 +97,11 @@ export async function deleteSessionFiles(
 	let deleted = true;
 	if (mode === "permanent") {
 		try {
-			await storage.deleteSessionWithArtifacts(sessionPath);
+			await storage.deleteSessionWithArtifacts(sessionPath, {
+				purgeUsage: options.purgeUsage,
+				historyDbPath: options.historyDbPath,
+				statsDbPath: options.statsDbPath,
+			});
 		} catch (error) {
 			if (!isEnoent(error)) throw error;
 			// Already removed (for example AgentSession.newSession({drop:true})
@@ -106,10 +123,21 @@ export async function deleteSessionFiles(
 	// Purge history/stats rows for the header id AND every canonical/segment
 	// alias the caller knows: the storage helper only resolves the header id,
 	// while titles/history may be indexed under the canonical conversation id.
+	// `purgeUsage` is the explicit advanced erase; the default keeps usage.
 	if (metadataIds.size === 0) {
-		purgeDeletedSessionRows(sessionPath);
+		purgeDeletedSessionRows(sessionPath, {
+			purgeUsage: options.purgeUsage,
+			historyDbPath: options.historyDbPath,
+			statsDbPath: options.statsDbPath,
+		});
 	} else {
-		for (const id of metadataIds) purgeDeletedSessionRows(sessionPath, { sessionId: id });
+		for (const id of metadataIds)
+			purgeDeletedSessionRows(sessionPath, {
+				sessionId: id,
+				purgeUsage: options.purgeUsage,
+				historyDbPath: options.historyDbPath,
+				statsDbPath: options.statsDbPath,
+			});
 	}
 	if (metadataIds.size > 0) await clearDeletedSessionMetadata([...metadataIds], { agentDir: options.agentDir });
 	return { deleted, ...(sessionId ? { sessionId } : {}) };

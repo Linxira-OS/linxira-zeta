@@ -22,7 +22,7 @@ itself.
 | --- | --- | --- |
 | **仅从视图移除** | Delete on a focused row, or 关闭标签页 in the row's menu | Closes every open tab that shows the session and drops its SSE reader. The conversation row, the gateway session and the transcript stay; nothing is archived. |
 | **关闭并归档** | Shift+Delete on a conversation, or a tab's ✕ when it was that session's last tab | Stops the view and asks the gateway to `POST /api/sessions/<id>/archive` only when no remaining tab shows the session. Reversible from 会话管理 → 已归档 (恢复). |
-| **删除会话** | Ctrl+Shift+Delete on a conversation (not running) | The first action only opens 会话管理 with that row's 确认删除 armed; no request is sent. The second click sends `DELETE /api/sessions/<id>`, which zetacode/gateway turns into a **soft delete** into `~/.zeta/trash/sessions` (30-day retention). The GUI never deletes a transcript or a directory. |
+| **删除会话** | Ctrl+Shift+Delete on a conversation (not running) | The first action only opens 会话管理 with that row's 确认删除 armed; no request is sent. The second click sends `DELETE /api/sessions/<id>`, which zetacode/gateway turns into a **soft delete** into `~/.zeta/trash/sessions` (30-day retention). The transcript's recorded usage stays in `stats.db`; only an explicit `?purgeUsage=1` full erase drops it. The GUI never deletes a transcript or a directory. |
 | **移除工作区** | The workspace row's ⋯ menu → 关闭工作区, or Delete on a focused workspace | Removes the workspace from the UI and closes its tabs by the rules below. The directory, files and worktrees are the user's; conversation rows are not archived or deleted and reappear when a workspace covering their `cwd` exists again. |
 
 **关闭标签页 policy** (a tab's ✕, and Shift+Delete on an Agent row):

@@ -1,16 +1,22 @@
 /**
- * Resume page data: session history rows and one read-only transcript page.
+ * Resume page data: session history rows, one read-only transcript page, and
+ * the explicit cleanup actions.
  *
  * `history.list` is the only history read model the pages bundle consumes; the
- * Host owns IM/hidden/archived filtering, the newest-first ordering and the
- * path-free row shape. Every row this module returns is one the Host sent — a
- * malformed row is dropped, never repaired from a guessed field, and a listing
- * that is not `{ entries, total }` is an error rather than an empty list.
+ * Host owns IM/hidden/archived filtering, the newest-first ordering, the
+ * path-free row shape and the transcript size. Every row this module returns is
+ * one the Host sent — a malformed row is dropped, never repaired from a guessed
+ * field, and a listing that is not `{ entries, total }` is an error rather than
+ * an empty list.
  *
  * `conversation.open` is read-only: it reads the same transcript page the
  * session family serves and never selects, prompts, steers or mutates.
+ * `session.delete` runs only from the page's own confirmed cleanup action; the
+ * embeddable rail never deletes. The default delete keeps recorded usage; the
+ * advanced erase is a separate, explicit `purgeUsage` request.
  */
 import type {
+  ConfigWriteResult,
   ConversationContentBlock,
   ConversationItem,
   ConversationOpenResult,
@@ -21,6 +27,7 @@ import type {
   SessionHistoryStatus,
   SessionId,
 } from "@linxiraos/pages-contract";
+import { waitReceipt } from "./hostError";
 import { isRecord } from "./typeGuards";
 
 /** Rows requested per listing; the Host caps at 200 and defaults to 20. */
@@ -115,6 +122,9 @@ export function resumeEntry(value: unknown): SessionHistoryEntry | undefined {
   const task = taskSummary(value.taskSummary);
   const client = sessionClient(value.client);
   const runClient = sessionClient(value.runClient);
+  const rawSize = value.sizeBytes;
+  const sizeBytes =
+    typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize >= 0 ? Math.trunc(rawSize) : undefined;
   return {
     historyId: historyId as SessionHistoryEntry["historyId"],
     threadId: threadId as SessionHistoryEntry["threadId"],
@@ -123,6 +133,7 @@ export function resumeEntry(value: unknown): SessionHistoryEntry | undefined {
     lastActiveAt,
     messageCount: Math.trunc(messageCount),
     status: entryStatus,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
     ...(sessionId === undefined ? {} : { sessionId: sessionId as SessionId }),
     ...(workspaceId === undefined ? {} : { workspaceId: workspaceId as SessionHistoryEntry["workspaceId"] }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
@@ -323,4 +334,117 @@ export async function loadResumeTranscript(
     messages: transcriptMessages(result.page.items),
     hasMoreBefore: result.page.hasMoreBefore,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Storage-cleanup suggestions and the explicit delete actions
+// ---------------------------------------------------------------------------
+
+/** Suggestions shown at once; this is a review list, not a bulk selector. */
+export const RESUME_SUGGESTION_LIMIT = 5;
+/** Never suggest a conversation used this recently: it is not debris yet. */
+export const RESUME_SUGGESTION_MIN_AGE_DAYS = 7;
+/** A session this old is worth reviewing even when it is small. */
+export const RESUME_SUGGESTION_OLD_DAYS = 30;
+/** A transcript this large is worth reviewing even when it is recent. */
+export const RESUME_SUGGESTION_LARGE_BYTES = 8 * 1024 * 1024;
+/** A conversation this long is worth reviewing even when it is small. */
+export const RESUME_SUGGESTION_LONG_MESSAGES = 200;
+
+export type ResumeCleanupReason = "old" | "large" | "long";
+
+export interface ResumeCleanupSuggestion {
+  readonly entry: SessionHistoryEntry;
+  /** Whole days since `lastActiveAt`; never negative. */
+  readonly ageDays: number;
+  /** Every threshold this row crosses, in reason display order. */
+  readonly reasons: readonly ResumeCleanupReason[];
+}
+
+/** Whole days between `lastActiveAt` and `now`; undefined for an invalid timestamp. */
+function ageInDays(iso: string, now: number): number | undefined {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return undefined;
+  return Math.max(0, Math.floor((now - at) / DAY));
+}
+
+/**
+ * Sessions worth offering for content deletion: active personal conversations
+ * at least {@link RESUME_SUGGESTION_MIN_AGE_DAYS} days old that are old, large
+ * or long. Archived rows belong to the archived view, pinned rows are an
+ * explicit "keep", and IM conversations are not personal coding sessions, so
+ * none of those are suggested. Order is largest first (most space freed), then
+ * oldest, then longest, with the stable history id as the last tiebreak.
+ */
+export function resumeCleanupSuggestions(
+  entries: readonly SessionHistoryEntry[],
+  now: number = Date.now(),
+  limit: number = RESUME_SUGGESTION_LIMIT,
+): readonly ResumeCleanupSuggestion[] {
+  const suggestions: ResumeCleanupSuggestion[] = [];
+  for (const entry of entries) {
+    if (entry.status !== "active" || entry.pinned === true || entry.origin !== undefined) continue;
+    const ageDays = ageInDays(entry.lastActiveAt, now);
+    if (ageDays === undefined || ageDays < RESUME_SUGGESTION_MIN_AGE_DAYS) continue;
+    const reasons: ResumeCleanupReason[] = [];
+    if (ageDays >= RESUME_SUGGESTION_OLD_DAYS) reasons.push("old");
+    if ((entry.sizeBytes ?? 0) >= RESUME_SUGGESTION_LARGE_BYTES) reasons.push("large");
+    if (entry.messageCount >= RESUME_SUGGESTION_LONG_MESSAGES) reasons.push("long");
+    if (reasons.length === 0) continue;
+    suggestions.push({ entry, ageDays, reasons });
+  }
+  suggestions.sort((a, b) => {
+    const bySize = (b.entry.sizeBytes ?? 0) - (a.entry.sizeBytes ?? 0);
+    if (bySize !== 0) return bySize;
+    if (a.ageDays !== b.ageDays) return b.ageDays - a.ageDays;
+    if (a.entry.messageCount !== b.entry.messageCount) return b.entry.messageCount - a.entry.messageCount;
+    return String(a.entry.historyId).localeCompare(String(b.entry.historyId));
+  });
+  return suggestions.slice(0, Math.max(0, limit));
+}
+
+const SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/**
+ * Human transcript size for a suggestion row: `B`/`KB`/`MB`/`GB`, with one
+ * fractional digit below ten in the larger units. Locale only formats the
+ * number; the unit stays the shared binary short form.
+ */
+export function formatResumeSize(bytes: number, locale: string): string {
+  const value = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  let unit = 0;
+  let scaled = value;
+  while (scaled >= 1024 && unit < SIZE_UNITS.length - 1) {
+    scaled /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || scaled >= 100 ? 0 : 1;
+  let number: string;
+  try {
+    number = new Intl.NumberFormat(locale, {
+      maximumFractionDigits: digits,
+      minimumFractionDigits: 0,
+    }).format(scaled);
+  } catch {
+    number = scaled.toFixed(digits);
+  }
+  return `${number} ${SIZE_UNITS[unit]}`;
+}
+
+/**
+ * Delete one conversation's content through `session.delete`. The default
+ * request keeps the recorded usage; `purgeUsage: true` is the separate
+ * advanced erase. The caller always confirms first and the Host requires a
+ * fresh step-up from a remote caller for the purge variant.
+ */
+export async function deleteResumeSession(
+  client: PagesClient,
+  entry: SessionHistoryEntry,
+  options: { readonly purgeUsage: boolean },
+): Promise<void> {
+  const handle = await client.command("session.delete", {
+    threadId: entry.threadId,
+    ...(options.purgeUsage ? { purgeUsage: true } : {}),
+  });
+  await waitReceipt<ConfigWriteResult>(client, handle.requestId);
 }

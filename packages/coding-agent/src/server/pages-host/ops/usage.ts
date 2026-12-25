@@ -136,6 +136,8 @@ interface SessionRow {
 	readonly created: string;
 	readonly modified: string;
 	readonly messageCount: number;
+	/** Transcript size in bytes from the gateway's `SessionInfo.size`. */
+	readonly sizeBytes?: number;
 	readonly firstMessage?: string;
 	/** Header-only/0-turn stub with no title or first prompt (gateway `empty`). */
 	readonly empty: boolean;
@@ -159,6 +161,9 @@ function sessionRow(value: unknown): SessionRow | undefined {
 	const count = value.messageCount;
 	if (id === undefined || cwd === undefined || created === undefined || modified === undefined) return undefined;
 	if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return undefined;
+	const rawSize = value.size;
+	const sizeBytes =
+		typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize >= 0 ? Math.trunc(rawSize) : undefined;
 	const name = stringField(value, "name");
 	const firstMessage = stringField(value, "firstMessage");
 	const origin = normalizeSessionOrigin(value.origin);
@@ -180,6 +185,7 @@ function sessionRow(value: unknown): SessionRow | undefined {
 		modified,
 		messageCount: Math.trunc(count),
 		empty,
+		...(sizeBytes === undefined ? {} : { sizeBytes }),
 		...(name === undefined ? {} : { name }),
 		...(firstMessage === undefined ? {} : { firstMessage }),
 		...(origin === undefined ? {} : { origin }),
@@ -228,6 +234,7 @@ function historyEntry(
 		lastActiveAt: row.modified,
 		messageCount: row.messageCount,
 		status,
+		...(row.sizeBytes === undefined ? {} : { sizeBytes: row.sizeBytes }),
 		...(row.origin === undefined ? {} : { origin: row.origin }),
 		...(row.client === undefined ? {} : { client: row.client }),
 		...(row.runClient === undefined ? {} : { runClient: row.runClient }),

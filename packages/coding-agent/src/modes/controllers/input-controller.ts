@@ -25,7 +25,12 @@ import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { cfgHideThinkingBlock } from "../../session/settings";
 import { executeBuiltinSlashCommand, lookupBuiltinSlashCommand } from "../../slash-commands/builtin-registry";
 import { restoreDetachedDraft } from "../../slash-commands/helpers/draft";
-import { normalizeKnownCommandInput, parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
+import {
+	normalizeKnownCommandInput,
+	parseDeleteArgs,
+	parseSlashCommand,
+	parseSubcommand,
+} from "../../slash-commands/helpers/parse";
 import { parseConfiguredThinkingLevel } from "../../thinking/levels";
 import { isTinyLocalModelKey } from "../../tiny/models";
 import { tinyTitleClient } from "../../tiny/title-client";
@@ -1792,17 +1797,31 @@ export class InputController {
 						return;
 					}
 					if (verb === "delete") {
-						const args = text.slice(`/${verb}`.length).trim();
-						if (args !== "yes") {
-							this.ctx.showError(`Usage: /delete yes — deletes this backend session and starts a new one.`);
+						const parsed = parseDeleteArgs(text.slice(`/${verb}`.length).trim());
+						if (parsed.error !== undefined) {
+							this.ctx.showError(`${parsed.error}. Usage: /delete yes [--purge] — nothing was deleted.`);
+							this.ctx.composer.setText("");
+							return;
+						}
+						if (!parsed.confirmed) {
+							this.ctx.showError(
+								parsed.purgeUsage
+									? "Usage: /delete --purge yes — deletes this backend session and erases its recorded usage history."
+									: "Usage: /delete yes — deletes this backend session and starts a new one. Add --purge to also erase its recorded usage.",
+							);
 							this.ctx.composer.setText("");
 							return;
 						}
 						this.ctx.composer.clearDraft();
 						void (async () => {
 							try {
-								const id = await backendAttach.deleteSession();
-								this.ctx.showStatus(`Session deleted; started backend session ${id}`, { dim: true });
+								const id = await backendAttach.deleteSession(parsed.purgeUsage);
+								this.ctx.showStatus(
+									parsed.purgeUsage
+										? `Session deleted; usage history erased. Started backend session ${id}`
+										: `Session deleted; usage history kept. Started backend session ${id}`,
+									{ dim: true },
+								);
 							} catch (error) {
 								this.ctx.showError(`Delete failed: ${error instanceof Error ? error.message : String(error)}`);
 							}

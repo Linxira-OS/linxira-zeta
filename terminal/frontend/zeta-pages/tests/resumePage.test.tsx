@@ -1,9 +1,12 @@
 /**
  * Resume page: history row mapping (malformed rows skipped), search/archived/
- * hidden state, empty and error rendering, and the read-only transcript panel.
+ * hidden state, empty and error rendering, the read-only transcript panel, and
+ * the confirmed storage-cleanup actions.
  *
- * The page reads `history.list` and `conversation.open` only; these tests pin
- * that it never issues a command and that a Host error is shown verbatim.
+ * The page reads `history.list` and `conversation.open`; the only command it
+ * ever issues is `session.delete` from a confirmed cleanup action. These tests
+ * pin the suggestion filter/order, both confirmation states, and that usage is
+ * erased only by the explicit advanced request.
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
@@ -20,13 +23,18 @@ import {
 	railTargetOrigin,
 	ResumePageView,
 	ResumeTranscriptPanel,
+	type ResumeCleanupPending,
+	type ResumeCleanupSuggestion,
 } from "../ResumePage";
 import {
+	deleteResumeSession,
 	filterResumeEntries,
+	formatResumeSize,
 	groupResumeEntries,
 	loadResumeHistory,
 	loadResumeTranscript,
 	relativeTimeParts,
+	resumeCleanupSuggestions,
 	resumeEntries,
 	resumeEntry,
 	resumeEntryTitle,
@@ -97,6 +105,14 @@ function renderView(overrides: Partial<Parameters<typeof ResumePageView>[0]> = {
 			onSelect={noop}
 			onCloseDetail={noop}
 			onRefresh={noop}
+			cleanupSuggestions={[]}
+			cleanupPending={undefined}
+			cleanupBusy={false}
+			cleanupError=""
+			cleanupNotice=""
+			onRequestCleanup={noop}
+			onCancelCleanup={noop}
+			onConfirmCleanup={noop}
 			{...overrides}
 		/>,
 	);
@@ -424,5 +440,192 @@ describe("ResumePageView rendering", () => {
 		expect(markup).toContain("会话续接");
 		expect(markup).toContain("没有已归档的会话。");
 		expect(markup).toContain("已归档");
+	});
+});
+
+describe("storage cleanup suggestions", () => {
+	const NOW = Date.parse("2026-12-25T12:00:00.000Z");
+	const day = 24 * 60 * 60 * 1000;
+
+	function aged(days: number): string {
+		return new Date(NOW - days * day).toISOString();
+	}
+
+	function suggest(entries: readonly SessionHistoryEntry[]): readonly ResumeCleanupSuggestion[] {
+		return resumeCleanupSuggestions(entries, NOW);
+	}
+
+	test("suggests active personal sessions that are old, large or long", () => {
+		expect(suggest([entry({ lastActiveAt: aged(40), sizeBytes: 1_000, messageCount: 3 })])).toHaveLength(1);
+		expect(suggest([entry({ lastActiveAt: aged(8), sizeBytes: 9 * 1024 * 1024 })])).toHaveLength(1);
+		expect(suggest([entry({ lastActiveAt: aged(8), sizeBytes: 1_000, messageCount: 250 })])).toHaveLength(1);
+	});
+
+	test("skips recent, pinned, archived and IM sessions and rows under the age floor", () => {
+		expect(suggest([entry({ lastActiveAt: aged(3), sizeBytes: 1_000, messageCount: 10 })])).toEqual([]);
+		expect(suggest([entry({ lastActiveAt: aged(5), sizeBytes: 1_000, messageCount: 10 })])).toEqual([]);
+		expect(suggest([entry({ lastActiveAt: aged(40), pinned: true })])).toEqual([]);
+		expect(suggest([entry({ lastActiveAt: aged(40), status: "archived" })])).toEqual([]);
+		expect(suggest([entry({ lastActiveAt: aged(40), origin: { kind: "im" } })])).toEqual([]);
+	});
+
+	test("orders largest first, then oldest, then longest", () => {
+		const rows = [
+			entry({ historyId: "h-old" as never, lastActiveAt: aged(50), sizeBytes: 1 * 1024 * 1024, messageCount: 5 }),
+			entry({ historyId: "h-big" as never, lastActiveAt: aged(10), sizeBytes: 20 * 1024 * 1024, messageCount: 5 }),
+			entry({ historyId: "h-mid" as never, lastActiveAt: aged(35), sizeBytes: 5 * 1024 * 1024, messageCount: 5 }),
+			entry({
+				historyId: "h-tie-new" as never,
+				lastActiveAt: aged(35),
+				sizeBytes: 2 * 1024 * 1024,
+				messageCount: 5,
+			}),
+			entry({
+				historyId: "h-tie-old" as never,
+				lastActiveAt: aged(40),
+				sizeBytes: 2 * 1024 * 1024,
+				messageCount: 5,
+			}),
+		];
+		expect(suggest(rows).map(suggestion => String(suggestion.entry.historyId))).toEqual([
+			"h-big",
+			"h-mid",
+			"h-tie-old",
+			"h-tie-new",
+			"h-old",
+		]);
+	});
+
+	test("caps the review list and reports every crossed reason with a whole-day age", () => {
+		const rows = Array.from({ length: 7 }, (_, index) =>
+			entry({
+				historyId: `h-${index}` as never,
+				lastActiveAt: aged(40 + index),
+				sizeBytes: 9 * 1024 * 1024,
+				messageCount: 250,
+			}),
+		);
+		const suggestions = suggest(rows);
+		expect(suggestions).toHaveLength(5);
+		expect(suggestions[0]?.reasons).toEqual(["old", "large", "long"]);
+		expect(suggestions[0]?.ageDays).toBe(46);
+	});
+
+	test("missing sizeBytes still qualifies by age and sorts after sized rows", () => {
+		const suggestions = suggest([
+			entry({ historyId: "h-unsized" as never, lastActiveAt: aged(45), sizeBytes: undefined }),
+			entry({ historyId: "h-sized" as never, lastActiveAt: aged(45), sizeBytes: 1 }),
+		]);
+		expect(suggestions.map(suggestion => String(suggestion.entry.historyId))).toEqual(["h-sized", "h-unsized"]);
+	});
+
+	test("formats sizes with shared binary units", () => {
+		expect(formatResumeSize(0, "en")).toBe("0 B");
+		expect(formatResumeSize(1536, "en")).toBe("1.5 KB");
+		expect(formatResumeSize(8 * 1024 * 1024, "en")).toBe("8 MB");
+		expect(formatResumeSize(12.5 * 1024 * 1024, "en")).toBe("12.5 MB");
+	});
+});
+
+describe("cleanup confirmation and copy", () => {
+	const suggestion: ResumeCleanupSuggestion = {
+		entry: entry({
+			sizeBytes: 9 * 1024 * 1024,
+			lastActiveAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString(),
+		}),
+		ageDays: 40,
+		reasons: ["old", "large"],
+	};
+
+	test("shows the safe delete and the separate advanced erase action", () => {
+		setLocale("zh-CN");
+		const markup = renderView({ cleanupSuggestions: [suggestion] });
+		expect(markup).toContain("删除内容");
+		expect(markup).toContain("清除用量…");
+		expect(markup).toContain("9 MB");
+		expect(markup).toContain("40 天未使用");
+		expect(markup).toContain("较久");
+	});
+
+	test("the safe confirmation states that usage history is kept", () => {
+		setLocale("zh-CN");
+		const pending: ResumeCleanupPending = { suggestion, eraseUsage: false };
+		const markup = renderView({ cleanupSuggestions: [suggestion], cleanupPending: pending });
+		expect(markup).toContain("删除内容，保留历史用量");
+		expect(markup).toContain("仍保留在统计中");
+		expect(markup).toContain("取消");
+		expect(markup).not.toContain("清除历史用量");
+	});
+
+	test("the advanced confirmation names the usage erase and is never the default", () => {
+		setLocale("zh-CN");
+		const pending: ResumeCleanupPending = { suggestion, eraseUsage: true };
+		const markup = renderView({ cleanupSuggestions: [suggestion], cleanupPending: pending });
+		expect(markup).toContain("删除内容并清除历史用量");
+		expect(markup).toContain("清除本会话记录的 Token 用量");
+		expect(markup).toContain("取消");
+		// Without a pending confirmation the page renders no confirm button at all.
+		const idle = renderView({ cleanupSuggestions: [suggestion] });
+		expect(idle).not.toContain("删除内容，保留历史用量");
+		expect(idle).not.toContain("删除内容并清除历史用量");
+	});
+
+	test("cleanup copy never uses compaction terminology", () => {
+		setLocale("zh-CN");
+		const markup = renderView({
+			cleanupSuggestions: [suggestion],
+			cleanupPending: { suggestion, eraseUsage: true },
+		});
+		expect(markup).not.toContain("压缩");
+		expect(markup).not.toContain("compact");
+	});
+});
+
+describe("session.delete request", () => {
+	/** Fake client that answers `command()` and replays one completed receipt. */
+	function fakeClient(calls: Array<{ name: string; input: unknown }>): PagesClient {
+		return {
+			command: async (name: string, input: unknown) => {
+				calls.push({ name, input });
+				return {
+					commandName: name,
+					requestId: "req-1",
+					status: "local_pending",
+					idempotencyKey: "key-1",
+					issuedAt: "2026-12-25T00:00:00.000Z",
+				};
+			},
+			subscribe: (_scope: unknown, listener: (event: unknown) => void) => {
+				queueMicrotask(() =>
+					listener({
+						kind: "command.receipt",
+						authorityEpoch: 1,
+						stateVersion: 1,
+						cursor: "c1",
+						occurredAt: "2026-12-25T00:00:00.000Z",
+						receipt: {
+							requestId: "req-1",
+							commandName: "session.delete",
+							status: "completed",
+							result: { applied: true, runtimeEffect: "immediate" },
+							observedAt: "2026-12-25T00:00:00.000Z",
+						},
+					}),
+				);
+				return () => {};
+			},
+		} as unknown as PagesClient;
+	}
+
+	test("default delete omits purgeUsage so the Host keeps usage", async () => {
+		const calls: Array<{ name: string; input: unknown }> = [];
+		await deleteResumeSession(fakeClient(calls), entry(), { purgeUsage: false });
+		expect(calls).toEqual([{ name: "session.delete", input: { threadId: "t-a" } }]);
+	});
+
+	test("the advanced erase sends purgeUsage only when requested", async () => {
+		const calls: Array<{ name: string; input: unknown }> = [];
+		await deleteResumeSession(fakeClient(calls), entry(), { purgeUsage: true });
+		expect(calls).toEqual([{ name: "session.delete", input: { threadId: "t-a", purgeUsage: true } }]);
 	});
 });

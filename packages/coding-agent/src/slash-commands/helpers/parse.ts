@@ -109,6 +109,31 @@ export async function usage(text: string, runtime: SlashCommandRuntime): Promise
 	return commandConsumed({ failed: true });
 }
 
+export interface DeleteCommandArgs {
+	/** The explicit confirmation token (`yes`) is present. */
+	readonly confirmed: boolean;
+	/** Advanced flag: also erase the session's retained usage history. */
+	readonly purgeUsage: boolean;
+	/** First unknown token, when the invocation is malformed. */
+	readonly error?: string;
+}
+
+/**
+ * Parse `/delete` arguments: `yes` confirms, `--purge` selects the advanced
+ * full erase (content + retained usage). Unknown tokens are an error; the
+ * default stays the safe delete that keeps usage.
+ */
+export function parseDeleteArgs(args: string): DeleteCommandArgs {
+	let confirmed = false;
+	let purgeUsage = false;
+	for (const token of args.trim().split(/\s+/).filter(Boolean)) {
+		if (token === "yes") confirmed = true;
+		else if (token === "--purge") purgeUsage = true;
+		else return { confirmed, purgeUsage, error: `Unknown option: ${token}` };
+	}
+	return { confirmed, purgeUsage };
+}
+
 /** Split `<verb> <rest>` on the first whitespace; lowercases `verb`. */
 export function parseSubcommand(input: string): ParsedSubcommand {
 	const trimmed = input.trim();

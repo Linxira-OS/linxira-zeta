@@ -725,8 +725,14 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 	 * artifact (transcript, artifacts dir, telemetry record, thread binding,
 	 * session lease, pin entry). The Host evacuates a resident Runtime off the
 	 * file first. Destructive and irreversible; the Renderer confirms first.
+	 * Recorded usage facts stay by default; `purgeUsage: true` is the explicit
+	 * advanced erase and also drops those retained rows.
 	 */
-	"session.delete": { readonly threadId: ThreadId; readonly deleteManagedArtifacts?: boolean };
+	"session.delete": {
+		readonly threadId: ThreadId;
+		readonly deleteManagedArtifacts?: boolean;
+		readonly purgeUsage?: boolean;
+	};
 	/** Answer an `interaction_required` prompt issued by the Host. */
 	"interaction.respond": {
 		readonly interactionId: InteractionId;

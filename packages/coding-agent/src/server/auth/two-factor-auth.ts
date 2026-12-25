@@ -72,6 +72,11 @@ export function resetTwoFactorGrantsForTests(): void {
 	verificationEpoch += 1;
 }
 
+/** Test hook: move every grant's verification time back, ageing the windows apart. */
+export function ageTwoFactorGrantsForTests(ageMs: number): void {
+	for (const grant of grants.values()) grant.verifiedAt -= ageMs;
+}
+
 /** Drop one device's grant when it is revoked. */
 export function forgetDeviceVerification(deviceId: string): void {
 	grants.delete(`device:${deviceId}`);

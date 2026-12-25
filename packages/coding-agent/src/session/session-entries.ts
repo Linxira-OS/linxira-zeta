@@ -220,6 +220,11 @@ export interface NewSessionOptions {
 	 * successor starts lazy: no empty header is written until it has content.
 	 */
 	drop?: boolean;
+	/**
+	 * With `drop`, also erase the deleted session's retained usage rows
+	 * (`messages` + rollup). Explicit advanced erase only; absent keeps usage.
+	 */
+	purgeUsage?: boolean;
 	/** Additional workspace directories to seed on the new session. */
 	additionalDirectories?: string[];
 	/** Directory for the new session file (and later `/new` sessions); defaults to the current session directory. */

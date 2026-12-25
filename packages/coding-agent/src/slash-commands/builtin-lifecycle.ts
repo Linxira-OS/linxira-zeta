@@ -24,7 +24,7 @@ import type { SessionWorktree } from "../worktree/backend";
 import { formatShakeSummary, type ShakeMode } from "../session/shake-types";
 import { resolveShellDirectory, resolveToCwd, stripOuterDoubleQuotes } from "../tools/path-utils";
 import { unescapeShellPath } from "../session/session-workspace";
-import { commandConsumed, usage } from "./helpers/parse";
+import { commandConsumed, parseDeleteArgs, usage } from "./helpers/parse";
 import { exitHandlerTui } from "./helpers/shutdown";
 import { runStandaloneCommand } from "../modes/session-lifecycle";
 import { handleSshAcp } from "./helpers/ssh";
@@ -348,15 +348,24 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		icon: "trash",
 		description: () => M.cmdDrop,
 		allowArgs: true,
-		inlineHint: "yes",
+		inlineHint: "yes [--purge]",
 		handleTui: async (command, runtime) => {
 			clearSubmittedText(runtime);
-			if (command.args.trim() !== "yes") {
-				const title = runtime.ctx.sessionManager.getSessionName() ?? runtime.ctx.sessionManager.getSessionId();
-				runtime.ctx.showError(`Usage: /delete yes — would delete “${title}”. Nothing was deleted.`);
+			const parsed = parseDeleteArgs(command.args);
+			const title = runtime.ctx.sessionManager.getSessionName() ?? runtime.ctx.sessionManager.getSessionId();
+			if (parsed.error !== undefined) {
+				runtime.ctx.showError(`${parsed.error}. Usage: /delete yes [--purge] — Nothing was deleted.`);
 				return;
 			}
-			await runtime.ctx.handleDeleteCommand(true);
+			if (!parsed.confirmed) {
+				runtime.ctx.showError(
+					parsed.purgeUsage
+						? `Usage: /delete --purge yes — would delete “${title}” and erase its recorded usage history. Nothing was deleted.`
+						: `Usage: /delete yes — would delete “${title}”. Add --purge to also erase its recorded usage. Nothing was deleted.`,
+				);
+				return;
+			}
+			await runtime.ctx.handleDeleteCommand(true, { purgeUsage: parsed.purgeUsage });
 		},
 	},
 	{

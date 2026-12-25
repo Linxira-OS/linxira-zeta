@@ -15,7 +15,7 @@ import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
 import { setDeviceRegistryForTest, deviceRegistry } from "../../src/server/auth/device-registry";
 import { setSessionStoreForTest } from "../../src/server/auth/session-store";
 import { totp } from "../../src/server/auth/totp";
-import { resetTwoFactorGrantsForTests } from "../../src/server/auth/two-factor-auth";
+import { ageTwoFactorGrantsForTests, resetTwoFactorGrantsForTests } from "../../src/server/auth/two-factor-auth";
 import { setTwoFactorStoreForTest } from "../../src/server/auth/two-factor-store";
 import { resetRemoteAccessForTests } from "../../src/server/web-gateway/remote-access";
 import { webGatewayFetch } from "../../src/server/web-gateway";
@@ -149,6 +149,27 @@ describe("2FA write gate on gateway routes", () => {
 			expect(payload.error).not.toBe("totp_required");
 		}
 		setGatewayDraining(false);
+	});
+
+	test("the explicit usage erase needs a fresh step-up beyond the write window", async () => {
+		const verify = await deviceWrite("/api/auth/2fa/verify", { code: totp(secret) });
+		expect(verify.status).toBe(200);
+		await verify.json();
+
+		// Age the grant past the ten-minute step-up while the twelve-hour write
+		// window stays valid: an ordinary delete still reaches the session lookup.
+		ageTwoFactorGrantsForTests(11 * 60 * 1000);
+		const plain = await deviceWrite("/api/sessions/missing-session", undefined, "DELETE");
+		expect(plain.status).toBe(404);
+
+		const purge = await deviceWrite("/api/sessions/missing-session?purgeUsage=1", undefined, "DELETE");
+		expect(purge.status).toBe(403);
+		expect(await purge.json()).toMatchObject({ error: "totp_required", stepUp: true });
+
+		// Restoring the same grant proves the erase is reachable after a step-up.
+		ageTwoFactorGrantsForTests(-11 * 60 * 1000);
+		const after = await deviceWrite("/api/sessions/missing-session?purgeUsage=1", undefined, "DELETE");
+		expect(after.status).toBe(404);
 	});
 
 	test("a genuinely local caller is never challenged", async () => {

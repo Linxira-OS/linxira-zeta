@@ -557,6 +557,8 @@ export interface SessionHistoryEntry {
 	readonly startedAt: string;
 	readonly lastActiveAt: string;
 	readonly messageCount: number;
+	/** Transcript size in bytes; absent for older Hosts. Never a path. */
+	readonly sizeBytes?: number;
 	readonly status: SessionHistoryStatus;
 	readonly pinned?: boolean;
 	readonly origin?: SessionOriginSummary;

@@ -32,7 +32,7 @@ import type {
 	TokenUsageReadModel,
 	WorkspaceListReadModel,
 } from "./read-models";
-import type { AgentId, CommandRequestId, IdempotencyKey, SessionId, WorkspaceId } from "./ids";
+import type { AgentId, CommandRequestId, IdempotencyKey, SessionId, ThreadId, WorkspaceId } from "./ids";
 
 export type EmptyInput = Readonly<Record<string, never>>;
 
@@ -200,6 +200,17 @@ export interface CommandInputMap {
 	"tabs.close": TabsCloseInput;
 	/** Persist one Settings panel path through the existing gateway writer. */
 	"settings.panel.set": SettingsPanelSetInput;
+	/**
+	 * Delete one session's transcript and artifacts. Recorded usage stays by
+	 * default; `purgeUsage: true` is the explicit advanced erase. Destructive,
+	 * so the page confirms first; a remote caller additionally passes the
+	 * Host's fresh step-up for the purge variant.
+	 */
+	"session.delete": {
+		readonly threadId: ThreadId;
+		readonly deleteManagedArtifacts?: boolean;
+		readonly purgeUsage?: boolean;
+	};
 }
 
 /** Open (or refresh) a backend-owned tab for an existing session. */
@@ -297,6 +308,7 @@ export interface CommandResultMap {
 	"tabs.activate": SessionTabsView;
 	"tabs.close": SessionTabsView;
 	"settings.panel.set": SettingsPanelSetResult;
+	"session.delete": ConfigWriteResult;
 }
 
 export type CommandName = keyof CommandInputMap & keyof CommandResultMap;

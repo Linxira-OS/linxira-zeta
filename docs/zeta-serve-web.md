@@ -22,7 +22,7 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 | Route | Client surface |
 |---|---|
 | `/pages/home/`, `/home`, `/` | Team Home (chat-app layout; separate from the TUI Team Hub) |
-| `/pages/resume/`, `/resume` | Session resume/history (active/archived list, search, show-hidden, read-only transcript) |
+| `/pages/resume/`, `/resume` | Session resume/history (active/archived list, search, show-hidden, read-only transcript, confirmed storage cleanup) |
 | `/pages/team/`, `/team` | Team graph workspace |
 | `/pages/rooms/`, `/rooms` | Rooms |
 | `/pages/im/`, `/im` | IM runtime |
@@ -77,6 +77,30 @@ embed cannot resume, steer or delete a session.
 - Contract: ADR-0200. One left rail with `Terminal` and `Agents` sections;
   terminal tabs stay horizontal; the agent keeps width authority
   (`display.chatStyle`), and the shell only supplies the available width.
+
+### Resume storage cleanup
+
+The full `/resume` page lists old, large or long **active** sessions above the
+history rows (largest first, then oldest): at least seven days since last use,
+and either 30 days old, a transcript of 8 MiB or more, or 200+ messages. Pinned,
+IM and archived sessions are never suggested. Every row shows its age, transcript
+size and message count, using the same `history.list` read model (the Host
+derives size from the existing gateway session listing; there is no second
+store).
+
+- **Delete content** confirms with “删除内容，保留历史用量” and calls
+  `session.delete` without `purgeUsage`: the transcript and its artifacts are
+  removed, while the token usage facts in `stats.db` stay. This is the safe
+  default for both the TUI `/delete yes` and this page.
+- **Erase usage** is a separate, explicitly labelled advanced action. It calls
+  `session.delete` with `purgeUsage: true`, which also erases the retained
+  `messages` rows and the session rollup. A remote (non-loopback) caller needs
+  a fresh ten-minute 2FA step-up for this variant; an ordinary remote write only
+  needs the twelve-hour write window. Local callers are never challenged.
+- The embeddable rail never shows the cleanup review and never deletes.
+
+This feature is session cleanup, not context compaction: no copy or control for
+it uses “压缩” / “compact”.
 
 ## Fallback pages bundle and host (same origin)
 

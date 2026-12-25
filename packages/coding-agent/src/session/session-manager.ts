@@ -3214,10 +3214,10 @@ export class SessionManager {
 	}
 
 	/** Delete a session file and its artifact directory. ENOENT is treated as success. */
-	async dropSession(sessionPath: string): Promise<void> {
+	async dropSession(sessionPath: string, options: { purgeUsage?: boolean } = {}): Promise<void> {
 		await this.#drainAndCloseWriter();
 		try {
-			await this.#storage.deleteSessionWithArtifacts(sessionPath);
+			await this.#storage.deleteSessionWithArtifacts(sessionPath, { purgeUsage: options.purgeUsage });
 		} catch (err) {
 			if (!isEnoent(err)) throw err;
 		}

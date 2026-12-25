@@ -27,7 +27,8 @@ This document describes operator-visible behavior for session export, sharing, c
 | `/new`                                    | Interactive slash command    | Yes (starts an empty conversation)            | Switches identity and materializes a new header in persistent mode                                                                                                           | None                                                                                                                                     |
 | `/fresh`                                  | Slash command (TUI/headless) | Yes (provider-facing in-memory id/state only) | No; keeps current session file/header                                                                                                                                        | None                                                                                                                                     |
 | `/clear`                                  | Interactive slash command    | Yes (clears live/model conversation context)  | Retains identity/file/history; a lazy session still follows the normal persistence gate                                                                                      | Appends `reset_boundary`                                                                                                                 |
-| `/delete`                                 | Interactive slash command    | Yes (starts an empty conversation)            | Attempts to delete the current persisted session and artifacts, then switches to a lazy successor (no empty file until content)                                              | None                                                                                                                                     |
+| `/delete`                                 | Interactive slash command    | Yes (starts an empty conversation)            | Deletes the current persisted session's transcript and artifacts, then switches to a lazy successor (no empty file until content). Recorded usage is kept.                                                                            | None                                                                                                                                     |
+| `/delete --purge`                         | Interactive slash command    | Yes (starts an empty conversation)            | Advanced full erase: also drops the session's retained usage rows (`messages` + rollup) in `stats.db`. Requires the explicit `yes` token.                                                                                                      | None                                                                                                                                     |
 | `/fork`                                   | Interactive slash command    | Yes (active session identity changes)         | Creates new session file and switches current session to it (persistent mode only)                                                                                           | Copies artifact directory to new session namespace when present                                                                          |
 | `/fork pane`, `/fork window`, `/fork tab` | Interactive slash command    | No (parent session retained)                  | Opens a child Zeta process from the flushed current transcript in a multiplexer pane/group (tmux window, Zellij/Herdr/Orca tab, or CMUX workspace)                           | Child receives a separate forked session                                                                                                 |
 | `--fork <id\|path>`                       | CLI startup                  | Yes after session creation                    | Creates a new session fork from the selected source into current cwd/session dir                                                                                             | Copies source artifacts recursively by default                                                                                           |
@@ -171,11 +172,21 @@ seeded from current settings, and project instructions are refreshed from disk.
 The TUI leaves a focused subagent view and clears its transcript.
 
 `/delete` uses the same transition with `drop: true`. It requires a session-file
-path, attempts to delete the old JSONL and artifact tree instead of retaining
-them, and still starts a new session if deletion fails. Unlike `/new`, that
-successor is lazy: no header is written until it has content, so quitting
-without a message leaves no zero-turn session behind. A before-switch hook can
-cancel either operation. Both are rejected while vibe mode is active.
+path, deletes the old JSONL and artifact tree instead of retaining them, and
+still starts a new session if deletion fails. Unlike `/new`, that successor is
+lazy: no header is written until it has content, so quitting without a message
+leaves no zero-turn session behind. A before-switch hook can cancel either
+operation. Both are rejected while vibe mode is active.
+
+The default `/delete yes` is a content delete: the transcript, its artifacts and
+the conversation's `history.db` prompt rows go away, while its retained usage
+(`stats.db` `messages` rows and the `session_rollup`) stays, so historical token
+totals do not shrink. The full usage erase is the separate advanced form
+`/delete --purge yes` (or `--purge` before `yes`); `/delete --purge` alone only
+prints the confirmation hint and deletes nothing. The same split exists on the
+hosted Resume page and in `session.delete` / `DELETE /api/sessions/:id`; the
+`purgeUsage` variant is the only path that erases usage, and a remote Pages
+caller must pass a fresh 2FA step-up for it.
 
 ## Fresh
 

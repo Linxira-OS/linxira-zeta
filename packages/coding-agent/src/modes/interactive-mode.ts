@@ -8908,7 +8908,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#commandController.handleResetContextCommand();
 	}
 
-	async handleDeleteCommand(confirmed = false): Promise<void> {
+	async handleDeleteCommand(confirmed = false, options: { purgeUsage?: boolean } = {}): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		if (this.#teamSessionTransitionBlocked()) return;
 		if (!confirmed) {
@@ -8916,7 +8916,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		await this.prepareSessionSwitch();
-		await this.#commandController.handleDeleteCommand(true);
+		await this.#commandController.handleDeleteCommand(true, options);
 	}
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {

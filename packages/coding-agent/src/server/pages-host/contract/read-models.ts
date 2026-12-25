@@ -230,6 +230,8 @@ export interface SessionHistoryEntry {
 	readonly startedAt: string;
 	readonly lastActiveAt: string;
 	readonly messageCount: number;
+	/** Transcript size in bytes; absent for older Hosts. Never a path. */
+	readonly sizeBytes?: number;
 	readonly status: SessionHistoryStatus;
 	/** OMP v18 global session pin state; optional for older Hosts. */
 	readonly pinned?: boolean;

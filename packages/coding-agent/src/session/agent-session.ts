@@ -16467,7 +16467,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.tokenRate.reset();
 				if (options?.drop && previousSessionFile) {
 					try {
-						await this.sessionManager.dropSession(previousSessionFile);
+						await this.sessionManager.dropSession(previousSessionFile, {
+							purgeUsage: options.purgeUsage === true,
+						});
 					} catch (err) {
 						logger.error("Failed to delete session during /delete", { err });
 					}
