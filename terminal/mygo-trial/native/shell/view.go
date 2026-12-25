@@ -119,7 +119,25 @@ var (
 		s.Background(theme.PanelBg), s.Align(s.Stretch), s.NoShrink(true),
 		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
 	)
-	gitDockHeaderStyle = s.Of(
+	agentsDockStyle = s.Of(
+		s.Width(s.Px(360)), s.MaxWidth(s.Percent(45)), s.Height(s.Fill),
+		s.MinWidth(s.Px(280)), s.MinHeight(s.Px(0)),
+		s.Background(theme.PanelBg), s.Align(s.Stretch), s.NoShrink(true),
+		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
+	)
+	agentsDockBodyStyle = s.Of(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Align(s.Stretch),
+	)
+	agentsDockViewStyle = s.Of(
+		s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+	)
+	agentsDockMessageStyle = s.Of(
+		s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Padding(theme.SpaceXL), s.Direction(s.Vertical),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceSM),
+	)
+	dockHeaderStyle = s.Of(
 		s.Width(s.Fill), s.Height(theme.ToolbarHeight), s.Padding(0, theme.SpaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		s.Background(theme.ToolbarBg),
@@ -176,6 +194,7 @@ func (a *App) View() {
 		a.registerLocaleWatch()
 		a.registerWelcomeLanguageWatch()
 		a.registerSidebarModeBridge()
+		a.registerDockExclusivity()
 		a.registerResourcePanelPruneWatch()
 		a.registerTerminalPruneWatch()
 		ui.Dynamic(func() {
@@ -215,6 +234,21 @@ func (a *App) registerSidebarModeBridge() {
 	})
 }
 
+// registerDockExclusivity closes the Agents dock whenever Git opens, however
+// it was opened (rail, palette, checkout or sidebar-mode bridge), so the two
+// right docks never divide the canvas between them.
+func (a *App) registerDockExclusivity() {
+	if a.dockExclusiveBridge || a.gitPaneOpen == nil || a.agentsPaneOpen == nil {
+		return
+	}
+	a.dockExclusiveBridge = true
+	ui.Watch(func() bool { return a.gitPaneOpen.Get() }, func(open, prev bool) {
+		if open && !prev && a.agentsPaneOpen.Peek() {
+			a.agentsPaneOpen.Set(false)
+		}
+	})
+}
+
 func (a *App) renderShellContent() {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(s.Px(0)),
@@ -232,6 +266,11 @@ func (a *App) renderShellContent() {
 		ui.Row().Style(mainRowStyle).Children(func() {
 			ui.Column().Style(mainCanvasStyle).Children(func() {
 				ui.Dynamic(a.renderMain)
+			})
+			ui.Show(a.agentsPaneOpen, func() {
+				ui.Column().Style(agentsDockStyle).Children(func() {
+					a.renderAgentsDock()
+				})
 			})
 			ui.Show(a.gitPaneOpen, func() {
 				ui.Column().Style(gitDockStyle).Children(func() {
@@ -577,7 +616,7 @@ func (a *App) renderGitDock() {
 			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 			s.Align(s.Stretch),
 		).Children(func() {
-			ui.Row().Style(gitDockHeaderStyle).Children(func() {
+			ui.Row().Style(dockHeaderStyle).Children(func() {
 				ui.Icon(widgets.Icons.Commit).Style(
 					s.Width(theme.IconSM), s.Height(theme.IconSM),
 					s.TextColor(s.Palette.Accent),
@@ -618,6 +657,81 @@ func (a *App) renderGitDock() {
 	})
 }
 
+// renderAgentsDock fills the right-side Agents dock with the registered
+// serve's resume page, or one localized discovery state. The page is a real
+// top-level WebView: the pages host's CSP forbids framing, so the dock hosts
+// the page directly and row clicks stay on the full resume page.
+func (a *App) renderAgentsDock() {
+	ui.Dynamic(func() {
+		_ = a.locale.Get()
+		r := a.agentsRail
+		if r == nil {
+			return
+		}
+		problem := r.problem.Get()
+		pageURL := r.pageURL.Get()
+		loading := r.loading.Get()
+		view := r.view
+		ui.Column().Style(agentsDockBodyStyle).Children(func() {
+			ui.Row().Style(dockHeaderStyle).Children(func() {
+				ui.Icon(widgets.Icons.Users).Style(
+					s.Width(theme.IconSM), s.Height(theme.IconSM),
+					s.TextColor(s.Palette.Accent),
+				)
+				ui.Text(a.t(i18n.RailAgents)).Style(
+					s.FontSize(theme.FontSM), s.FontWeight(s.Semibold), s.SingleLine(true),
+				)
+				ui.Box().Style(s.Grow(1))
+				widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.AgentsRailRefresh), a.loadAgentsRail)
+				widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), func() { a.agentsPaneOpen.Set(false) })
+			})
+			switch {
+			case problem != "":
+				a.renderAgentsRailMessage(problem, true, pageURL != "")
+			case pageURL == "" && loading:
+				a.renderAgentsRailMessage(i18n.AgentsRailLoading, false, false)
+			case pageURL == "":
+				a.renderAgentsRailMessage(i18n.AgentsRailStartServe, true, false)
+			case view == nil:
+				a.renderAgentsRailMessage("", false, true)
+			default:
+				ui.Box().Style(agentsDockViewStyle).Children(func() {
+					ui.WebView(view).Style(agentsDockViewStyle)
+				})
+			}
+		})
+	})
+}
+
+// renderAgentsRailMessage is a centered dock state. message is empty for the
+// open-in-browser fallback, which has no native view to show.
+func (a *App) renderAgentsRailMessage(message i18n.Key, retry, openInBrowser bool) {
+	ui.Column().Style(agentsDockMessageStyle).Children(func() {
+		if message != "" {
+			ui.Icon(widgets.Icons.Users).Style(
+				s.Width(theme.IconMD), s.Height(theme.IconMD),
+				s.TextColor(s.Palette.TextMuted),
+			)
+			ui.Text(a.t(message)).Style(
+				s.FontSize(theme.FontSM), s.TextColor(s.Palette.TextMuted),
+				s.TextAlign(s.Center), s.Wrap(true),
+			)
+		}
+		if retry || openInBrowser {
+			ui.Row().Style(
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+			).Children(func() {
+				if retry {
+					ui.Button(a.t(i18n.CommonRetry)).OnClick(a.loadAgentsRail)
+				}
+				if openInBrowser {
+					ui.Button(a.t(i18n.AgentsRailOpenInBrowser)).OnClick(a.openAgentsRailInBrowser)
+				}
+			})
+		}
+	})
+}
+
 // renderRightRail is the permanent 48px right widget rail, Wave-style:
 // terminal, files, web, system info, resource manager, Git and bottom
 // settings.
@@ -648,6 +762,8 @@ func (a *App) renderRightRail() {
 				view == "processviewer", func() {
 					a.createBlockOfView("processviewer")
 				})
+			widgets.RailButton(widgets.Icons.Users, a.t(i18n.RailAgents), a.t(i18n.RailAgents),
+				a.agentsPaneOpen.Get(), a.toggleAgentsRail)
 			widgets.RailButton(widgets.Icons.Commit, a.t(i18n.RailGit), a.t(i18n.RailGit), gitOpen, func() {
 				a.toggleGitPane("changes")
 			})

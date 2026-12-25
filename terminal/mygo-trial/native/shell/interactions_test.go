@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -165,7 +166,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	tt.Frame()
 
 	// Right widget rail entries in Wave-like order, each in the 48px rail.
-	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Git", "Settings"}
+	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Agents", "Git", "Settings"}
 	prevY := float32(-1)
 	for _, label := range railLabels {
 		rect, ok := tt.Find(label)
@@ -192,7 +193,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	// Rail labels and tooltips are localized in zh-CN.
 	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
 	tt.Frame()
-	for _, label := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "Git", "设置"} {
+	for _, label := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "智能体", "Git", "设置"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Errorf("localized right rail entry %q missing; texts=%v", label, tt.Texts())
 		}
@@ -702,6 +703,40 @@ func TestRightRailWidgetActions(t *testing.T) {
 	tt.Frame()
 	if app.gitPaneOpen.Peek() {
 		t.Fatal("second Git rail click did not close the dock")
+	}
+
+	// Agents opens the right-side dock from the discovered serve page. It is
+	// a section, not a block, and takes the right edge from Git so the two
+	// docks never divide the 760 px window between them.
+	oldRunServePagesCLI := runServePagesCLI
+	runServePagesCLI = func(context.Context) ([]byte, error) {
+		return []byte(`{"url":"http://127.0.0.1:43141/pages/resume/","opened":false}`), nil
+	}
+	t.Cleanup(func() { runServePagesCLI = oldRunServePagesCLI })
+	if err := tt.Click("Git"); err != nil {
+		t.Fatalf("git rail reopen: %v", err)
+	}
+	tt.Frame()
+	beforeAgents := len(fake.callsOf("createblock"))
+	if err := tt.Click("Agents"); err != nil {
+		t.Fatalf("agents rail: %v", err)
+	}
+	waitForShellTestUI(t, tt, "agents dock", func() bool { return tt.HasText("Open in browser") })
+	if !app.agentsPaneOpen.Peek() {
+		t.Fatal("Agents rail did not open the right-side dock")
+	}
+	if app.gitPaneOpen.Peek() {
+		t.Fatal("Agents dock did not close the Git dock")
+	}
+	if len(fake.callsOf("createblock")) != beforeAgents {
+		t.Fatal("Agents rail unexpectedly created a block")
+	}
+	if err := tt.Click("Agents"); err != nil {
+		t.Fatalf("agents rail toggle close: %v", err)
+	}
+	tt.Frame()
+	if app.agentsPaneOpen.Peek() {
+		t.Fatal("second Agents rail click did not close the dock")
 	}
 
 	// Settings opens the existing settings surface without creating a block.

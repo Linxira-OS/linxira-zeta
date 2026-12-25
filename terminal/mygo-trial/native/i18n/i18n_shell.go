@@ -13,8 +13,16 @@ const (
 	RailWeb       Key = "rail.web"
 	RailSystem    Key = "rail.system"
 	RailResources Key = "rail.resources"
+	RailAgents    Key = "rail.agents"
 	RailGit       Key = "rail.git"
 	RailSettings  Key = "rail.settings"
+
+	// Agents right dock.
+	AgentsRailRefresh       Key = "agentsRail.refresh"
+	AgentsRailLoading       Key = "agentsRail.loading"
+	AgentsRailUnavailable   Key = "agentsRail.unavailable"
+	AgentsRailStartServe    Key = "agentsRail.startServe"
+	AgentsRailOpenInBrowser Key = "agentsRail.openInBrowser"
 
 	// Workspace menu.
 	WorkspaceMenuLabelFormat Key = "workspace.menuLabelFormat"
@@ -166,8 +174,16 @@ func init() {
 		RailWeb:       {"Web", "网页"},
 		RailSystem:    {"System", "系统"},
 		RailResources: {"Resources", "资源"},
+		RailAgents:    {"Agents", "智能体"},
 		RailGit:       {"Git", "Git"},
 		RailSettings:  {"Settings", "设置"},
+
+		// Agents dock.
+		AgentsRailRefresh:       {"Refresh Agents", "刷新智能体"},
+		AgentsRailLoading:       {"Loading Agents…", "正在加载智能体…"},
+		AgentsRailUnavailable:   {"Agents are unavailable. Check that zetacode serve is running.", "智能体暂不可用。请确认 zetacode serve 正在运行。"},
+		AgentsRailStartServe:    {"Start zetacode serve to use Agents.", "请启动 zetacode serve 以使用智能体。"},
+		AgentsRailOpenInBrowser: {"Open in browser", "在浏览器中打开"},
 
 		// Workspace menu.
 		WorkspaceMenuLabelFormat: {"Workspace: %s", "工作区：%s"},
