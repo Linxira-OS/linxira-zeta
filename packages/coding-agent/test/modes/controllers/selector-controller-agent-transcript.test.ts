@@ -159,8 +159,6 @@ describe("the Agent Hub's transcript viewer in Tern", () => {
 		expect(tools.c).toHaveLength(4);
 		expect(ui.get(tools.c[3]!).p.role).toBe("zeta.user.time");
 		expect((prompt.p.actions as { hold: { id: string }[] }).hold.map(entry => entry.id)).toEqual([
-			"copy-message",
-			"edit-turn",
 			"retry-turn",
 			"rewind-turn",
 			"fork-turn",

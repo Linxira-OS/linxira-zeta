@@ -414,7 +414,7 @@ export class IndexedSessionStorage implements SessionStorage {
 
 	async deleteSessionWithArtifacts(
 		sessionPath: string,
-		options?: { historyDbPath?: string; statsDbPath?: string },
+		options?: { historyDbPath?: string; statsDbPath?: string; purgeUsage?: boolean },
 	): Promise<void> {
 		await this.#awaitPath(sessionPath);
 		const sessionEntry = this.#index.get(sessionPath);
@@ -461,6 +461,7 @@ export class IndexedSessionStorage implements SessionStorage {
 				content,
 				historyDbPath: options?.historyDbPath,
 				statsDbPath: options?.statsDbPath,
+				purgeUsage: options?.purgeUsage,
 			});
 		} catch {}
 	}

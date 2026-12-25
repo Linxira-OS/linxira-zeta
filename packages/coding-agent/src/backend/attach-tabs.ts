@@ -8,6 +8,7 @@
  * backend session keeps running.
  */
 
+import { tmpdir } from "node:os";
 import { logger } from "@linxiraos/pi-utils";
 import type { BackendClient, BackendPatchTabsInput, BackendTab, BackendTabsState } from "./client";
 import { BackendHttpError } from "./client";
@@ -21,6 +22,8 @@ export interface BackendTabsHost {
 	reattach(sessionId: string): Promise<void>;
 	/** Existing all-project resume selector (`showSessionSelector`). */
 	showSessionSelector(options?: { initialScope?: "folder" | "all" }): void;
+	/** Create a fresh backend session at `cwd` (default: the current cwd) and reattach. */
+	newSession(cwd?: string): Promise<string>;
 	showWarning(message: string): void;
 	showError?(message: string): void;
 }
@@ -277,11 +280,22 @@ export class BackendTabsController {
 			this.#error(`Could not close session tab: ${errorMessage(error)}`);
 			return;
 		}
-		if (!wasCurrent) return;
+		if (!wasCurrent) {
+			// Closing an inactive last tab must not leave the fallback showing the
+			// current conversation as a tab-less strip: register it again.
+			if (view.tabs.length === 0) await this.syncCurrentSession({ activate: true });
+			return;
+		}
 		const next =
 			view.tabs.find(entry => entry.id === view.activeTabId && entry.available) ??
 			view.tabs.find(entry => entry.available);
-		if (next && next.sessionId !== this.#host.currentSessionId()) {
+		if (!next) {
+			// The owner's close-last-tab action starts a fresh conversation instead
+			// of stranding the strip at zero tabs. The closed session keeps running.
+			await this.#startFreshAfterClose();
+			return;
+		}
+		if (next.sessionId !== this.#host.currentSessionId()) {
 			try {
 				await this.#host.reattach(next.sessionId);
 			} catch (error) {
@@ -289,6 +303,26 @@ export class BackendTabsController {
 				else logger.debug("backend tabs: switch after close failed", { error: errorMessage(error) });
 			}
 		}
+	}
+
+	/**
+	 * Closing the last current tab starts a fresh session in the current cwd;
+	 * if that cwd is no longer usable, fall back to the OS temp directory. The
+	 * new session is registered as the strip's tab so the UI never sits in the
+	 * zero-tab fallback after an explicit close.
+	 */
+	async #startFreshAfterClose(): Promise<void> {
+		try {
+			await this.#host.newSession();
+		} catch {
+			try {
+				await this.#host.newSession(tmpdir());
+			} catch (tempError) {
+				this.#error(`Could not start a new session: ${errorMessage(tempError)}`);
+				return;
+			}
+		}
+		await this.syncCurrentSession({ activate: true });
 	}
 
 	/** `+`: reuse the existing all-project resume selector; its pick calls reattach (adding a tab). */

@@ -288,6 +288,7 @@ export class BackendAttachLink {
 				title: this.#ctx.sessionManager.getSessionName?.(),
 			}),
 			reattach: sessionId => this.reattach(sessionId),
+			newSession: cwd => this.newSession(cwd),
 			showSessionSelector: options => this.#ctx.showSessionSelector(undefined, undefined, options),
 			showWarning: message => this.#ctx.showWarning(message),
 			showError: message => this.#ctx.showError(message),
@@ -765,8 +766,7 @@ export class BackendAttachLink {
 	 * Create a fresh backend session and move this client to it (local `/new`).
 	 * The previous session keeps running; nothing is aborted or cancelled.
 	 */
-	async newSession(): Promise<string> {
-		const cwd = this.#ctx.sessionManager.getCwd();
+	async newSession(cwd = this.#ctx.sessionManager.getCwd()): Promise<string> {
 		const id = await this.client.createSession(cwd, workspaceBranch(cwd));
 		await this.reattach(id);
 		return id;

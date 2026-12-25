@@ -270,7 +270,7 @@ export interface SessionStorage {
 	unlink(path: string): Promise<void>;
 	deleteSessionWithArtifacts(
 		sessionPath: string,
-		options?: { historyDbPath?: string; statsDbPath?: string },
+		options?: { historyDbPath?: string; statsDbPath?: string; purgeUsage?: boolean },
 	): Promise<void>;
 	/**
 	 * Run a synchronous session mutation under the backend's cross-process
@@ -1594,7 +1594,7 @@ export class FileSessionStorage implements SessionStorage {
 	 */
 	async deleteSessionWithArtifacts(
 		sessionPath: string,
-		options?: { historyDbPath?: string; statsDbPath?: string },
+		options?: { historyDbPath?: string; statsDbPath?: string; purgeUsage?: boolean },
 	): Promise<void> {
 		// Read the id while the transcript is still here. Rows are purged only
 		// once that transcript is gone, so a failed unlink does not drop
@@ -1999,7 +1999,7 @@ export class MemorySessionStorage implements SessionStorage {
 	}
 	deleteSessionWithArtifacts(
 		_sessionPath: string,
-		_options?: { historyDbPath?: string; statsDbPath?: string },
+		_options?: { historyDbPath?: string; statsDbPath?: string; purgeUsage?: boolean },
 	): Promise<void> {
 		return Promise.resolve();
 	}

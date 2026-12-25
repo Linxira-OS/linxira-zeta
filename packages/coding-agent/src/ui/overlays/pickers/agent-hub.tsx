@@ -1432,7 +1432,10 @@ export function AgentHub<T extends AgentRecordLike>(
 			icon="users"
 			size={() => {
 				revision();
-				return section === "activity" ? "screen" : "lg";
+				// One page for both sections: flipping `lg` <-> `screen` moved the
+				// picker between main and layer in native TSP hosts and could drop
+				// focus, which made the 2 key appear dead from the roster.
+				return "screen";
 			}}
 			tabs={PICKER_TABS}
 			tab={() => pickerProps().tab}

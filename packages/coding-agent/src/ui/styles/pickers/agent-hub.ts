@@ -37,6 +37,12 @@ import {
 import { keyLabel } from "../../keys/hints";
 import { agentColored } from "../../tools/agent-identity";
 import { bindingGlyph, hintHits, layoutHintSegments } from "../panels/common";
+import { M } from "../../../i18n";
+
+/** Fill an i18n `%s` template (these keys are strings, not functions). */
+function fmt(template: string, ...values: readonly (string | number)[]): string {
+	return values.reduce<string>((text, value) => text.replace("%s", String(value)), template);
+}
 
 /** A row's role badge. */
 export interface HubBadge {
@@ -299,28 +305,33 @@ function summaryLines(pen: Pen, view: HubAgentsView, width: number): string[] {
 	const active = (label: string) => theme.bg("selectedBg", theme.style("strong", theme.fg("accent", ` ${label} `)));
 	const inactive = (label: string) => theme.fg("muted", ` ${label} `);
 	const tree = view.viewMode === "tree";
-	const projection = `${tree ? inactive("Flat") : active("Flat")}${theme.fg("dim", "/")}${tree ? active("By parent") : inactive("By parent")}`;
+	const projection = `${tree ? inactive(M.agentHubViewFlatChip) : active(M.agentHubViewFlatChip)}${theme.fg("dim", "/")}${tree ? active(M.agentHubViewByParentChip) : inactive(M.agentHubViewByParentChip)}`;
 	const counts: string[] = [];
 	for (const status of ["running", "idle", "parked", "aborted"] as const) {
 		const count = view.counts[status];
 		if (count > 0) counts.push(`${statusGlyph(pen, status)} ${theme.fg(STATUS_COLOR[status], `${count} ${status}`)}`);
 	}
-	const head = `${theme.style("strong", "Roster")}${dimSep}${projection}${counts.length > 0 ? dimSep + counts.join(pen.sep) : ""}`;
+	const head = `${theme.style("strong", M.agentHubRoster)}${dimSep}${projection}${counts.length > 0 ? dimSep + counts.join(pen.sep) : ""}`;
 	const lines = wrap(head, Math.max(1, width));
 	const metrics = view.aggregate;
 	if (metrics.reportedAgents === 0) {
-		lines.push(...wrap(theme.fg("dim", `Usage —${pen.sep}0/${view.entries.length} measured`), Math.max(1, width)));
+		lines.push(
+			...wrap(
+				theme.fg("dim", `${M.agentHubUsageNone}${pen.sep}${fmt(M.agentHubMeasuredFmt, 0, view.entries.length)}`),
+				Math.max(1, width),
+			),
+		);
 		return lines;
 	}
 	const time = formatMetricDuration(metrics);
 	const usage = [
 		theme.fg("statusLineCost", formatCost(metrics.cost)),
-		theme.fg("dim", time ? `${time} agent time` : "agent time —"),
-		theme.fg("dim", `${formatNumber(metrics.requests)} req`),
-		theme.fg("dim", `${formatNumber(metrics.tools)} tools`),
-		theme.fg("dim", `${formatNumber(metrics.tokens)} tok`),
-		theme.fg("dim", `${metrics.activeDurationAgents}/${metrics.reportedAgents} timed`),
-		theme.fg("dim", `${metrics.reportedAgents}/${view.entries.length} measured`),
+		theme.fg("dim", time ? fmt(M.agentHubAgentTimeFmt, time) : M.agentHubAgentTimeNone),
+		theme.fg("dim", fmt(M.agentHubReqFmt, formatNumber(metrics.requests))),
+		theme.fg("dim", fmt(M.agentHubToolsFmt, formatNumber(metrics.tools))),
+		theme.fg("dim", fmt(M.agentHubTokFmt, formatNumber(metrics.tokens))),
+		theme.fg("dim", fmt(M.agentHubTimedFmt, metrics.activeDurationAgents, metrics.reportedAgents)),
+		theme.fg("dim", fmt(M.agentHubMeasuredFmt, metrics.reportedAgents, view.entries.length)),
 	].join(dimSep);
 	lines.push(...wrap(usage, Math.max(1, width)));
 	return lines;
@@ -494,11 +505,11 @@ function rosterPanel(
 	const budget = Math.max(0, rows - lines.length - notice.length);
 	if (view.entries.length === 0) {
 		const empty = view.loading
-			? [`${statusGlyph(pen, "running")} ${theme.fg("accent", "Loading saved agents…")}`]
+			? [`${statusGlyph(pen, "running")} ${theme.fg("accent", M.agentHubLoadingSaved)}`]
 			: [
-					`${theme.fg("muted", pen.glyph("status.shadowed"))} ${theme.style("strong", "No agents in this session")}`,
-					theme.fg("dim", "Finished, parked, and killed subagents remain with the session that created them."),
-					theme.fg("dim", "Resume that session with omp-dev --continue, or spawn a task here."),
+					`${theme.fg("muted", pen.glyph("status.shadowed"))} ${theme.style("strong", M.agentHubEmptyTitle)}`,
+					theme.fg("dim", M.agentHubEmptyDetail),
+					theme.fg("dim", M.agentHubEmptyHint),
 				];
 		for (const line of empty.slice(0, budget)) {
 			lines.push(line);
@@ -559,7 +570,7 @@ function detailPanel(
 	const { theme } = pen;
 	if (!detail)
 		return {
-			lines: [theme.fg("dim", "Select an agent to inspect"), ...Array.from({ length: rows - 1 }, () => "")],
+			lines: [theme.fg("dim", M.agentsHubSelectToInspect), ...Array.from({ length: rows - 1 }, () => "")],
 			max: 0,
 		};
 	const lines: string[] = [];
@@ -577,37 +588,37 @@ function detailPanel(
 		`${statusGlyph(pen, detail.status)} ${theme.style("strong", sanitizeDisplaySingleLine(detail.name || detail.id))}`,
 	);
 	if (detail.name && detail.name !== detail.id) add(theme.fg("dim", sanitizeDisplaySingleLine(detail.id)));
-	const lifecycle = [detail.duration, `active ${detail.active}`].filter(Boolean).join(pen.sep);
+	const lifecycle = [detail.duration, fmt(M.agentHubActiveFmt, detail.active)].filter(Boolean).join(pen.sep);
 	add(`${theme.fg(STATUS_COLOR[detail.status], detail.status)}${theme.fg("dim", `${pen.sep}${lifecycle}`)}`);
 	const model = modelLine(pen, detail.role, detail.model);
 	if (model) add(model);
 	if (detail.task) {
-		section("Task");
+		section(M.agentHubSectionTask);
 		addWrapped(detail.task);
 	}
 	if (detail.current) {
-		section("Current");
+		section(M.agentHubSectionCurrent);
 		addWrapped(detail.current);
 		if (detail.retry) add(theme.fg("warning", detail.retry));
 	}
-	section("Usage", 1);
+	section(M.agentHubSectionUsage, 1);
 	if (detail.metrics) {
 		addWrapped(metricsText(detail.metrics, pen.sep), 3);
 		if (detail.metrics.contextTokens !== undefined && detail.metrics.contextWindow)
 			add(contextGauge(theme, detail.metrics.contextTokens, detail.metrics.contextWindow));
-	} else add(theme.fg("dim", "usage —"));
-	section("Lineage");
+	} else add(theme.fg("dim", M.agentHubUsageDash));
+	section(M.agentHubSectionLineage);
 	const children = detail.children;
 	add(
-		`Spawned by ${sanitizeDisplaySingleLine(detail.parent)}${children.length > 0 ? ` · ${children.length} children` : ""}`,
+		`${fmt(M.agentHubSpawnedByFmt, sanitizeDisplaySingleLine(detail.parent))}${children.length > 0 ? fmt(M.agentHubChildrenFmt, children.length) : ""}`,
 	);
 	if (children.length > 0) add(theme.fg("dim", childIds(children, width)));
-	add(theme.fg("dim", `Registered ${detail.registered}`));
-	section("Changes");
-	add(theme.fg("dim", detail.readOnly ? "Read-only · 0 LoC" : "Shared workspace · per-agent LoC not attributable"));
+	add(theme.fg("dim", fmt(M.agentHubRegisteredFmt, detail.registered)));
+	section(M.agentHubSectionChanges);
+	add(theme.fg("dim", detail.readOnly ? M.agentHubReadOnlyLoc : M.agentHubSharedWorkspace));
 	for (const artifact of detail.artifacts) addWrapped(artifact);
 	if (lines.length < rows) add();
-	if (lines.length < rows) add(theme.style("strong", theme.fg("accent", "Recent activity")));
+	if (lines.length < rows) add(theme.style("strong", theme.fg("accent", M.agentHubSectionRecent)));
 	const budget = Math.max(0, rows - lines.length);
 	const recent = budget > 0 ? detail.recent.slice(-budget) : [];
 	if (recent.length === 0 && budget > 0) add(theme.fg("muted", "No response or tool activity yet"));
@@ -685,11 +696,14 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 	const scroll = detailScroll(node)();
 	const offset = scroll.agent === view.detail?.id ? scroll.offset : 0;
 	const inspect = (detailWidth: number): string[] => {
-		const panel = detailPanel(pen, view.detail, offset, detailWidth, contentRows);
+		const panel = detailPanel(pen, view.detail, offset, detailWidth, listRows);
 		(node as MeasuredHub)[kDetailMax] = panel.max;
 		return panel.lines;
 	};
 	const contentRows = Math.max(1, height - FRAME_ROWS);
+	// One row of the body is the clickable section strip, in both sections;
+	// the roster previously had only the 2 key (and no hit regions).
+	const listRows = Math.max(1, contentRows - 1);
 	const inner = Math.max(1, width - 4);
 	const splitAvailable = Math.max(0, width - SPLIT_CHROME);
 	const split = width >= SPLIT_MIN_WIDTH && splitAvailable >= ROSTER_MIN_WIDTH + DETAIL_MIN_WIDTH;
@@ -697,7 +711,19 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 	const box = pen.theme.symbols.box;
 	const bar = border(pen, box.vertical);
 	const hits: RowHit[] = [];
-	const body: string[] = [];
+	const body: string[] = [sectionTabs(pen, "agents", tabHover(node)())];
+	const agentsWidth = visibleWidth(" 1 Agents ");
+	const activityWidth = visibleWidth(" 2 Activity ");
+	const sepWidth = visibleWidth(pen.dimSep);
+	hits.push({ row: 1, col: 2, width: agentsWidth, height: 1, act: "tab", value: "agents" });
+	hits.push({
+		row: 1,
+		col: 2 + agentsWidth + sepWidth,
+		width: activityWidth,
+		height: 1,
+		act: "tab",
+		value: "activity",
+	});
 	let top: string;
 	let divider: string;
 	if (split) {
@@ -706,15 +732,15 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 			Math.min(splitAvailable - DETAIL_MIN_WIDTH, Math.max(ROSTER_MIN_WIDTH, Math.floor(width * ROSTER_RATIO))),
 		);
 		const right = Math.max(0, splitAvailable - left);
-		const roster = rosterPanel(pen, view, hovered, left, contentRows);
+		const roster = rosterPanel(pen, view, hovered, left, listRows);
 		const detail = inspect(right);
-		for (let index = 0; index < contentRows; index++) {
+		for (let index = 0; index < listRows; index++) {
 			body.push(
 				`${bar} ${padTo(truncate(roster.lines[index] ?? "", left), left)} ${bar} ${padTo(truncate(detail[index] ?? "", right), right)} ${bar}`,
 			);
 		}
 		roster.items.forEach((item, index) => {
-			if (item !== undefined) hits.push({ row: 1 + index, col: 2, width: left, height: 1, item });
+			if (item !== undefined) hits.push({ row: 2 + index, col: 2, width: left, height: 1, item });
 		});
 		top = `${titledEdge(pen, "Agent Hub", left + 2)}${border(pen, `${box.teeDown}${box.horizontal.repeat(Math.max(0, right + 2))}${box.topRight}`)}`;
 		divider = rule(pen, width, left);
@@ -723,10 +749,10 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 		if (details) {
 			for (const line of inspect(inner)) body.push(frameRow(pen, line, width));
 		} else {
-			const roster = rosterPanel(pen, view, hovered, inner, contentRows);
+			const roster = rosterPanel(pen, view, hovered, inner, listRows);
 			for (const line of roster.lines) body.push(frameRow(pen, line, width));
 			roster.items.forEach((item, index) => {
-				if (item !== undefined) hits.push({ row: 1 + index, col: 2, width: inner, height: 1, item });
+				if (item !== undefined) hits.push({ row: 2 + index, col: 2, width: inner, height: 1, item });
 			});
 		}
 		top = topBorder(pen, width, details ? `Agent Hub · ${view.detail!.id}` : "Agent Hub");
@@ -790,7 +816,7 @@ function paintActivity(node: UiNode, pen: Pen, view: HubActivityView, width: num
 	const budget = Math.max(0, contentRows - body.length);
 	const rows = view.rows;
 	if (rows.length === 0 && budget > 0) {
-		body.push(theme.fg("muted", view.search.text ? "No matching activity" : "No agent activity recorded yet"));
+		body.push(theme.fg("muted", view.search.text ? M.agentHubNoMatch : M.agentHubNoActivity));
 	} else if (budget > 0) {
 		const selected = Math.min(view.selected, rows.length - 1);
 		const start = view.follow

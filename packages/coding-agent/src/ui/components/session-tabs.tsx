@@ -110,6 +110,7 @@ export function SessionTabs(props: SessionTabsModel): JSXNode {
 							text="×"
 							variant="quiet"
 							size="sm"
+							shrink={0}
 							title={`Close tab ${tab.repoName || tab.sessionId} (conversation keeps running)`}
 							actions={{ click: `session-tabs.close:${tab.id}` }}
 						/>
@@ -121,6 +122,7 @@ export function SessionTabs(props: SessionTabsModel): JSXNode {
 				role="zeta.session.tab.add"
 				text="+"
 				variant="quiet"
+				shrink={0}
 				title="Open another session (+)"
 				actions={{ click: "session-tabs.add" }}
 			/>

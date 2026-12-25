@@ -48,6 +48,29 @@ describe("plain terminal side rail", () => {
 		expect(rows[0]).toContain("FULL-MAIN");
 	});
 
+	it("does not let a centered sheet erase the rail beside the fullscreen session", () => {
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["MAIN"]} />,
+				side: (
+					<col basis={10}>
+						<rows lines={Array.from({ length: 8 }, () => "RAIL")} />
+					</col>
+				),
+				layer: () => (
+					<overlay size="md">
+						<text>Sheet</text>
+					</overlay>
+				),
+			}),
+			{ columns: 40, rows: 8, screen: () => "fullscreen" },
+		);
+		const rows = term.screen();
+		// The sheet is centered inside the 30 content columns, so every rail row
+		// keeps its glyphs at column 30 even where the sheet overlaps vertically.
+		expect(rows.every(row => row.includes("RAIL"))).toBe(true);
+	});
+
 	it("routes a click on the rail and updates when the rail empties", () => {
 		const show = signal(true);
 		const actions: string[] = [];

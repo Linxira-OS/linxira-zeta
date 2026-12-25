@@ -1952,6 +1952,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.pills.onOpenJobs = () => this.showJobsSheet();
 		this.hud.subagents.onFocus = id => this.#focusSubagentFromHud(id);
 		this.hud.subagents.onActivity = id => this.showAgentHub({ activityAgentId: id });
+		this.hud.subagents.onHub = () => this.showAgentHub({ initialSection: "agents" });
 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
 		this.hud.queue.onEdit = () => this.handleDequeue();
 
@@ -2058,6 +2059,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			new SidebarComponent({
 				session: this.session,
 				subagents: () => this.#observerRegistry.getSessions(),
+				openSubagents: () => this.showAgentHub({ initialSection: "agents" }),
 				openSubagentActivity: id => this.showAgentHub({ activityAgentId: id }),
 				mcp: {
 					pending: this.#mcpPendingServers,

@@ -48,6 +48,8 @@ export interface SidebarSources {
 	session: SidebarSessionSource;
 	/** Detached-subagent registry snapshot provider. */
 	subagents?: () => ObservableSession[];
+	/** Open the subagent page (roster) from the sidebar's 代理 header. */
+	openSubagents?: () => void;
 	/** Show the selected subagent's activity page. */
 	openSubagentActivity?: (id: string) => void;
 	/** Live MCP server health sets. */
@@ -86,8 +88,21 @@ const TODOS_TOGGLE_ACTION = "sidebar.todos.toggle";
 const GIT_COMMIT_ACTION = "sidebar.git.commit";
 
 /** A one-line panel row: native truncation handles the width. */
-function row(text: string, tone: TspTone, role: string): UiNode {
-	return new UiNode("text", { text, tone, role, truncate: "end" });
+function row(text: string, tone: TspTone, role: string, open?: () => void): UiNode {
+	return new UiNode("text", {
+		text,
+		tone,
+		role,
+		truncate: "end",
+		...(open
+			? {
+					actions: { click: "open" },
+					onAction: (act: string) => {
+						if (act === "open") open();
+					},
+				}
+			: {}),
+	});
 }
 
 const agentStatus: Record<ObservableSession["status"], TspAgentProps["status"]> = {
@@ -289,7 +304,7 @@ function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): 
 				return new UiNode("col", {
 					role: "zeta.sidebar.subagents",
 					children: [
-						row(panel.header, "muted", "zeta.sidebar.subagents.header"),
+						row(panel.header, "muted", "zeta.sidebar.subagents.header", sources.openSubagents),
 						...panel.rows.map(session => {
 							const progress = session.progress;
 							const running = session.status === "active";

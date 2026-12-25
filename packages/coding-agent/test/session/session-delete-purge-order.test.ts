@@ -123,7 +123,7 @@ describe("deleteSessionWithArtifacts purge order", () => {
 		if (tempDir) await fsp.rm(tempDir, { recursive: true, force: true });
 	});
 
-	it("keeps history and stats when transcript deletion fails, then purges them once the transcript is gone", async () => {
+	it("keeps history and usage when transcript deletion fails, then removes history/content and keeps usage", async () => {
 		tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-delete-purge-order-"));
 		const sessionId = "purge-order-file-session";
 		const marker = "delete-me-marker-file-purge-order";
@@ -154,7 +154,7 @@ describe("deleteSessionWithArtifacts purge order", () => {
 
 		expect(fs.existsSync(sessionPath)).toBe(false);
 		expect(historyPrompts(historyDbPath)).toEqual(["other prompt"]);
-		expect(statsFiles(statsDbPath)).toEqual([keepPath]);
+		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
 	});
 
 	it("still clears stats for an already-missing transcript and reports that the file is gone", async () => {
@@ -182,6 +182,30 @@ describe("deleteSessionWithArtifacts purge order", () => {
 		expect(fs.existsSync(artifactsDir)).toBe(true);
 		// The id cannot be read from a missing transcript, so history stays.
 		expect(historyPrompts(historyDbPath)).toEqual([marker, "other prompt"]);
+		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
+	});
+
+	it("erases the session's usage only when purgeUsage is explicit", async () => {
+		tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-delete-purge-order-"));
+		const sessionId = "purge-order-full-erase";
+		const marker = "delete-me-marker-full-erase";
+		const sessionPath = path.join(tempDir, `20260101_${sessionId}.jsonl`);
+		const keepPath = path.join(tempDir, "keep.jsonl");
+		await Bun.write(
+			sessionPath,
+			`${JSON.stringify({ type: "session", id: sessionId, timestamp: "2025-01-01T00:00:00Z", cwd: tempDir })}\n${JSON.stringify({ type: "message", id: "m1", message: { role: "user", content: marker } })}\n`,
+		);
+		const historyDbPath = path.join(tempDir, "history.db");
+		const statsDbPath = path.join(tempDir, "stats.db");
+		seedStores(historyDbPath, statsDbPath, sessionId, sessionPath, marker, keepPath);
+
+		await new FileSessionStorage().deleteSessionWithArtifacts(sessionPath, {
+			historyDbPath,
+			statsDbPath,
+			purgeUsage: true,
+		});
+
+		expect(historyPrompts(historyDbPath)).toEqual(["other prompt"]);
 		expect(statsFiles(statsDbPath)).toEqual([keepPath]);
 	});
 
@@ -211,6 +235,6 @@ describe("deleteSessionWithArtifacts purge order", () => {
 
 		expect(indexed.existsSync(sessionPath)).toBe(false);
 		expect(historyPrompts(historyDbPath)).toEqual(["other prompt"]);
-		expect(statsFiles(statsDbPath)).toEqual([keepPath]);
+		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
 	});
 });

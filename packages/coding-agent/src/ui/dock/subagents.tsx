@@ -79,6 +79,8 @@ export class SubagentHudModel {
 	onFocus: ((id: string) => void) | undefined;
 	/** Open the activity page from a native row. */
 	onActivity: ((id: string) => void) | undefined;
+	/** Open the subagent page from the existing Subagents title. */
+	onHub: (() => void) | undefined;
 	/** A click on the expander row. */
 	onToggle: (() => void) | undefined;
 }
@@ -191,12 +193,19 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 				term={{ subagents: model }}
 				onAction={act => {
 					if (act === "subagents.toggle") model.onToggle?.();
+					else if (act === "subagents.hub") model.onHub?.();
 					else if (act.startsWith("subagents.focus=")) model.onFocus?.(act.slice("subagents.focus=".length));
 					else if (act.startsWith("subagents.activity="))
 						model.onActivity?.(act.slice("subagents.activity=".length));
 				}}
 			>
-				{layout && <text tone="muted" text={`${M.sidebarSubagents} · ${entries.length} ${M.sidebarRunning}`} />}
+				{layout && (
+					<text
+						tone="muted"
+						text={`${M.sidebarSubagents} · ${entries.length} ${M.sidebarRunning}`}
+						actions={{ click: "subagents.hub" }}
+					/>
+				)}
 				{layout &&
 					entries
 						.slice(0, layout.items)

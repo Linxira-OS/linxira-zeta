@@ -53,6 +53,7 @@ function sessionArtifactsPath(sessionPath: string): string {
 const STATS_SESSION_TABLES = [
 	"messages",
 	"user_messages",
+	"assistant_text",
 	"tool_calls",
 	"tool_approvals",
 	"file_offsets",
@@ -119,9 +120,13 @@ export function deleteHistoryRowsForSessions(
  * and `instr` defeats the `session_file` index, full-scanning every table
  * (tens of seconds on a multi-GB stats.db).
  */
-function deleteStatsRowsForSession(db: Database, sessionPath: string): number {
+function deleteStatsRowsForSession(db: Database, sessionPath: string, purgeUsage: boolean): number {
+	// Deleting a conversation removes its content and history, but its usage
+	// facts stay in `messages` (and the per-session rollup) unless the caller
+	// explicitly asks for a full usage erase.
+	const usageKept = purgeUsage ? new Set<string>() : new Set(["messages", "session_rollup"]);
 	const sessionTables = STATS_SESSION_TABLES.filter(
-		table => tableExists(db, table) && tableHasColumn(db, table, "session_file"),
+		table => !usageKept.has(table) && tableExists(db, table) && tableHasColumn(db, table, "session_file"),
 	);
 	if (sessionTables.length === 0) return 0;
 	using statements = new DisposableStack();
@@ -154,6 +159,8 @@ export interface PurgeDeletedSessionRowsOptions {
 	historyDbPath?: string;
 	/** Override the resolved `stats.db` path (tests). */
 	statsDbPath?: string;
+	/** Also erase the usage rows (`messages`/rollups). Default false keeps them. */
+	purgeUsage?: boolean;
 }
 
 /**
@@ -187,7 +194,7 @@ export function purgeDeletedSessionRows(sessionPath: string, options?: PurgeDele
 			const db = new Database(statsDbPath);
 			try {
 				db.run("PRAGMA busy_timeout = 5000");
-				deleteStatsRowsForSession(db, sessionPath);
+				deleteStatsRowsForSession(db, sessionPath, options?.purgeUsage === true);
 			} finally {
 				db.close();
 			}

@@ -152,13 +152,14 @@ test("the footer controls show only on a completed, answered, non-rewound turn w
 				expect(withRole(node, "zeta.turn.copy")).toHaveLength(0);
 				expect(withRole(node, "zeta.turn.fork")).toHaveLength(0);
 				expect(term.screen().some(line => line.includes(COPY_GLYPH))).toBe(false);
+				expect(holdIds(node)).toBeUndefined();
 
 				finalized.set(true);
 				term.render();
 				expect(withRole(node, "zeta.turn.copy")).toHaveLength(1);
 				expect(withRole(node, "zeta.turn.fork")).toHaveLength(1);
-				// The hold menu keeps the remaining turn actions.
-				expect(holdIds(node)).toEqual(["copy-answer", "retry-turn", "rewind-turn", "fork-turn"]);
+				// The footer owns Copy/Fork; the hold menu keeps only the rest.
+				expect(holdIds(node)).toEqual(["retry-turn", "rewind-turn"]);
 
 				rewound.set(true);
 				term.render();

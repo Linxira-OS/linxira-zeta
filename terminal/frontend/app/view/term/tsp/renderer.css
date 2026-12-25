@@ -1757,6 +1757,13 @@ span.tsp-md-image,
     line-height: 1;
 }
 
+/* A clickable glyph (the turn footer's Copy/Fork) needs a visible hover target. */
+.tsp-surface [data-actions-click].tsp-icon:hover {
+    background: var(--hover-bg-color);
+    border-radius: 3px;
+    color: var(--main-text-color);
+}
+
 .tsp-spinner {
     display: inline-flex;
     align-items: center;

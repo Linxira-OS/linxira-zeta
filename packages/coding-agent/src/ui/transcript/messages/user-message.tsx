@@ -196,17 +196,7 @@ export function UserMessage(props: { model: UserMessageModel }): JSXNode {
 		<card
 			role={synthetic ? "zeta.user.synthetic" : "zeta.user"}
 			tone={synthetic ? "muted" : "user"}
-			actions={() =>
-				actions() && model.timestamp !== undefined
-					? {
-							hold: turnHoldEntries("user", {
-								id: "copy-message",
-								label: "Copy message",
-								icon: "copy",
-							}),
-						}
-					: undefined
-			}
+			actions={() => (actions() && model.timestamp !== undefined ? { hold: turnHoldEntries("user") } : undefined)}
 			term={() => ({
 				zones: read(model.promptZones) !== false,
 				zoneKey: model.promptZoneKey,

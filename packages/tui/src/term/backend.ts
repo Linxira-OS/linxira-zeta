@@ -1034,10 +1034,14 @@ export class TermBackend {
 		this.#pointerCovers.length = 0;
 		this.#hitLayer = layer;
 		/** Draw a layer node over `rows` (centered, or at its `top`/`bottom` anchor). */
-		const place = (rows: string[], node: UiNode): void => {
+		const place = (rows: string[], node: UiNode, columns: number = screenWidth): void => {
 			// Modal sheets own the pointer everywhere, including their margins and non-interactive rows.
 			if (node.kind === "overlay" && (node.props() as { modal?: boolean }).modal) hits.length = 0;
-			const overlayCols = node.kind === "overlay" ? overlayWidth(node, screenWidth) : screenWidth;
+			// With a side rail, a sheet is sized and centered in the content columns:
+			// spanning the terminal width let a transparent sheet row erase the rail's
+			// background and swallow its clicks.
+			const frameColumns = node.kind === "overlay" ? columns : screenWidth;
+			const overlayCols = node.kind === "overlay" ? overlayWidth(node, frameColumns) : screenWidth;
 			const block = this.#paint(node, overlayCols);
 			const anchor = layerAnchor(node);
 			const grow = Math.max(0, Math.min(height, block.rows.length) - rows.length);
@@ -1053,7 +1057,7 @@ export class TermBackend {
 					: anchor === "bottom"
 						? Math.max(0, rows.length - block.rows.length)
 						: Math.max(0, Math.floor((rows.length - block.rows.length) / 2));
-			const left = Math.max(0, Math.floor((screenWidth - overlayCols) / 2));
+			const left = Math.max(0, Math.floor((frameColumns - overlayCols) / 2));
 			// A sheet owns every cell of its rectangle, non-interactive rows and margins included:
 			// only its own hits (and those of sheets above it) resolve inside, never the frame beneath.
 			if (node.kind === "overlay" || this.#window)
@@ -1106,7 +1110,7 @@ export class TermBackend {
 			if (modal) this.#pointer?.blur();
 			const session = this.#composeSession(screenWidth, height, hits, !modal);
 			cursor = session.cursor;
-			for (const node of layer) place(session.rows, node);
+			for (const node of layer) place(session.rows, node, width);
 			this.#hits = hits;
 			// The normal screen stays as it was under the alternate one.
 			this.#nextPin = this.#pin;
@@ -1443,7 +1447,10 @@ export class TermBackend {
 					row: top + placed.block.cursor.row,
 					col: placed.left + placed.block.cursor.col,
 				};
-			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+			// `top` is this header block's viewport row already; `placed.top` is
+			// header-region-relative, so adding it double-counted every node after
+			// the first (the corner row above the session tabs).
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top, left: placed.left });
 		}
 		const headerRowCount = viewport.length;
 		const headerHitEnd = hits.length;
@@ -1543,7 +1550,7 @@ export class TermBackend {
 
 		if (layer.length > 0) for (; free > 0; free--) viewport.push("");
 		this.#compositeSide(viewport, side, width, hits);
-		for (const node of layer) place(viewport, node);
+		for (const node of layer) place(viewport, node, width);
 		this.#hits = hits;
 		return { ...(history ? { history } : {}), viewport, cursor };
 	}
@@ -1756,7 +1763,10 @@ export class TermBackend {
 			for (const row of placed.block.rows) rows.push(row);
 			if (placed.block.cursor)
 				cursor = { row: top + placed.block.cursor.row, col: placed.left + placed.block.cursor.col };
-			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+			// `top` is this header block's viewport row already; `placed.top` is
+			// header-region-relative, so adding it double-counted every node after
+			// the first (the corner row above the session tabs).
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top, left: placed.left });
 		}
 		for (const row of window) rows.push(row);
 		if (search) {

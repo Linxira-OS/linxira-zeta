@@ -71,7 +71,12 @@ function panelRgb(): number {
 	return Number.parseInt(currentTheme().hex("selectedBg").slice(1), 16);
 }
 
-function tabsController(): { controller: BackendTabsController; emit: (next: BackendTabsState) => void } {
+function tabsController(): {
+	controller: BackendTabsController;
+	emit: (next: BackendTabsState) => void;
+	activated: string[];
+} {
+	const activated: string[] = [];
 	let current: BackendTabsState = {
 		revision: 1,
 		tabs: [],
@@ -91,7 +96,8 @@ function tabsController(): { controller: BackendTabsController; emit: (next: Bac
 			listener(current);
 			return () => listeners.delete(listener);
 		},
-		async activateTab() {
+		async activateTab(tabId: string) {
+			activated.push(tabId);
 			return true;
 		},
 		async closeTab() {},
@@ -99,6 +105,7 @@ function tabsController(): { controller: BackendTabsController; emit: (next: Bac
 	} as unknown as BackendTabsController;
 	return {
 		controller,
+		activated,
 		emit(next: BackendTabsState) {
 			current = next;
 			for (const listener of listeners) listener(next);
@@ -273,6 +280,15 @@ describe("sidebar chrome", () => {
 		expect(screen[0]).toContain("×");
 		expect(screen[1]).toContain("▸ zeta");
 		expect(screen[0]).not.toContain("▸ zeta");
+		// The tab hit is on the row the tab is painted on (the corner row above
+		// must not shift it); the row below is not a hit.
+		const tabX = screen[1]!.indexOf("▸ zeta");
+		term.mouse({ x: tabX, y: 1 });
+		await term.settle();
+		expect(tabs.activated).toEqual(["tab-a"]);
+		term.mouse({ x: tabX, y: 2 });
+		await term.settle();
+		expect(tabs.activated).toEqual(["tab-a"]);
 		// Hiding the rail leaves the tab bar exactly where it was.
 		const row = screen.findIndex(line => line.includes("×"));
 		term.mouse({ x: screen[row]!.indexOf("×"), y: row });

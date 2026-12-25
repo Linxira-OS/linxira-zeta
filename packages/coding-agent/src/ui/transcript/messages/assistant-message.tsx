@@ -578,14 +578,8 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			at={() => reply()?.answer.timestamp}
 			actions={() => {
 				const at = reply()?.answer.timestamp;
-				return usage() && answered() && at !== undefined && !rewound() && actions()
-					? {
-							hold: turnHoldEntries("assistant", {
-								id: "copy-answer",
-								label: "Copy reply",
-								icon: "copy",
-							}),
-						}
+				return usage() && answered() && at !== undefined && !rewound() && actions() && flag(model.finalized, false)
+					? { hold: turnHoldEntries("assistant") }
 					: undefined;
 			}}
 			term={() => ({ thinkingDots: thinkingDots() })}
@@ -661,9 +655,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 								actions={{ click: "copy-answer" }}
 							/>
 						)}
-						{controls && <row key="lead" grow={1} />}
 						{line.text !== "" && <text key="text" spans={[{ s: "dim", t: line.text }]} />}
-						{controls && <row key="tail" grow={1} />}
 						{controls && (
 							<icon
 								key="fork"

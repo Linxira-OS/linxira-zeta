@@ -219,34 +219,31 @@ function turnUsageRows(cx: PaintContext, node: UiNode): Block {
 	if (copyGlyph === "" && forkGlyph === "" && metrics === "") return { rows: [] };
 	const paddingX = terminalPaddingX();
 	const inner = Math.max(1, cx.width - paddingX * 2);
-	const leadText = copyGlyph === "" ? "" : cx.theme.fg("text", copyGlyph);
-	const tailText = forkGlyph === "" ? "" : cx.theme.fg("text", forkGlyph);
+	const paintGlyph = (child: UiNode | undefined, glyph: string): string => {
+		if (glyph === "") return "";
+		const painted = cx.theme.fg("text", glyph);
+		return child !== undefined && cx.hovered(child) ? cx.theme.bgFill("selectedBg", painted) : painted;
+	};
+	const leadText = paintGlyph(copy, copyGlyph);
+	const tailText = paintGlyph(fork, forkGlyph);
 	const leadWidth = visibleWidth(leadText);
 	const tailWidth = visibleWidth(tailText);
-	const leadGap = leadText === "" ? 0 : 1;
-	const tailGap = tailText === "" ? 0 : 1;
-	const room = Math.max(0, inner - leadWidth - leadGap - tailWidth - tailGap);
+	const gaps = (leadText === "" ? 0 : 1) + (tailText === "" ? 0 : 1);
+	const room = Math.max(0, inner - leadWidth - tailWidth - gaps);
 	const body = metrics === "" ? "" : truncate(metrics, room, "");
-	// The metrics sit centered in the room the glyphs leave.
-	const slack = Math.max(0, room - visibleWidth(body));
-	const before = leadGap + Math.floor(slack / 2);
-	const after = tailGap + (slack - Math.floor(slack / 2));
-	const row = padTo(
-		`${" ".repeat(paddingX)}${leadText}${" ".repeat(before)}${cx.theme.fg("dim", body)}${" ".repeat(after)}${tailText}`,
-		cx.width,
-	);
+	const parts = [leadText, body === "" ? "" : cx.theme.fg("dim", body), tailText].filter(part => part !== "");
+	// One compact run: Copy, then the metrics, then Fork. No space-between:
+	// a full-width row left a dead gap between the numbers and either glyph.
+	const row = padTo(`${" ".repeat(paddingX)}${parts.join(" ")}`, cx.width);
 	const hits: Hit[] = [];
-	if (copy !== undefined && leadText !== "")
-		hits.push({ row: 0, col: paddingX, width: leadWidth, height: 1, node: copy, act: "copy-answer" });
+	let col = paddingX;
+	if (copy !== undefined && leadText !== "") {
+		hits.push({ row: 0, col, width: leadWidth, height: 1, node: copy, act: "copy-answer" });
+		col += leadWidth + 1;
+	}
+	if (body !== "") col += visibleWidth(cx.theme.fg("dim", body)) + 1;
 	if (fork !== undefined && tailText !== "")
-		hits.push({
-			row: 0,
-			col: paddingX + inner - tailWidth,
-			width: tailWidth,
-			height: 1,
-			node: fork,
-			act: "fork-turn",
-		});
+		hits.push({ row: 0, col, width: tailWidth, height: 1, node: fork, act: "fork-turn" });
 	return { rows: [row], ...(hits.length > 0 ? { hits } : {}) };
 }
 

@@ -102,6 +102,9 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 	const gap = content - visibleWidth(title) - visibleWidth(hint);
 	const rows = ["", `${pad}${hint && gap >= 2 ? `${title}${" ".repeat(gap)}${hint}` : title}`];
 	const hits: Hit[] = [];
+	// The existing "Subagents · N running" header is the page entry: no extra
+	// button, just a hit on the words that are already drawn.
+	if (model.onHub) hits.push({ row: 1, col: 0, width: cx.width, height: 1, node, act: "subagents.hub" });
 	const shown = entries.slice(0, layout.items);
 	const live = preview && shown.some(entry => entry.call?.live && entry.call.startedAt !== undefined);
 	const now = live ? cx.now() : 0;

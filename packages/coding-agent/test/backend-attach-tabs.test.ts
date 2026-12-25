@@ -4,6 +4,7 @@
  * close only the view, and recover missing sessions/conflicting revisions.
  */
 import { describe, expect, it } from "bun:test";
+import { tmpdir } from "node:os";
 import { BackendTabsController, type BackendTabsHost } from "../src/backend/attach-tabs";
 import {
 	BackendHttpError,
@@ -28,6 +29,8 @@ class FakeBackend {
 	readonly calls: string[] = [];
 	missing = new Set<string>();
 	conflictOnNextPatch = false;
+	newSessionSeq = 0;
+	failNewSession = false;
 
 	addSession(id: string, cwd = "/work/repo", title = `title ${id}`, running = false): void {
 		this.sessions.set(id, { cwd, title, running });
@@ -203,6 +206,16 @@ function createHarness(initialSession = "current"): Harness {
 			reattached.push(sessionId);
 			current.id = sessionId;
 		},
+		newSession: async cwd => {
+			if (backend.failNewSession && cwd === undefined) throw new Error("the current cwd is unavailable");
+			const id = `new-${++backend.newSessionSeq}`;
+			const target = cwd ?? backend.sessions.get(current.id)?.cwd ?? "/work/current";
+			backend.addSession(id, target, `title ${id}`, true);
+			backend.calls.push(`newSession:${target}`);
+			current.id = id;
+			reattached.push(id);
+			return id;
+		},
 		showSessionSelector: () => {
 			selector.opens += 1;
 		},
@@ -283,9 +296,28 @@ describe("BackendTabsController", () => {
 		expect(h.backend.calls).toContain("deleteTab:tab-s2");
 		expect(h.backend.calls).not.toContain("stop");
 
-		// Closing the active tab moves the view to the surviving tab.
+		// Closing the active last tab starts a fresh conversation at the same cwd;
+		// the closed session keeps running and the strip never falls to zero tabs.
 		await h.controller.closeTab("tab-s1");
-		expect(h.backend.tabs).toEqual([]);
+		expect(h.backend.tabs.map(tab => tab.sessionId)).toEqual(["new-1"]);
+		expect(h.backend.tabs[0]!.cwd).toBe("/work/repo");
+		expect(h.backend.calls).toContain("newSession:/work/repo");
+		expect(h.backend.sessions.has("s1")).toBe(true);
+		expect(h.backend.running.has("s1")).toBe(true);
+	});
+
+	it("falls back to the temp directory when the closed tab's cwd is unusable", async () => {
+		const h = createHarness("s1");
+		h.backend.addSession("s1", "/work/repo", "One", true);
+		h.backend.seedTab("s1");
+		await h.controller.bootstrap();
+		h.backend.failNewSession = true;
+
+		await h.controller.closeTab("tab-s1");
+
+		expect(h.backend.calls).toContain(`newSession:${tmpdir()}`);
+		expect(h.backend.tabs.map(tab => tab.sessionId)).toEqual(["new-1"]);
+		expect(h.backend.tabs[0]!.cwd).toBe(tmpdir());
 		expect(h.backend.sessions.has("s1")).toBe(true);
 		expect(h.backend.running.has("s1")).toBe(true);
 	});
