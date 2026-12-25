@@ -14,6 +14,7 @@ import type { NetworkInterfaceInfo } from "node:os";
 import { networkInterfaces } from "node:os";
 import { QrCode } from "@linxiraos/pi-tui/chrome/qrcode";
 import type { WebConfigData } from "../config/web-config";
+import { normalizeSpkiFingerprint } from "../remote/fingerprint";
 
 /**
  * Fragment parameter carrying the one-time pairing **code**.
@@ -23,6 +24,14 @@ import type { WebConfigData } from "../config/web-config";
  * machine token never appears in a URL.
  */
 export const PAIRING_CODE_FRAGMENT_KEY = "zeta-pair";
+
+/**
+ * Fragment parameter carrying the serve endpoint's TLS SPKI fingerprint
+ * (ADR-0201 S2). It is observation/pinning metadata, never a secret: the
+ * phone may compare it with the value printed by the settings panel and can
+ * send it back with `POST /api/v1/pair` so the server refuses a substitution.
+ */
+export const PAIRING_FINGERPRINT_FRAGMENT_KEY = "zeta-fingerprint";
 
 /**
  * Legacy fragment key that carried the machine token. It is still **parsed** so
@@ -61,15 +70,26 @@ export interface ParsedPairingPayload {
 	token?: string;
 	/** One-time pairing code from a current link. */
 	code?: string;
+	/** Canonical endpoint pin carried by the link, when it was valid. */
+	endpointFingerprint?: string;
 }
 
 /**
- * Build the payload a phone scans: origin + one-time code in the fragment.
+ * Build the payload a phone scans: origin + one-time code in the fragment,
+ * plus the serve endpoint's TLS fingerprint when one is available (ADR-0201 S2).
  *
  * The fragment is never sent to the server and never lands in proxy logs. A
  * folded/normalized code is rejected because the code is compared verbatim.
  */
-export function buildPairPayload({ url, code }: { url: string; code: string }): string {
+export function buildPairPayload({
+	url,
+	code,
+	endpointFingerprint,
+}: {
+	url: string;
+	code: string;
+	endpointFingerprint?: string | null;
+}): string {
 	const trimmed = code.trim();
 	if (trimmed === "") throw new Error("Cannot build a pairing payload without a pairing code");
 	let base: URL;
@@ -83,7 +103,12 @@ export function buildPairPayload({ url, code }: { url: string; code: string }): 
 	}
 	base.hash = "";
 	base.search = "";
-	return `${base.origin}${base.pathname.replace(/\/+$/, "")}/#${PAIRING_CODE_FRAGMENT_KEY}=${encodeURIComponent(trimmed)}`;
+	const rawFingerprint = (endpointFingerprint ?? "").trim();
+	const fingerprint = rawFingerprint === "" ? undefined : normalizeSpkiFingerprint(rawFingerprint);
+	const fragment = `${PAIRING_CODE_FRAGMENT_KEY}=${encodeURIComponent(trimmed)}${
+		fingerprint === undefined ? "" : `&${PAIRING_FINGERPRINT_FRAGMENT_KEY}=${encodeURIComponent(fingerprint)}`
+	}`;
+	return `${base.origin}${base.pathname.replace(/\/+$/, "")}/#${fragment}`;
 }
 
 /** Inverse of {@link buildPairingPayload}; `null` for anything else. */
@@ -99,11 +124,23 @@ export function parsePairingPayload(payload: string): ParsedPairingPayload | nul
 	const code = fragment.get(PAIRING_CODE_FRAGMENT_KEY)?.trim() ?? "";
 	const token = fragment.get(PAIRING_FRAGMENT_KEY)?.trim() ?? "";
 	if (code === "" && token === "") return null;
+	const rawFingerprint = fragment.get(PAIRING_FINGERPRINT_FRAGMENT_KEY)?.trim() ?? "";
+	let endpointFingerprint: string | undefined;
+	if (rawFingerprint !== "") {
+		try {
+			endpointFingerprint = normalizeSpkiFingerprint(rawFingerprint);
+		} catch {
+			// A tampered/invalid pin is ignored; the pairing panel uses the
+			// server-computed value, and the server re-checks a supplied pin.
+			endpointFingerprint = undefined;
+		}
+	}
 	const url = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
 	return {
 		url,
 		...(code !== "" ? { code } : {}),
 		...(token !== "" ? { token } : {}),
+		...(endpointFingerprint !== undefined ? { endpointFingerprint } : {}),
 	};
 }
 

@@ -41,6 +41,7 @@ import {
 	checkBrowserAccess,
 	credentialAllows,
 	getRemoteAuthLimiter,
+	hasProxyForwardingHeaders,
 	isGenuinelyLocalRequest,
 	isRemoteModeActive,
 	rateLimitedRemoteResponse,
@@ -48,6 +49,8 @@ import {
 	type RemoteCredential,
 } from "../web-gateway/remote-access";
 import { bindingAllows, parseBinding, type DeviceBinding, type RequestTarget } from "../auth/binding";
+import { resolveServeEndpointIdentity } from "../auth/endpoint-identity";
+import { normalizeSpkiFingerprint } from "../../remote/fingerprint";
 import { workspaceOfSessionResolver } from "../web-gateway/binding-guard";
 import { classifyOperation, scopeSatisfies } from "../web-gateway/scope";
 import { sessionStore, type LiveSession } from "../auth/session-store";
@@ -365,6 +368,7 @@ export class PagesHost {
 		}
 		const local = isGenuinelyLocalRequest(req, remoteAddr);
 		const isPair = url.pathname === "/api/v1/pair" && req.method === "POST";
+		let credential: RemoteCredential | null = null;
 		// Pairing is the one route reachable with a pairing code alone: the code is
 		// a single-use, 60-second, rate-limited presence credential, and the code
 		// path cannot mint anything wider than a normal device. Every other route
@@ -379,7 +383,7 @@ export class PagesHost {
 			if (!isAllowedRequestOrigin(req.headers.get("origin"), req.url, access.genuinelyLocal)) {
 				return json({ error: "forbidden" }, 403);
 			}
-			const credential = access.credential;
+			credential = access.credential;
 			if (credential !== null) {
 				const operation = classifyOperation(url.pathname, req.method);
 				const scopes =
@@ -392,7 +396,7 @@ export class PagesHost {
 		// 2FA gates `/api/v1/command` (the twelve-hour write window). Pairing is
 		// deliberately not gated here: the code is the presence proof, and a fresh
 		// device still has to pass 2FA for every write afterwards.
-		const twoFactorDenial = await guardPagesTwoFactor(req, remoteAddr, url.pathname);
+		const twoFactorDenial = await guardPagesTwoFactor(req, remoteAddr, url.pathname, credential);
 		if (twoFactorDenial) return twoFactorDenial;
 		const context: PagesHostContext = {
 			origin: req.headers.get("origin") ?? undefined,
@@ -442,6 +446,14 @@ export class PagesHost {
 		// binding must be a 400 that leaves the one-time code usable, not a
 		// silent burn of the operator's code.
 		const deviceRequest = this.#deviceRequest(body, req);
+		// A client may return the pin it read from the QR fragment. It is not a
+		// secret; comparing it against the live listener keeps a tampered link
+		// from recording a substitute endpoint identity with the device.
+		const claimedFingerprint = this.#claimedEndpointFingerprint(body);
+		const endpointIdentity = await resolveServeEndpointIdentity({
+			config: (await WebConfig.load()).getData(),
+			forwarded: hasProxyForwardingHeaders(req),
+		});
 		const rawCode = body !== null && typeof body === "object" && "code" in body ? body.code : undefined;
 		const code = typeof rawCode === "string" ? rawCode : "";
 		const expected = this.#pairing.code;
@@ -459,14 +471,28 @@ export class PagesHost {
 			if (afterFailure.blocked) return rateLimitedRemoteResponse(afterFailure.retryAfterSeconds);
 			return json({ error: "unauthenticated" }, 401);
 		}
+		// A supplied pin must match the live endpoint before the code is spent:
+		// a mismatch is a refusal, not a reason to make the operator re-pair.
+		if (claimedFingerprint !== undefined) {
+			if (endpointIdentity.fingerprint === null) {
+				return json({ error: "endpoint_fingerprint_unavailable", reason: endpointIdentity.reason }, 409);
+			}
+			if (claimedFingerprint !== endpointIdentity.fingerprint) {
+				return json({ error: "endpoint_fingerprint_mismatch" }, 409);
+			}
+		}
 		limiter.clear(limiterKey);
 		if (!this.#pairingReusable) this.#pairing.used = true;
 		// Pairing is what turns "this phone knows the QR secret" into "this phone
 		// has its own revocable credential". The plaintext token leaves only in
-		// this response; the registry keeps its hash.
+		// this response; the registry keeps its hash. The endpoint pin is recorded
+		// with the device so the inventory can show what it paired to.
 		let issued: { device: PublicDevice; token: string };
 		try {
-			issued = await deviceRegistry().issue(deviceRequest);
+			issued = await deviceRegistry().issue({
+				...deviceRequest,
+				...(endpointIdentity.fingerprint !== null ? { endpointFingerprint: endpointIdentity.fingerprint } : {}),
+			});
 		} catch (error) {
 			logger.warn("Device registration failed during pairing", {
 				error: error instanceof Error ? error.message : String(error),
@@ -528,6 +554,32 @@ export class PagesHost {
 			...(machineId !== undefined ? { machineId } : {}),
 			...(binding !== undefined ? { binding } : {}),
 		};
+	}
+
+	/**
+	 * Read the optional endpoint pin a pairing client returns. Accepted inside
+	 * the `device` block or at the top level; a malformed value is a 400 before
+	 * the one-time code is spent.
+	 */
+	#claimedEndpointFingerprint(body: unknown): string | undefined {
+		if (body === null || typeof body !== "object") return undefined;
+		const record = body as Record<string, unknown>;
+		const device = record.device;
+		const raw =
+			device !== null && typeof device === "object" && "endpointFingerprint" in device
+				? device.endpointFingerprint
+				: "endpointFingerprint" in record
+					? record.endpointFingerprint
+					: undefined;
+		if (raw === undefined) return undefined;
+		if (typeof raw !== "string" || raw.trim() === "") {
+			throw new PairingInputError("endpoint_fingerprint_invalid");
+		}
+		try {
+			return normalizeSpkiFingerprint(raw);
+		} catch {
+			throw new PairingInputError("endpoint_fingerprint_invalid");
+		}
 	}
 
 	async #createSession(deviceId?: string, binding?: DeviceBinding): Promise<[string, LiveSession]> {

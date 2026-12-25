@@ -185,17 +185,21 @@ Per-device credentials live on the gateway surface (see
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `GET /api/remote/devices` | remote-access gate | `{devices, currentDeviceId, legacyTokenActive}` — never a token or hash |
+| `GET /api/remote/devices` | remote-access gate | `{devices, currentDeviceId, legacyTokenActive}` — never a token or hash; rows carry `twoFactor` and an optional `endpointFingerprint` |
 | `DELETE /api/remote/devices/:id` | gate + `write` scope | Revoke one device (idempotent; 404 for an unknown id) |
 | `POST /api/remote/devices/revoke-all` | gate + `write` scope | `{keepCurrent?: boolean}` — revoke every device, optionally sparing the caller |
+| `PUT /api/remote/devices/:id/two-factor` | gate + `write` scope + local/10-min step-up | `{policy: "inherit" or "required"}` — per-device 2FA opt-in; no `off` |
 
 Two-factor (TOTP) guards remote device access (never IM credentials). Once
 enrollment exists and `required` is true, **every gateway write route** is
 covered by the 12-hour write window, with the stricter 10-minute step-up kept
 for device/token lifecycle and `/api/remote/pairing`; verify, pairing and other
 credential-self routes are exempt because they obtain the grant, and a
-genuinely local caller is never challenged. Pages `/api/v1/command` (plus
-artifact/memory writes) keeps the same write gate.
+genuinely local caller is never challenged. A device whose own policy is
+`required` gets the same gate even while the global `required` flag is off; a
+required device with no enrolled secret answers
+`403 {error: "two_factor_required", reason: "not_enrolled"}` instead of passing.
+Pages `/api/v1/command` (plus artifact/memory writes) keeps the same write gate.
 
 | Route | Auth | Purpose |
 |---|---|---|
@@ -269,8 +273,16 @@ resume / stop / send sample message / spawn demo worker). Demo mode never calls
 `zetacode serve` prints the single-use pairing code (60 s TTL) and Settings
 shows the same code beside its QR (`#zeta-pair=<code>`); set
 `ZETA_STUDIO_PAIRING_CODE` to pin it for scripted runs.
-`GET /api/remote/pairing` returns `{url, code, expiresAt, payload, svg}` and
-never the machine token. Bodies are capped at
+`GET /api/remote/pairing` returns
+`{url, code, expiresAt, payload, svg, endpointFingerprint, endpointFingerprintReason}`
+and never the machine token. When the listener terminates TLS itself the payload
+fragment also carries `zeta-fingerprint=sha256:<64 hex>` (the certificate SPKI);
+plain HTTP answers `no_tls`, a forwarded (proxy/tunnel-terminated) request
+answers `proxy_unverified`, and an unreadable certificate answers
+`certificate_unreadable`. Only the certificate is read — the private key is
+never parsed or returned — and a phone may send the pin back as
+`device.endpointFingerprint` on `POST /api/v1/pair`; a mismatch is a `409`
+before the pairing code is spent. Bodies are capped at
 1 MiB, one session may hold eight commands in flight, and a genuinely local
 peer must send a loopback `Origin` (a peer that already presented a token or
 device token proved possession of a secret, so the loopback-only Origin

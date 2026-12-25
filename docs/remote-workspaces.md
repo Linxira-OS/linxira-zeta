@@ -354,12 +354,14 @@ zetacode remote add edge --kind serve --host edge.example --remote-port 443 \
 
 SSH authentication is the default access boundary for a Remote SSH endpoint:
 **SSH endpoints do not require an extra Zeta TOTP**. Existing direct LAN,
-public, and reverse-proxy serve access rules (token/TLS/TOTP) are unchanged;
-per-endpoint/device 2FA policy and QR/device-key pairing are follow-up work
-(see [ADR-0195](../document/adr/0195-remote-ssh-managed-tunnel-and-host-registry.md)).
-The phone key is a device key, not an IP allowlist: pairing must authorize a
-device public key and pin the host key, never transfer a reusable private key
-through a QR code.
+public, and reverse-proxy serve access rules (token/TLS/TOTP) are unchanged.
+ADR-0201 S2 ships the token-based pairing base with the serve endpoint's TLS
+SPKI pin in the pairing display/record and the per-device `inherit | required`
+2FA policy described below; a phone-generated public key and SSH host-key
+pinning remain later hardening steps, not prerequisites for today's pairing.
+The phone key is a device key, not an IP allowlist: a future binding must
+authorize a device public key, never transfer a reusable private key through a
+QR code.
 
 In Zeta Terminal (MyGo), open **Remote SSH** from the command palette, the
 menu, or the add panel; it lists `zetacode remote list --json` and opens a
@@ -430,6 +432,15 @@ It is never used for binding.
 
 Settings → 身份与设备 → **配对** prints a **one-time pairing code** (60 s,
 single-use) and a QR that carries it: `https://<reachable host>:<port>/#zeta-pair=<code>`.
+When the listener terminates TLS itself, the QR and the response also carry the
+serve endpoint's certificate SPKI pin:
+`#zeta-pair=<code>&zeta-fingerprint=sha256:<64 hex>`. The response exposes
+`endpointFingerprint` and `endpointFingerprintReason`; a plaintext listener
+answers `no_tls`, a forwarded (proxy/tunnel-terminated) request answers
+`proxy_unverified`, and an unreadable certificate answers
+`certificate_unreadable`. Only the certificate is read: the private key never
+leaves its configured path, never appears in a token/payload, and pairing works
+without a pin.
 The QR is rendered with the dependency-free encoder. The machine token never
 appears in a URL, a QR, or a response. Scanning it opens a browser surface for the
 gateway; while the Web UI's development is deferred, the web port answers the
@@ -438,6 +449,12 @@ The token is stored in `localStorage` and removed from the address bar before
 the first API call.
 The QR is only shown to a genuinely local caller, or to a `write` credential
 with a verification from the last ten minutes; the response is `no-store`.
+A client may return the pin it saw with `POST /api/v1/pair` as
+`device.endpointFingerprint` (or a top-level `endpointFingerprint`). The server
+compares it with the live listener **before** spending the code: a mismatch
+answers `409 endpoint_fingerprint_mismatch`, and a supplied pin on an endpoint
+with no TLS identity answers `409 endpoint_fingerprint_unavailable`. The live
+pin is recorded with the issued device even when the client omits it.
 
 - **Rotate token** mints a new 32-byte token, writes it to `web.yml`, and
   records the old one's SHA-256 in `remote.revokedTokens`. The old token is
@@ -504,19 +521,23 @@ Pairing therefore also mints a **device token** — `zdt_` plus 32 random bytes 
 which identifies one phone, browser or app and is revoked on its own.
 
 - **Issued once** by `POST /api/v1/pair` (`{code, device?: {label?, platform?,
-  machineId?}}` → `{csrf, expiresAt, device: {id, token, label, platform,
-  scopes}}`). The plaintext token appears in that response only; the file keeps
-  its SHA-256.
+  machineId?, endpointFingerprint?}}` → `{csrf, expiresAt, device: {id, token?,
+  label, platform, scopes, twoFactor, endpointFingerprint?}}`). The plaintext
+  token appears in that response only; the file keeps its SHA-256.
 - **Storage**: `<agentDir>/auth/devices.json`, mode `0600`, written atomically
   under the config file lock. Missing file = no devices (an upgrade changes
   nothing); a corrupt file fails closed for device tokens while loopback and the
   machine token keep working, so the operator can always re-pair.
+  `twoFactor` and `endpointFingerprint` are optional fields; `inherit` and an
+  absent pin are omitted from the JSON, so old files and new readers agree.
 - **Accepted** wherever `remote.token` is: `Authorization: Bearer zdt_…` or
   `X-Zeta-Token: zdt_…`. Loopback callers still need no credential at all.
 - **Listed**: `GET /api/remote/devices` →
-  `{devices: [{id, label, platform, scopes, createdAt, lastSeenAt, revokedAt}],
-  currentDeviceId, legacyTokenActive}`. No token or hash is ever returned;
-  `currentDeviceId` is the caller's own row (`null` for loopback / machine token).
+  `{devices: [{id, label, platform, scopes, twoFactor, endpointFingerprint?,
+  createdAt, lastSeenAt, revokedAt}], currentDeviceId, legacyTokenActive}`.
+  No token or hash is ever returned; `currentDeviceId` is the caller's own row
+  (`null` for loopback / machine token). `endpointFingerprint` is the canonical
+  `sha256:<64 hex>` recorded at pairing when the endpoint terminated TLS itself.
 - **Revoked**: `DELETE /api/remote/devices/:id` (idempotent; unknown id = 404;
   self-revocation allowed) and `POST /api/remote/devices/revoke-all`
   (`{keepCurrent?: boolean}`, default `false`). Revocation rejects that token
@@ -528,6 +549,37 @@ which identifies one phone, browser or app and is revoked on its own.
 - **Rotation is separate**: rotating `remote.token` does not revoke devices. The
   rotate response reports `devicesStillActive` so a settings panel can say
   "旋转不会让已配对设备下线".
+
+#### Per-device two-factor policy
+
+Each device carries `twoFactor: "inherit" | "required"` (default `inherit`;
+there is deliberately no `off`). `inherit` uses the machine-wide policy;
+`required` demands a TOTP grant for this device even when the global policy is
+off, so a phone or an admin browser can tighten its own gate without turning
+2FA on for every paired client.
+
+- **Read**: the policy is part of the `GET /api/remote/devices` projection and
+  the terminal settings client (`RuntimeSettingsClient.devices()`), together
+  with the recorded `endpointFingerprint`.
+- **Write**: `PUT /api/remote/devices/:id/two-factor`, body `{policy:
+  "inherit" | "required"}`, answers `{ok, updated, device}`. It needs `write`
+  scope **and** the machine itself or a fresh ten-minute TOTP step-up; a remote
+  caller with no enrolled secret gets `403 local_required`, because there is no
+  factor to approve with. Changing the policy in either direction uses the same
+  approval.
+- **Gate**: every write route that already consults the global gate
+  (`twoFactorWriteDenial`/`twoFactorStepUpDenial`, including
+  `/api/v1/command`, device/token lifecycle and pairing) resolves the calling
+  device first. `inherit` keeps today's behavior exactly; `required` adds the
+  grant requirement even when the global `required` flag is false. Legacy
+  `remote.token`, an unbound device and a genuinely local caller keep their
+  existing behavior.
+- **Fail closed**: if a device is `required` but the account has no enrolled
+  secret, its writes are refused with `403 {error: "two_factor_required",
+  reason: "not_enrolled", retryable: false}` instead of silently passing. The
+  local operator can enroll a secret or set the device back to `inherit`.
+- **Storage**: the optional field lives in `devices.json`; `inherit` is omitted,
+  so the file stays backward-compatible and no migration runs.
 
 #### Two-factor (TOTP)
 
@@ -552,9 +604,12 @@ token, not instead of it:
 - **Gates**: when `required` is true, remote `write` requests need a verify from
   the last 12 hours; revoking a device, rotating/revoking `remote.token`, adding
   a device (pairing), disabling 2FA and regenerating recovery codes need a
-  verify from the last 10 minutes. A genuinely local caller (loopback, no proxy
-  forwarding headers) is never challenged, so losing a phone cannot lock the
-  operator out of the machine. Reads stay open so the UI can ask for a code.
+  verify from the last 10 minutes. A device whose own policy is `required` gets
+  the same grant requirement even while the global flag is off (see
+  [Per-device two-factor policy](#per-device-two-factor-policy)). A genuinely
+  local caller (loopback, no proxy forwarding headers) is never challenged, so
+  losing a phone cannot lock the operator out of the machine. Reads stay open so
+  the UI can ask for a code.
 - **Enrollment is local-only (or from a recently verified write device)**: a
   stolen remote token must not install an attacker-controlled second factor.
 - **Migration**: optional. Existing device tokens keep working until the policy

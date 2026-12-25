@@ -26,6 +26,7 @@ import * as path from "node:path";
 import { getAgentDir, logger } from "@linxiraos/pi-utils";
 import { withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { type } from "@linxiraos/zeta-schema";
+import { normalizeSpkiFingerprint } from "../../remote/fingerprint";
 import { parseBinding, type DeviceBinding } from "./binding";
 
 /** Prefix that identifies a device token (and keeps it out of legacy-token parsing). */
@@ -51,6 +52,15 @@ export type DevicePlatform = "android" | "ios" | "web" | "desktop" | "tui" | "un
 /** `read` = bootstrap/query/events, `write` = commands + device management. */
 export type DeviceScope = "read" | "write";
 
+/**
+ * Per-device two-factor policy (ADR-0201 S2).
+ *
+ * `inherit` follows the machine-wide `required` policy; `required` demands a
+ * TOTP grant for this device even when the global policy is off. There is
+ * deliberately no `off`: a device may tighten the gate, never weaken it.
+ */
+export type DeviceTwoFactorPolicy = "inherit" | "required";
+
 /** One stored device. `tokenHash` never leaves the module. */
 export interface DeviceRecord {
 	readonly id: string;
@@ -60,6 +70,10 @@ export interface DeviceRecord {
 	/** Optional binding scope (one conversation/workspace) enforced by the host. */
 	binding?: DeviceBinding;
 	scopes: DeviceScope[];
+	/** Defaults to `inherit`; a missing field in an old file parses as inherit. */
+	twoFactor: DeviceTwoFactorPolicy;
+	/** TLS SPKI of the serve endpoint this device paired to (optional). */
+	endpointFingerprint?: string;
 	tokenHash: string;
 	createdAt: string;
 	lastSeenAt: string | null;
@@ -75,6 +89,8 @@ export interface PublicDevice {
 	readonly platform: DevicePlatform;
 	readonly binding: DeviceBinding | null;
 	readonly scopes: DeviceScope[];
+	readonly twoFactor: DeviceTwoFactorPolicy;
+	readonly endpointFingerprint?: string;
 	readonly createdAt: string;
 	readonly lastSeenAt: string | null;
 	readonly revokedAt: string | null;
@@ -97,6 +113,10 @@ export interface IssueDeviceInput {
 	machineId?: string;
 	binding?: DeviceBinding;
 	scopes?: DeviceScope[];
+	/** Defaults to `inherit`; `required` can only be set by a local/step-up caller. */
+	twoFactor?: DeviceTwoFactorPolicy;
+	/** Canonicalized with the S1 `remote/fingerprint.ts` rules. */
+	endpointFingerprint?: string;
 }
 
 export interface IssuedDevice {
@@ -122,6 +142,13 @@ const PLATFORMS: Record<DevicePlatform, true> = {
 };
 
 const SCOPES: Record<DeviceScope, true> = { read: true, write: true };
+
+const TWO_FACTOR_POLICIES: Record<DeviceTwoFactorPolicy, true> = { inherit: true, required: true };
+
+/** Whether a value is a persisted per-device two-factor policy. */
+export function isDeviceTwoFactorPolicy(value: unknown): value is DeviceTwoFactorPolicy {
+	return typeof value === "string" && value in TWO_FACTOR_POLICIES;
+}
 
 /** Default label per platform, used when the client sends none. */
 const DEFAULT_LABELS: Record<DevicePlatform, string> = {
@@ -202,6 +229,8 @@ export function publicDevice(record: DeviceRecord): PublicDevice {
 		platform: record.platform,
 		binding: record.binding ?? null,
 		scopes: [...record.scopes],
+		twoFactor: record.twoFactor === "required" ? "required" : "inherit",
+		...(record.endpointFingerprint !== undefined ? { endpointFingerprint: record.endpointFingerprint } : {}),
 		createdAt: record.createdAt,
 		lastSeenAt: record.lastSeenAt,
 		revokedAt: record.revokedAt,
@@ -219,6 +248,8 @@ const deviceRecordSchema = type({
 	"machineId?": "string",
 	"binding?": { "sessionId?": "string", "workspaceId?": "string" },
 	"scopes?": "string[]",
+	"twoFactor?": "'inherit' | 'required'",
+	"endpointFingerprint?": "string",
 	tokenHash: "string",
 	"createdAt?": "string",
 	"lastSeenAt?": "string | null",
@@ -240,6 +271,21 @@ function bindingField(raw: unknown): { binding?: DeviceBinding } {
 	const parsed = parseBinding(raw);
 	if (!parsed.ok) throw new Error("invalid_binding");
 	return parsed.binding !== undefined ? { binding: parsed.binding } : {};
+}
+
+/**
+ * Stored endpoint pin. It is display/pairing metadata, not an access
+ * restriction: a damaged value is dropped instead of revoking a working
+ * device, and every fresh pairing request is compared against the live
+ * endpoint fingerprint before it is recorded.
+ */
+function endpointFingerprintField(raw: string | undefined): { endpointFingerprint?: string } {
+	if (raw === undefined || raw.trim() === "") return {};
+	try {
+		return { endpointFingerprint: normalizeSpkiFingerprint(raw) };
+	} catch {
+		return {};
+	}
 }
 
 /** Defensive parse of one stored record; `null` for anything malformed. */
@@ -268,6 +314,11 @@ function parseRecord(raw: unknown): DeviceRecord | null {
 		...bindingFieldValue,
 		// Missing scopes retain the legacy default; explicit empty grants deny all.
 		scopes: parsed.scopes !== undefined ? [...new Set(scopes)] : ["read", "write"],
+		// A missing policy is the documented `inherit` default; the schema has
+		// already rejected any value outside the two allowed ones, so a damaged
+		// policy drops the record rather than silently weakening it.
+		twoFactor: parsed.twoFactor === "required" ? "required" : "inherit",
+		...endpointFingerprintField(parsed.endpointFingerprint),
 		tokenHash,
 		createdAt: parsed.createdAt ?? new Date(0).toISOString(),
 		lastSeenAt: parsed.lastSeenAt ?? null,
@@ -296,6 +347,13 @@ function prune(devices: DeviceRecord[]): DeviceRecord[] {
 		.sort((a, b) => (a.revokedAt ?? "").localeCompare(b.revokedAt ?? ""));
 	const keep = revoked.slice(Math.max(0, revoked.length - MAX_REVOKED_DEVICES));
 	return [...active, ...keep];
+}
+
+/** A record as written to disk: `inherit` stays implicit so old files round-trip. */
+function storedRecord(record: DeviceRecord): Omit<DeviceRecord, "twoFactor"> & { twoFactor?: DeviceTwoFactorPolicy } {
+	if (record.twoFactor === "required") return record;
+	const { twoFactor: _twoFactor, ...rest } = record;
+	return rest;
 }
 
 /**
@@ -393,6 +451,11 @@ export class DeviceRegistry {
 				input.scopes !== undefined
 					? [...new Set(input.scopes.filter(scope => scope in SCOPES))]
 					: ["read", "write"],
+			// Only `required` is ever persisted; `inherit` is the absent-field default.
+			twoFactor: input.twoFactor === "required" ? "required" : "inherit",
+			...(input.endpointFingerprint !== undefined && input.endpointFingerprint.trim() !== ""
+				? { endpointFingerprint: normalizeSpkiFingerprint(input.endpointFingerprint) }
+				: {}),
 			tokenHash: hashDeviceToken(token),
 			createdAt: now.toISOString(),
 			lastSeenAt: now.toISOString(),
@@ -407,6 +470,30 @@ export class DeviceRegistry {
 		// window must not rewrite it.
 		this.#touchedAt.set(id, now.getTime());
 		return { device: publicDevice(record), token };
+	}
+
+	/**
+	 * Change one device's two-factor policy. Idempotent; revoked devices are
+	 * reported but not modified, since their token can never authenticate again.
+	 * The caller is responsible for the local/step-up approval (see
+	 * `handleDeviceTwoFactorPut`).
+	 */
+	async setTwoFactorPolicy(
+		id: string,
+		policy: DeviceTwoFactorPolicy,
+	): Promise<{ found: boolean; updated: boolean; device?: PublicDevice }> {
+		if (!isDeviceTwoFactorPolicy(policy)) throw new Error("invalid_two_factor_policy");
+		let result: { found: boolean; updated: boolean; device?: PublicDevice } = { found: false, updated: false };
+		await this.#mutate(file => {
+			const target = file.devices.find(entry => entry.id === id);
+			if (target === undefined) return false;
+			result = { found: true, updated: false, device: publicDevice(target) };
+			if (target.revokedAt !== null || target.twoFactor === policy) return false;
+			target.twoFactor = policy;
+			result = { found: true, updated: true, device: publicDevice(target) };
+			return true;
+		});
+		return result;
 	}
 
 	/**
@@ -529,16 +616,16 @@ export class DeviceRegistry {
 	async #write(file: DeviceFile): Promise<void> {
 		const dir = path.dirname(this.#filePath);
 		await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+		// `inherit` is the absent-field default, so old and new readers agree on
+		// the same JSON and an upgrade does not rewrite every record.
+		const devices = file.devices.map(storedRecord);
 		const tempPath = `${this.#filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
 		let removeTemp = false;
 		try {
 			const handle = await fs.open(tempPath, "wx", 0o600);
 			removeTemp = true;
 			try {
-				await handle.writeFile(
-					JSON.stringify({ version: DEVICES_SCHEMA_VERSION, devices: file.devices }, null, 2),
-					"utf8",
-				);
+				await handle.writeFile(JSON.stringify({ version: DEVICES_SCHEMA_VERSION, devices }, null, 2), "utf8");
 				await handle.sync();
 			} finally {
 				await handle.close();

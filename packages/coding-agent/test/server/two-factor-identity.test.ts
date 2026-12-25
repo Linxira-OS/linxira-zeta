@@ -48,6 +48,7 @@ function deviceRecord(binding: DeviceRecord["binding"], scopes: DeviceRecord["sc
 		platform: "web",
 		binding,
 		scopes,
+		twoFactor: "inherit",
 		tokenHash: "hash",
 		createdAt: new Date().toISOString(),
 		lastSeenAt: null,

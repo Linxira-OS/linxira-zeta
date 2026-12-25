@@ -1,6 +1,6 @@
 # 0201. Remote endpoints: device pairing, endpoint identity, and 2FA policy
 
-- **Status:** Proposed — S1 endpoint `kind`/fingerprint registry is implemented on main (`8900ab7c150`); S2 pairing/2FA policy still needs owner acceptance
+- **Status:** Proposed — S1 endpoint `kind`/fingerprint registry is implemented on main (`8900ab7c150`); S2 pairing/2FA policy is implemented on `feat/remote-auth-s2` after the owner accepted the conservative draft choices (2026-12-25); owner acceptance/merge of S2 is still pending
 - **Date:** 2026-12-25
 - **Deciders:** Design draft requested by the Zeta owner (2026-12-25); S1 is additive and does not decide the S2 policy
 - **Links:** [0195](0195-remote-ssh-managed-tunnel-and-host-registry.md), [0125](0125-zetacode-host-owns-sessions.md), [0139](0139-standalone-first-serve-optional.md), [0174](0174-liveness-safe-attach-and-cross-host-resume.md), [0180](0180-next-version-surface-and-unify-unify.md), [remote-host design](../remote-host-design.md), [remote workspaces](../../docs/remote-workspaces.md)
@@ -145,6 +145,45 @@ S1:
 Until those are accepted, S1 may be implemented and tested; S2 code must not
 silently choose a weaker or stronger default.
 
+### S2 owner direction and implementation evidence
+
+On 2026-12-25 the owner reviewed these choices and directed the draft's
+conservative options: keep the one-time-code + `zdt_` token pairing as the
+base; add the serve endpoint's TLS SPKI pin to the pairing display/record
+without requiring a phone-generated key or ever putting a private key in the
+QR; add only `inherit | required` per device (no opt-out) under the unchanged
+global default; and keep the inventory/policy in the existing Remote Access
+settings/devices surface. The ADR stays Proposed until the S2 branch is
+accepted and merged.
+
+Implementation evidence (`feat/remote-auth-s2`):
+
+- `server/auth/endpoint-identity.ts` reads the configured certificate (never
+  the private key), computes `sha256:<hex>` SPKI, and reports
+  `no_tls`/`proxy_unverified`/`certificate_unreadable` instead of inventing an
+  identity. `ZetaServer.start` records the listener's resolved TLS paths so
+  CLI/env TLS is covered as well as `remote.tls`.
+- `server/pairing.ts` adds the `zeta-fingerprint` fragment to the QR payload;
+  `GET /api/remote/pairing` returns `endpointFingerprint` and
+  `endpointFingerprintReason`; `POST /api/v1/pair` records the live pin and
+  refuses a supplied mismatch (409) before spending the one-time code.
+- `device-registry.ts` stores optional `endpointFingerprint` and
+  `twoFactor: "inherit" | "required"` (default inherit, omitted from JSON),
+  keeping old `devices.json` files readable without migration.
+- `two-factor-auth.ts` resolves the calling device in the write/step-up gates;
+  `required` adds the grant requirement while the global policy is off, and a
+  required device with no enrolled secret answers
+  `403 two_factor_required / not_enrolled`. Legacy machine tokens, local
+  callers and `inherit` devices keep their existing behavior.
+- `PUT /api/remote/devices/:id/two-factor` requires `write` scope plus the
+  machine or a fresh step-up; `modes/components/runtime-settings-client.ts`
+  exposes the policy and pin through the existing device list.
+- Focused tests: `remote-pairing-fingerprint`, `device-two-factor-policy`,
+  plus the existing `pages-host-auth`, `two-factor-gateway-writes`,
+  `two-factor-identity`, `gateway-auth-boundary`, `pages-step-up-policy`,
+  `remote-endpoints`, `remote-endpoint-filtering` and
+  `rpc-attachment-revocation` suites pass; package `bun check` passes.
+
 ## Consequences
 
 - SSH remote hosts keep working exactly as in ADR-0195; no extra TOTP is
@@ -158,9 +197,9 @@ silently choose a weaker or stronger default.
   not invalidate a device binding.
 - The Resume page keeps its read-only contract; delete/cleanup needs the S4
   surface before R1/R3-style behavior can be considered done.
-- A follow-up UI is required for device inventory and step-up policy; until
-  then the default policy is SSH trust for SSH and the existing serve gates
-  for direct HTTPS.
+- Device inventory and the per-device 2FA policy live in the existing Remote
+  Access settings/devices surface; a dedicated management page is still
+  required for destructive session actions and retention (S4).
 
 ## Alternatives
 
