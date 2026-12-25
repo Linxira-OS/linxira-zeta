@@ -1,6 +1,6 @@
 # 0203. RPC attach identity and revocation
 
-- **Status:** Proposed — additive attachment id/revocation slice in progress; owner acceptance of the close-code contract pending
+- **Status:** Proposed — additive attachment id/revocation implemented locally (merge `c0c6dce88ca`); owner acceptance of the close-code contract pending
 - **Date:** 2026-12-25
 - **Deciders:** Zeta owner (D2 request); implementation defaults delegated to the main agent
 - **Links:** [0174](0174-liveness-safe-attach-and-cross-host-resume.md), [0125](0125-zetacode-host-owns-sessions.md), [0200](0200-terminal-rail-agent-section.md), [0139](0139-standalone-first-serve-optional.md), [pi-rust D1 survey](../rust-kernel-investigation.md#6-d1-transportcontract-candidate-list-2026-12-25)
@@ -43,6 +43,18 @@ this is an additive extension, not a pi-style exclusive triple on every call.
    `ready` id is diagnostic/fencing data for this slice.
 5. **No TSP change.** This is the session RPC plane, not the terminal
    presentation contract; `packages/wire/src/tsp.ts` stays untouched.
+
+## Implementation status
+
+Implemented locally by the D2 slice (merge `c0c6dce88ca`): `rpc-attachments.ts` mints
+a per-attach id and registers the revoker; `ready` carries the optional
+`attachmentId`; `AgentSessionWrapper` disposal and fork move/revoke the
+attachments; `rpc-ws` releases its own record on normal close and closes
+revoked sockets with 4009 before unregistering. The attach client maps 4009 to
+one reattach, then stops, while ordinary transport closes keep the existing
+reconnect behavior. Focused tests: `rpc-attachment-revocation` (9) and the
+gateway attach roundtrip; `bun run check:ts` passes. The ADR remains Proposed
+until the owner accepts the 4009 close contract as a stable client surface.
 
 ## Consequences
 
