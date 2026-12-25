@@ -8,7 +8,8 @@
  *   stitched conversation.
  * - `session://<conversationId>` stitches every segment, oldest first.
  */
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -117,5 +118,26 @@ describe("session:// compaction segments", () => {
 
 		expect(content).toContain("segment 2/3");
 		expect(transcriptBody(content)).toContain(SEGMENT_PROMPTS[1]);
+	});
+
+	it("scans the conversation directory once across repeated reads", async () => {
+		const readdirs: string[] = [];
+		const realReaddir = nodeFs.promises.readdir;
+		const spy = spyOn(nodeFs.promises, "readdir").mockImplementation((async (target: nodeFs.PathLike) => {
+			readdirs.push(String(target));
+			return realReaddir(target, { withFileTypes: true });
+		}) as unknown as typeof nodeFs.promises.readdir);
+		try {
+			// One grep re-resolves the same URL several times; a header scan per
+			// resolution would re-read every segment header each time.
+			await readSession(`session://${conversation.conversationId}`);
+			await readSession(`session://${conversation.conversationId}`);
+			// An explicit segment id reads its own file without a chain walk.
+			await readSession(`session://${conversation.segments[1]!.id}`);
+		} finally {
+			spy.mockRestore();
+		}
+		const dir = path.dirname(conversation.segments[0]!.path);
+		expect(readdirs.filter(target => target === dir)).toHaveLength(1);
 	});
 });

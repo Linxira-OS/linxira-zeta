@@ -12,7 +12,7 @@
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import * as path from "node:path";
-import { findConversationSegments } from "../archive/replay";
+import { findConversationSegments, readSegmentHeader } from "../archive/replay";
 import { resolveSessionLeafId, type SessionEntry, type SessionHeader } from "./session-entries";
 import { loadSessionMessagesReadOnly, loadTranscriptEntries, transcriptMessagesFromEntries } from "./session-loader";
 
@@ -39,15 +39,50 @@ export interface ConversationTranscript extends ConversationDescription {
 	messages: AgentMessage[];
 }
 
+/**
+ * Whether `header` can have an earlier segment to stitch. A root segment with
+ * no recorded conversation id has no parent, and a later sibling continued
+ * from it is not on its parent chain: a read of this file is a read of its own
+ * branch. Only a recorded continuation (or a v4 sibling whose conversation id
+ * differs from its own) needs the directory walk.
+ */
+function canHavePriorSegments(header: SessionHeader): boolean {
+	return (
+		header.continuationOf !== undefined ||
+		(header.conversationId !== undefined && header.conversationId !== header.id)
+	);
+}
+
+/** Segment ref of one file and its already-read header. */
+function segmentRef(file: string, header: SessionHeader | undefined): ConversationSegment {
+	const createdAt = header?.createdAt ?? header?.timestamp;
+	return {
+		id: header?.id ?? path.basename(file, ".jsonl"),
+		path: file,
+		...(typeof createdAt === "string" ? { createdAt } : {}),
+	};
+}
+
 /** The segment chain of `filePath`'s conversation without reading transcripts; undefined for a non-session file. */
 export async function describeConversation(filePath: string): Promise<ConversationDescription | undefined> {
+	const start = path.resolve(filePath);
+	const header = await readSegmentHeader(start);
+	if (!header) return undefined;
+	// A single-file conversation answers from its own header; the directory
+	// walk is only needed when the file records an earlier segment.
+	if (!canHavePriorSegments(header)) {
+		return { session: header.conversationId ?? header.id, segments: [segmentRef(start, header)] };
+	}
 	let chain;
 	try {
-		chain = await findConversationSegments(filePath);
+		chain = await findConversationSegments(start);
 	} catch {
 		return undefined;
 	}
-	return { session: chain.session, segments: segmentsOf(chain.files, chain.headers) };
+	return {
+		session: chain.session,
+		segments: chain.files.map(file => segmentRef(file, chain.headers.get(file))),
+	};
 }
 
 /**
@@ -59,18 +94,27 @@ export async function describeConversation(filePath: string): Promise<Conversati
  */
 export async function loadConversationMessagesReadOnly(filePath: string): Promise<ConversationTranscript> {
 	const start = path.resolve(filePath);
+	const header = await readSegmentHeader(start);
+	// Only a file that records an earlier segment needs the directory walk;
+	// everything else reads its own branch, as before.
+	if (!header || !canHavePriorSegments(header)) {
+		return {
+			session: header?.conversationId ?? header?.id ?? path.basename(start, ".jsonl"),
+			segments: [segmentRef(start, header)],
+			messages: await loadSessionMessagesReadOnly(start),
+		};
+	}
 	let chain;
 	try {
 		chain = await findConversationSegments(start);
 	} catch {
-		const id = path.basename(start, ".jsonl");
 		return {
-			session: id,
-			segments: [{ id, path: start }],
+			session: header.conversationId ?? header.id,
+			segments: [segmentRef(start, header)],
 			messages: await loadSessionMessagesReadOnly(start),
 		};
 	}
-	const segments = segmentsOf(chain.files, chain.headers);
+	const segments = chain.files.map(file => segmentRef(file, chain.headers.get(file)));
 	if (segments.length === 1) {
 		return { session: chain.session, segments, messages: await loadSessionMessagesReadOnly(start) };
 	}
@@ -130,19 +174,6 @@ export async function extendBranchWithPriorSegments(
 		current = current.parentId ? merged.get(current.parentId) : undefined;
 	}
 	return { entries: entries.reverse(), conversation };
-}
-
-/** Segment refs of `files`, paired with the header each file was scanned for. */
-function segmentsOf(files: readonly string[], headers: ReadonlyMap<string, SessionHeader>): ConversationSegment[] {
-	return files.map(file => {
-		const header = headers.get(file);
-		const createdAt = header?.createdAt ?? header?.timestamp;
-		return {
-			id: header?.id ?? path.basename(file, ".jsonl"),
-			path: file,
-			...(typeof createdAt === "string" ? { createdAt } : {}),
-		};
-	});
 }
 
 /**

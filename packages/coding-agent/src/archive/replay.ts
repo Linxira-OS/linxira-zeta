@@ -11,6 +11,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { formatCount, isRecord } from "@linxiraos/pi-utils";
+import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { extractUriScheme } from "../internal-urls/parse";
 import { resolveSessionLeafId, type SessionEntry, type SessionHeader } from "../session/session-entries";
 import { loadEntriesFromFile, parseSessionContent } from "../session/session-loader";
@@ -244,7 +245,8 @@ function headerFromText(content: string): SessionHeader | undefined {
 	return parsed.entries.find(isSessionHeader);
 }
 
-async function readSegmentHeader(file: string): Promise<SessionHeader | undefined> {
+/** Read one session file's header from a bounded prefix; undefined when it is not a session file. */
+export async function readSegmentHeader(file: string): Promise<SessionHeader | undefined> {
 	let handle: fs.promises.FileHandle | undefined;
 	try {
 		handle = await fs.promises.open(file, "r");
@@ -281,10 +283,37 @@ async function headerOf(ctx: ReplayContext, file: string): Promise<SessionHeader
 	return header;
 }
 
+/**
+ * Directory header scans shared across calls, keyed by resolved directory and
+ * validated by its mtime: a segment file added or removed changes it, while an
+ * append (which never changes a header) does not. One grep re-resolves the
+ * same history URL several times, so an uncached scan per resolution is a real
+ * cost; a single scan per directory change is enough.
+ */
+const directoryHeaders = new LRUCache<string, { mtimeMs: number; headers: Map<string, SessionHeader> }>({
+	max: 8,
+	// mtime is the real validity token; the TTL only bounds a filesystem that
+	// fails to update a directory's mtime when a segment file appears.
+	ttl: 5000,
+});
+
 async function headersInDirectory(ctx: ReplayContext, dir: string): Promise<Map<string, SessionHeader>> {
 	const resolvedDir = path.resolve(dir);
 	const cached = ctx.directories.get(resolvedDir);
 	if (cached) return cached;
+	let mtimeMs: number | undefined;
+	try {
+		mtimeMs = (await fs.promises.stat(resolvedDir)).mtimeMs;
+	} catch {
+		mtimeMs = undefined;
+	}
+	if (mtimeMs !== undefined) {
+		const shared = directoryHeaders.get(resolvedDir);
+		if (shared?.mtimeMs === mtimeMs) {
+			ctx.directories.set(resolvedDir, shared.headers);
+			return shared.headers;
+		}
+	}
 	const headers = new Map<string, SessionHeader>();
 	let names: string[];
 	try {
@@ -312,6 +341,7 @@ async function headersInDirectory(ctx: ReplayContext, dir: string): Promise<Map<
 		if (result?.status === "fulfilled" && result.value) headers.set(files[index]!, result.value);
 	}
 	ctx.directories.set(resolvedDir, headers);
+	if (mtimeMs !== undefined) directoryHeaders.set(resolvedDir, { mtimeMs, headers });
 	return headers;
 }
 
