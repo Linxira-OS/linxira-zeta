@@ -1,6 +1,7 @@
 {
     "app:defaultnewblock": "term",
     "app:tabbar": "top",
+    "window:layout": "tiled",
     "app:confirmquit": true,
     "app:hideaibutton": true,
     "agent:renderer": "tui",

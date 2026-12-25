@@ -49,6 +49,10 @@ type settingSpec struct {
 	Kind        settingValueKind
 	Default     string
 	Options     []settingOptionSpec
+	// DisabledOptions are accepted enum values that stay visible but cannot
+	// be selected in this build (window:layout Floating and Dock).
+	DisabledOptions []settingOptionSpec
+	ReservedNote    i18n.Key
 	// Invert displays a bool as the opposite of the stored value (e.g.
 	// "Inline images" while wavesrv stores term:disableinlineimages).
 	Invert   bool
@@ -84,6 +88,21 @@ var settingsKnownSpecs = []settingSpec{
 		Key: "window:reducedmotion", Section: "general",
 		Label: i18n.SettingsReduceMotion, Description: i18n.SettingsReduceMotionDesc,
 		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: layoutSettingKey, Section: "general",
+		Label: i18n.SettingsWindowLayout, Description: i18n.SettingsWindowLayoutDesc,
+		Kind: settingKindString, Default: layoutTiled,
+		Options: []settingOptionSpec{
+			{Value: layoutTiled, Label: i18n.SettingsWindowLayoutTiled},
+			{Value: layoutSidebar, Label: i18n.SettingsWindowLayoutSidebar},
+			{Value: layoutStudio, Label: i18n.SettingsWindowLayoutStudio},
+		},
+		DisabledOptions: []settingOptionSpec{
+			{Value: layoutFloating, Label: i18n.SettingsWindowLayoutFloating},
+			{Value: layoutDock, Label: i18n.SettingsWindowLayoutDock},
+		},
+		ReservedNote: i18n.SettingsWindowLayoutReserved,
 	},
 	{
 		Key: "term:localshellpath", Section: "terminal",
@@ -897,6 +916,23 @@ func (a *App) renderSettingsField(st *settingsState, spec settingSpec) {
 								st.updateDirty()
 							}
 						})
+						if len(spec.DisabledOptions) > 0 {
+							ui.Row().Style(
+								s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End),
+								s.Gap(theme.SpaceXS), s.Wrap(true), s.Width(s.Fill), s.MinWidth(s.Px(0)),
+							).Children(func() {
+								for _, opt := range spec.DisabledOptions {
+									ui.Button(a.t(opt.Label)).Disabled(func() bool { return true }).Style(
+										s.FontSize(theme.FontXS), s.TextColor(s.Palette.TextMuted),
+									)
+								}
+							})
+						}
+						if spec.ReservedNote != "" {
+							ui.Text(a.t(spec.ReservedNote)).Style(
+								s.FontSize(theme.FontXS), muted, s.TextAlign(s.End), s.Wrap(true),
+							)
+						}
 					} else {
 						sig := st.values[spec.Key]
 						var input *ui.TextInputElement

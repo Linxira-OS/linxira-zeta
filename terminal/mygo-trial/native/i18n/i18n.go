@@ -300,6 +300,14 @@ const (
 	SettingsTrimTrailingWhitespaceDesc Key = "settings.trimTrailingWhitespaceDesc"
 	SettingsReduceMotion               Key = "settings.reduceMotion"
 	SettingsReduceMotionDesc           Key = "settings.reduceMotionDesc"
+	SettingsWindowLayout               Key = "settings.windowLayout"
+	SettingsWindowLayoutDesc           Key = "settings.windowLayoutDesc"
+	SettingsWindowLayoutTiled          Key = "settings.windowLayoutTiled"
+	SettingsWindowLayoutSidebar        Key = "settings.windowLayoutSidebar"
+	SettingsWindowLayoutStudio         Key = "settings.windowLayoutStudio"
+	SettingsWindowLayoutFloating       Key = "settings.windowLayoutFloating"
+	SettingsWindowLayoutDock           Key = "settings.windowLayoutDock"
+	SettingsWindowLayoutReserved       Key = "settings.windowLayoutReserved"
 	SettingsBrowserEngine              Key = "settings.browserEngine"
 	SettingsBrowserEngineDesc          Key = "settings.browserEngineDesc"
 	SettingsBrowserAvailable           Key = "settings.browserAvailable"
@@ -724,6 +732,14 @@ var catalog = map[string]map[Key]string{
 		SettingsTrimTrailingWhitespaceDesc: "Remove trailing spaces from copied or saved terminal lines.",
 		SettingsReduceMotion:               "Reduce motion",
 		SettingsReduceMotionDesc:           "Disable non-essential animations and UI transitions.",
+		SettingsWindowLayout:               "Window layout",
+		SettingsWindowLayoutDesc:           "Tiled keeps terminal tabs in the top strip; Sidebar and Studio move them into the left rail. Switching layout opens the rail, and closing it returns to Tiled.",
+		SettingsWindowLayoutTiled:          "Tiled",
+		SettingsWindowLayoutSidebar:        "Sidebar",
+		SettingsWindowLayoutStudio:         "Studio",
+		SettingsWindowLayoutFloating:       "Floating (reserved)",
+		SettingsWindowLayoutDock:           "Dock (reserved)",
+		SettingsWindowLayoutReserved:       "Floating and Dock are reserved and open as Tiled.",
 		SettingsBrowserEngine:              "Browser engine",
 		SettingsBrowserEngineDesc:          "Built-in browser blocks use the operating system's WebView; Zeta Terminal does not bundle Chromium.",
 		SettingsBrowserAvailable:           "Available",
@@ -1138,6 +1154,14 @@ var catalog = map[string]map[Key]string{
 		SettingsTrimTrailingWhitespaceDesc: "复制或保存终端行时去除行尾空格。",
 		SettingsReduceMotion:               "减少动画",
 		SettingsReduceMotionDesc:           "关闭非必要的动画与界面过渡。",
+		SettingsWindowLayout:               "窗口布局",
+		SettingsWindowLayoutDesc:           "平铺把终端标签页放在顶部标签栏；侧栏与工作室把标签页移入左侧栏。切换布局会打开左侧栏，关闭左侧栏则回到平铺。",
+		SettingsWindowLayoutTiled:          "平铺",
+		SettingsWindowLayoutSidebar:        "侧栏",
+		SettingsWindowLayoutStudio:         "工作室",
+		SettingsWindowLayoutFloating:       "浮动（预留）",
+		SettingsWindowLayoutDock:           "停靠栏（预留）",
+		SettingsWindowLayoutReserved:       "浮动与停靠栏为预留模式，目前按平铺显示。",
 		SettingsBrowserEngine:              "浏览器内核",
 		SettingsBrowserEngineDesc:          "内置浏览器区块使用操作系统 WebView；Zeta 终端不随包携带 Chromium。",
 		SettingsBrowserAvailable:           "可用",

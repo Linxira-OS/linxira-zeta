@@ -117,6 +117,7 @@ type SettingsType struct {
 	WindowBlur                          bool     `json:"window:blur,omitempty"`
 	WindowOpacity                       *float64 `json:"window:opacity,omitempty"`
 	WindowBgColor                       string   `json:"window:bgcolor,omitempty"`
+	WindowLayout                        string   `json:"window:layout,omitempty" jsonschema:"enum=tiled,enum=sidebar,enum=studio,enum=floating,enum=dock"`
 	WindowReducedMotion                 bool     `json:"window:reducedmotion,omitempty"`
 	WindowTileGapSize                   *int64   `json:"window:tilegapsize,omitempty"`
 	WindowShowMenuBar                   bool     `json:"window:showmenubar,omitempty"`

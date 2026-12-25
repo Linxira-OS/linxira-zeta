@@ -13,16 +13,27 @@ const (
 	RailWeb       Key = "rail.web"
 	RailSystem    Key = "rail.system"
 	RailResources Key = "rail.resources"
-	RailAgents    Key = "rail.agents"
 	RailGit       Key = "rail.git"
 	RailSettings  Key = "rail.settings"
 
-	// Agents right dock.
-	AgentsRailRefresh       Key = "agentsRail.refresh"
-	AgentsRailLoading       Key = "agentsRail.loading"
-	AgentsRailUnavailable   Key = "agentsRail.unavailable"
-	AgentsRailStartServe    Key = "agentsRail.startServe"
-	AgentsRailOpenInBrowser Key = "agentsRail.openInBrowser"
+	// Terminal-owned left rail.
+	LeftRailLabel                      Key = "leftRail.label"
+	LeftRailTitle                      Key = "leftRail.title"
+	LeftRailShow                       Key = "leftRail.show"
+	LeftRailHide                       Key = "leftRail.hide"
+	LeftRailRefresh                    Key = "leftRail.refresh"
+	LeftRailWorkspaceSection           Key = "leftRail.workspaceSection"
+	LeftRailTerminalSection            Key = "leftRail.terminalSection"
+	LeftRailConversationsSection       Key = "leftRail.conversationsSection"
+	LeftRailNewTab                     Key = "leftRail.newTab"
+	LeftRailNoWorkspaces               Key = "leftRail.noWorkspaces"
+	LeftRailNoTabs                     Key = "leftRail.noTabs"
+	LeftRailConversationsLoading       Key = "leftRail.conversationsLoading"
+	LeftRailConversationsUnavailable   Key = "leftRail.conversationsUnavailable"
+	LeftRailConversationsStartServe    Key = "leftRail.conversationsStartServe"
+	LeftRailConversationsOpenInBrowser Key = "leftRail.conversationsOpenInBrowser"
+	LayoutStudioName                   Key = "layout.studioName"
+	LayoutStudioStage                  Key = "layout.studioStage"
 
 	// Workspace menu.
 	WorkspaceMenuLabelFormat Key = "workspace.menuLabelFormat"
@@ -174,16 +185,27 @@ func init() {
 		RailWeb:       {"Web", "网页"},
 		RailSystem:    {"System", "系统"},
 		RailResources: {"Resources", "资源"},
-		RailAgents:    {"Agents", "智能体"},
 		RailGit:       {"Git", "Git"},
 		RailSettings:  {"Settings", "设置"},
 
-		// Agents dock.
-		AgentsRailRefresh:       {"Refresh Agents", "刷新智能体"},
-		AgentsRailLoading:       {"Loading Agents…", "正在加载智能体…"},
-		AgentsRailUnavailable:   {"Agents are unavailable. Check that zetacode serve is running.", "智能体暂不可用。请确认 zetacode serve 正在运行。"},
-		AgentsRailStartServe:    {"Start zetacode serve to use Agents.", "请启动 zetacode serve 以使用智能体。"},
-		AgentsRailOpenInBrowser: {"Open in browser", "在浏览器中打开"},
+		// Left rail.
+		LeftRailLabel:                      {"Left rail", "左侧栏"},
+		LeftRailTitle:                      {"Navigator", "导航"},
+		LeftRailShow:                       {"Show left rail", "显示左侧栏"},
+		LeftRailHide:                       {"Hide left rail", "隐藏左侧栏"},
+		LeftRailRefresh:                    {"Refresh conversations", "刷新会话列表"},
+		LeftRailWorkspaceSection:           {"Workspace", "工作区"},
+		LeftRailTerminalSection:            {"Terminal tabs", "终端标签页"},
+		LeftRailConversationsSection:       {"Conversations", "会话"},
+		LeftRailNewTab:                     {"New terminal tab", "新建终端标签页"},
+		LeftRailNoWorkspaces:               {"No saved workspaces", "没有已保存的工作区"},
+		LeftRailNoTabs:                     {"No terminal tabs", "没有终端标签页"},
+		LeftRailConversationsLoading:       {"Loading conversations…", "正在加载会话…"},
+		LeftRailConversationsUnavailable:   {"Conversations are unavailable. Check that zetacode serve is running.", "会话暂不可用。请确认 zetacode serve 正在运行。"},
+		LeftRailConversationsStartServe:    {"Start zetacode serve to list conversations.", "请启动 zetacode serve 以列出会话。"},
+		LeftRailConversationsOpenInBrowser: {"Open in browser", "在浏览器中打开"},
+		LayoutStudioName:                   {"Studio", "工作室"},
+		LayoutStudioStage:                  {"Terminal stage", "终端舞台"},
 
 		// Workspace menu.
 		WorkspaceMenuLabelFormat: {"Workspace: %s", "工作区：%s"},
