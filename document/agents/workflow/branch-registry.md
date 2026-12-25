@@ -47,6 +47,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `feat/tab-overflow` | feat | L2 `…N`/固定 +/×，L1 MyGo 横向滚动与 + 移出滚动区 | main agent | 2026-12-25 | 整合+CI 后 |
+| `feat/update-chunks` | feat | 构建/自更新 chunk 完整性校验与回滚 | main agent | 2026-12-25 | 整合+CI 后 |
+| `feat/sidebar-scroll` | feat | 侧栏整体垂直滚动 + TODO 收起/关闭 | main agent | 2026-12-25 | 整合+CI 后 |
+| `feat/session-history` | feat | 统一 Session history 四 Tab 页 | main agent | 2026-12-25 | 整合+CI 后 |
+| `feat/session-cleanup-ui` | feat | Resume/Stats 旧会话建议与彻底删除高级动作 | main agent | 2026-12-25 | 整合+CI 后 |
 
 
 
