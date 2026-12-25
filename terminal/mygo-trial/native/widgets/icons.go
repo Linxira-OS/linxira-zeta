@@ -80,6 +80,8 @@ type iconSet struct {
 	Restore      *ui.SVG
 	SplitRight   *ui.SVG
 	SplitDown    *ui.SVG
+	SplitLeft    *ui.SVG
+	SplitUp      *ui.SVG
 	Move         *ui.SVG
 	Expand       *ui.SVG
 	History      *ui.SVG
@@ -140,6 +142,8 @@ var Icons = iconSet{
 	Restore:      icon(`<rect x="7" y="4" width="13" height="13" rx="1.5"/><path d="M4 8v11a1 1 0 0 0 1 1h11"/>`),
 	SplitRight:   icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>`),
 	SplitDown:    icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18"/>`),
+	SplitLeft:    icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>`),
+	SplitUp:      icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>`),
 	Move:         icon(`<path d="M12 3v18M3 12h18"/><path d="M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4"/>`),
 	Expand:       icon(`<path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/>`),
 	History:      icon(`<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/>`),
@@ -254,5 +258,6 @@ func allIcons() []*ui.SVG {
 		icons.Commit, icons.CornerDown, icons.Sidebar,
 		icons.Bell, icons.Command, icons.Database,
 		icons.Minimize, icons.Maximize, icons.Restore,
+		icons.SplitLeft, icons.SplitUp, icons.SplitRight, icons.SplitDown,
 	}
 }

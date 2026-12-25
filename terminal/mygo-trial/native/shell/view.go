@@ -994,8 +994,10 @@ func (a *App) renderPanedChild(snap *wavesrv.Snapshot, node *wavesrv.LayoutNode)
 		box = box.PopoverMenu(func(m *ui.Menu) {
 			widgets.StyleMenu(m)
 			a.focusPane(nodeID)
-			m.Item(a.t(i18n.ChromeSplitRight)).Icon(widgets.MenuIconFor(widgets.Icons.SplitRight)).Shortcut(ui.Cmd, ui.KeyD).OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitright") })
+			m.Item(a.t(i18n.ChromeSplitUp)).Icon(widgets.MenuIconFor(widgets.Icons.SplitUp)).OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitup") })
 			m.Item(a.t(i18n.ChromeSplitDown)).Icon(widgets.MenuIconFor(widgets.Icons.SplitDown)).Shortcut(ui.Cmd|ui.Shift, ui.KeyD).OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitdown") })
+			m.Item(a.t(i18n.ChromeSplitLeft)).Icon(widgets.MenuIconFor(widgets.Icons.SplitLeft)).OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitleft") })
+			m.Item(a.t(i18n.ChromeSplitRight)).Icon(widgets.MenuIconFor(widgets.Icons.SplitRight)).Shortcut(ui.Cmd, ui.KeyD).OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitright") })
 			magnifyLabel := a.t(i18n.MenuMagnifyPane)
 			magnifyIcon := widgets.Icons.Expand
 			if snap := a.currentSnapshot(); snap != nil && snap.Layout != nil && snap.Layout.MagnifiedNodeID == nodeID {

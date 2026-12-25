@@ -61,8 +61,14 @@ func chromeIconButton(icon *ui.SVG, label string, onClick func()) ui.Element {
 func (a *App) renderChromeActions() {
 	ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny), s.NoShrink(true)).Children(func() {
 		chromeIconButton(widgets.Icons.File, a.t(i18n.ChromeFileTree), a.openFilesPreview)
+		chromeIconButton(widgets.Icons.SplitUp, a.t(i18n.ChromeSplitUp), func() {
+			a.splitFocusedBlock("splitup")
+		})
 		chromeIconButton(widgets.Icons.SplitDown, a.t(i18n.ChromeSplitDown), func() {
 			a.splitFocusedBlock("splitdown")
+		})
+		chromeIconButton(widgets.Icons.SplitLeft, a.t(i18n.ChromeSplitLeft), func() {
+			a.splitFocusedBlock("splitleft")
 		})
 		chromeIconButton(widgets.Icons.SplitRight, a.t(i18n.ChromeSplitRight), func() {
 			a.splitFocusedBlock("splitright")

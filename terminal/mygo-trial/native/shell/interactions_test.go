@@ -104,7 +104,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	}
 	for _, label := range []string{
 		"Minimize window", "Maximize window", "Close window",
-		"New tab", "File tree", "Split Down", "Split Right",
+		"New tab", "File tree", "Split Up", "Split Down", "Split Left", "Split Right",
 		"Search terminal", "Command palette", "App settings", "Notification settings",
 	} {
 		if _, ok := tt.Find(label); !ok {
@@ -131,7 +131,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 
 	// Actions keep the requested right-to-left order: files, splits, search,
 	// command, settings, notifications, then window controls.
-	order := []string{"File tree", "Split Down", "Split Right", "Search terminal", "Command palette", "App settings", "Notification settings", "Minimize window", "Maximize window", "Close window"}
+	order := []string{"File tree", "Split Up", "Split Down", "Split Left", "Split Right", "Search terminal", "Command palette", "App settings", "Notification settings", "Minimize window", "Maximize window", "Close window"}
 	prevX := float32(-1)
 	for _, label := range order {
 		rect, ok := tt.Find(label)
@@ -198,7 +198,54 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 			t.Errorf("localized right rail entry %q missing; texts=%v", label, tt.Texts())
 		}
 	}
+	for _, label := range []string{"向上拆分", "向下拆分", "向左拆分", "向右拆分"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Errorf("localized split control %q missing; texts=%v", label, tt.Texts())
+		}
+	}
 	app.Close()
+}
+
+func TestChromeSplitButtonsIssueAllFourSplits(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "createblock" {
+			return "block:new-1", nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.Snapshot.Set(testSnapshot("term", map[string]any{"title": "Terminal"}))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	tt.Frame()
+
+	for _, tc := range []struct{ label, action string }{
+		{"Split Up", "splitup"},
+		{"Split Down", "splitdown"},
+		{"Split Left", "splitleft"},
+		{"Split Right", "splitright"},
+	} {
+		before := len(fake.callsOf("createblock"))
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatalf("click %s: %v", tc.label, err)
+		}
+		waitForShellTest(t, tc.label+" createblock", func() bool {
+			return len(fake.callsOf("createblock")) > before
+		})
+		payload := decodeCreateBlockCall(t, fake.callsOf("createblock")[before].Data)
+		if payload.TabID != "tab-1" || payload.TargetBlockID != "block-1" || payload.TargetAction != tc.action {
+			t.Fatalf("%s split = tab %q block %q action %q, want tab-1 block-1 %q",
+				tc.label, payload.TabID, payload.TargetBlockID, payload.TargetAction, tc.action)
+		}
+		if view, _ := payload.BlockDef.Meta["view"].(string); view != "term" {
+			t.Fatalf("%s new block view = %q, want term", tc.label, view)
+		}
+		tt.Frame()
+	}
 }
 
 func TestShellTabDragReorders(t *testing.T) {

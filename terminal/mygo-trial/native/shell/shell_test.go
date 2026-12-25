@@ -74,6 +74,27 @@ func TestNativeShellRendersWorkspaceAndBlocks(t *testing.T) {
 	app.Close()
 }
 
+func TestSplitControlLabelsLocalized(t *testing.T) {
+	cases := []struct {
+		key     i18n.Key
+		english string
+		chinese string
+	}{
+		{i18n.ChromeSplitUp, "Split Up", "向上拆分"},
+		{i18n.ChromeSplitDown, "Split Down", "向下拆分"},
+		{i18n.ChromeSplitLeft, "Split Left", "向左拆分"},
+		{i18n.ChromeSplitRight, "Split Right", "向右拆分"},
+	}
+	for _, tc := range cases {
+		if got := i18n.T(i18n.LocaleEnglish, tc.key); got != tc.english {
+			t.Errorf("English %s = %q, want %q", tc.key, got, tc.english)
+		}
+		if got := i18n.T(i18n.LocaleChinese, tc.key); got != tc.chinese {
+			t.Errorf("Chinese %s = %q, want %q", tc.key, got, tc.chinese)
+		}
+	}
+}
+
 func TestDefaultTabNamesReflectFocusedBlock(t *testing.T) {
 	app := NewApp(nil)
 	defer app.Close()
