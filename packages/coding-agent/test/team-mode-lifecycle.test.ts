@@ -70,6 +70,7 @@ describe("Team mode lifecycle", () => {
 	});
 
 	beforeEach(async () => {
+		VibeSessionRegistry.resetGlobalForTests();
 		resetSettingsForTest();
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		settings = Settings.isolated({});
@@ -83,6 +84,7 @@ describe("Team mode lifecycle", () => {
 		harness = undefined;
 		vi.restoreAllMocks();
 		resetSettingsForTest();
+		VibeSessionRegistry.resetGlobalForTests();
 	});
 
 	afterAll(() => {
