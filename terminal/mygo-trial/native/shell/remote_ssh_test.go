@@ -290,11 +290,15 @@ func TestRemoteSSHFormSubmitsAddThroughTheCLI(t *testing.T) {
 	defer func() { runRemoteListCLI, runRemoteMutationCLI = origList, origMutation }()
 	workspace := t.TempDir()
 	runRemoteListCLI = func(context.Context, string) ([]byte, error) { return []byte(`{"hosts":[]}`), nil }
-	var mutations [][]string
-	var mutationDirs []string
+	// The CLI stub runs on the mutation goroutine; a channel is the
+	// synchronization point the test polls and reads (a shared slice raced).
+	type mutationCall struct {
+		dir  string
+		args []string
+	}
+	calls := make(chan mutationCall, 4)
 	runRemoteMutationCLI = func(_ context.Context, dir string, args []string) error {
-		mutations = append(mutations, args)
-		mutationDirs = append(mutationDirs, dir)
+		calls <- mutationCall{dir: dir, args: args}
 		return nil
 	}
 	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) { return nil, nil })
@@ -326,16 +330,17 @@ func TestRemoteSSHFormSubmitsAddThroughTheCLI(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatalf("click save: %v", err)
 	}
-	waitForShellTestUI(t, tt, "add mutation", func() bool { return len(mutations) == 1 })
+	waitForShellTestUI(t, tt, "add mutation", func() bool { return len(calls) == 1 })
+	call := <-calls
 	want := []string{
 		"remote", "add", "lab", "--host", "192.0.2.10",
 		"--user", "lin", "--port", "2222", "--key", "~/.ssh/id_ed25519", "--cwd", "/srv/app",
 	}
-	if strings.Join(mutations[0], "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("add argv = %#v, want %#v", mutations[0], want)
+	if strings.Join(call.args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("add argv = %#v, want %#v", call.args, want)
 	}
-	if mutationDirs[0] != workspace {
-		t.Fatalf("add dir = %q, want workspace %q", mutationDirs[0], workspace)
+	if call.dir != workspace {
+		t.Fatalf("add dir = %q, want workspace %q", call.dir, workspace)
 	}
 	if app.remoteSSHForm.Peek().Open {
 		t.Fatal("form stayed open after a successful add")
@@ -389,9 +394,9 @@ func TestRemoteSSHFormRejectsInvalidDraftWithoutCallingTheCLI(t *testing.T) {
 func TestRemoteSSHEditPreservesKeyPathAndName(t *testing.T) {
 	origMutation := runRemoteMutationCLI
 	defer func() { runRemoteMutationCLI = origMutation }()
-	var mutations [][]string
+	calls := make(chan []string, 4)
 	runRemoteMutationCLI = func(_ context.Context, _ string, args []string) error {
-		mutations = append(mutations, args)
+		calls <- args
 		return nil
 	}
 	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) { return nil, nil })
@@ -417,11 +422,11 @@ func TestRemoteSSHEditPreservesKeyPathAndName(t *testing.T) {
 	defer tt.Close()
 	app.remoteSSHAddress.Set("prod2.example")
 	app.submitRemoteSSHForm()
-	waitForShellTestUI(t, tt, "edit mutation", func() bool { return len(mutations) == 1 })
+	waitForShellTestUI(t, tt, "edit mutation", func() bool { return len(calls) == 1 })
 	// `remote add` is the CLI's update path; an empty --key keeps the stored
 	// identity file, and the existing scope is preserved by the CLI.
 	want := "remote add prod --host prod2.example --user lin --port 2222 --cwd /srv/app"
-	if got := strings.Join(mutations[0], " "); got != want {
+	if got := strings.Join(<-calls, " "); got != want {
 		t.Fatalf("edit argv = %q, want %q", got, want)
 	}
 }
@@ -429,9 +434,9 @@ func TestRemoteSSHEditPreservesKeyPathAndName(t *testing.T) {
 func TestRemoteSSHRemoveAsksForConfirmationThenUsesScope(t *testing.T) {
 	origMutation := runRemoteMutationCLI
 	defer func() { runRemoteMutationCLI = origMutation }()
-	var mutations [][]string
+	calls := make(chan []string, 4)
 	runRemoteMutationCLI = func(_ context.Context, _ string, args []string) error {
-		mutations = append(mutations, args)
+		calls <- args
 		return nil
 	}
 	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) { return nil, nil })
@@ -443,7 +448,7 @@ func TestRemoteSSHRemoveAsksForConfirmationThenUsesScope(t *testing.T) {
 	tt := ui.NewTester(app.View, 1000, 700)
 	defer tt.Close()
 	tt.Frame()
-	if len(mutations) != 0 {
+	if len(calls) != 0 {
 		t.Fatal("remove ran before confirmation")
 	}
 	if !tt.HasText("Remove host prod?") {
@@ -452,8 +457,8 @@ func TestRemoteSSHRemoveAsksForConfirmationThenUsesScope(t *testing.T) {
 	if err := tt.Click("Remove host"); err != nil {
 		t.Fatalf("click confirm: %v", err)
 	}
-	waitForShellTestUI(t, tt, "remove mutation", func() bool { return len(mutations) == 1 })
-	if got := strings.Join(mutations[0], " "); got != "remote remove prod --scope project" {
+	waitForShellTestUI(t, tt, "remove mutation", func() bool { return len(calls) == 1 })
+	if got := strings.Join(<-calls, " "); got != "remote remove prod --scope project" {
 		t.Fatalf("remove argv = %q", got)
 	}
 	if app.remoteSSHRemove.Peek().Name != "" {

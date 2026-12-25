@@ -195,6 +195,7 @@ type App struct {
 	welcomeSeen          bool
 	welcomeLangWatched   bool
 	sidebarModeBridge    bool
+	dockExclusiveBridge  bool
 	layoutPersistSeq     uint64
 	layoutPersistTimer   *time.Timer
 	browserMgr           *browser.Manager
@@ -216,6 +217,8 @@ type App struct {
 	gitSelectedCommit    *ui.Signal[string]
 	gitPaneOpen          *ui.Signal[bool]
 	gitPaneTab           *ui.Signal[string]
+	agentsPaneOpen       *ui.Signal[bool]
+	agentsRail           *agentsRail
 	gitLoading           *ui.Signal[bool]
 	gitError             *ui.Signal[string]
 	gitDir               string
@@ -379,6 +382,8 @@ func NewApp(client *wavesrv.Client) *App {
 		gitSelectedCommit:    ui.NewSignal(""),
 		gitPaneOpen:          ui.NewSignal(false),
 		gitPaneTab:           ui.NewSignal("history"),
+		agentsPaneOpen:       ui.NewSignal(false),
+		agentsRail:           newAgentsRail(),
 		gitLoading:           ui.NewSignal(false),
 		gitError:             ui.NewSignal(""),
 		blockMenus:           make(map[string]*ui.Signal[bool]),
@@ -827,6 +832,10 @@ func (a *App) Close() {
 	}
 	if a.browserMgr != nil {
 		a.browserMgr.Close()
+	}
+	if a.agentsRail != nil && a.agentsRail.view != nil {
+		a.agentsRail.view.Destroy()
+		a.agentsRail.view = nil
 	}
 	for id, host := range a.tspHosts {
 		if host != nil {
