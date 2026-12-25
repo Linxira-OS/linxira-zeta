@@ -3,6 +3,8 @@
 ### Fixed
 
 - A partial npm/bun self-update can no longer leave an install whose split bundle references a missing `dist/chunks/<name>-<hash>.js`. Packaging verifies the emitted entries before promotion, and the updater checks the installed manifest version and every chunk reference without running the new launcher; on failure it reports the missing path and rolls back to the running version when possible instead of repairing the launcher with the standalone binary. Previously the install failed at the next launch with `Cannot find module './<name>-<hash>.js'` until a second update.
+- A Team/Vibe worker teardown that failed once no longer ignores the workers after a later compaction rotates the transcript segment: the pending mode exit and its workers are anchored to the conversation id, a deferred rotation still runs after the failed exit, and the next `/team on` retries the teardown against the rotated segment. A `/team off` also appends one `mode_change: none` instead of two.
+
 ### Added
 
 - `/history` opens one Session history page with Sessions, Tree, Context, Trajectory and Rewind tabs over the existing pickers and viewers. Rewind states that it creates a new session; Tree stays in the current file; `/resume` and `Ctrl+R` keep their standalone behavior.

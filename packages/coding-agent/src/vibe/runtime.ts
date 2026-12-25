@@ -358,7 +358,10 @@ export interface VibeParentSession {
 	getSessionFile: () => string | null;
 	sessionManager?: ToolSession["sessionManager"] &
 		Partial<
-			Pick<SessionManager, "appendModeChange" | "appendEntriesAtomically" | "recoverPersistenceFromCurrentState">
+			Pick<
+				SessionManager,
+				"appendModeChange" | "appendEntriesAtomically" | "recoverPersistenceFromCurrentState" | "getBranch"
+			>
 		>;
 	asyncJobManager?: AsyncJobManagerApi;
 	settings: ToolSession["settings"];
@@ -560,6 +563,15 @@ function firstLine(text: string, max = 100): string {
 
 function scopeKey(scope: VibeOwnerScope, id: string): string {
 	return `${scope.parentSessionId}\0${scope.parentSessionFile ?? ""}\0${scope.ownerId}\0${id}`;
+}
+
+/**
+ * Identity of an owner across transcript segments: compaction rotates the
+ * session file while the canonical conversation id and agent stay the same.
+ * A real session/agent change is what invalidates an owner.
+ */
+function stableScopeKey(scope: VibeOwnerScope): string {
+	return `${scope.ownerId}\0${scope.parentSessionId}`;
 }
 
 /** Resolve equivalent scopes across path spelling/segments. */
@@ -954,11 +966,13 @@ export class VibeSessionRegistry {
 
 	/**
 	 * Whether a previous mode exit failed before its workers were persisted and
-	 * terminated. Re-entering the mode retries teardown before admitting new
-	 * workers so a failed exit cannot duplicate the old roster.
+	 * terminated. Keyed to the canonical owner (agent + conversation id), so a
+	 * compaction segment rotation between the failure and the retry does not
+	 * strand the pending teardown. Re-entering the mode retries teardown before
+	 * admitting new workers so a failed exit cannot duplicate the old roster.
 	 */
 	hasFailedModeExit(scope: VibeOwnerScope): boolean {
-		return this.#failedExitScopes.has(scopeKey(scope, ""));
+		return this.#failedExitScopes.has(stableScopeKey(scope));
 	}
 
 	/** Re-open spawn admission after an explicit Vibe-mode entry. */
@@ -1480,6 +1494,17 @@ export class VibeSessionRegistry {
 				throw new ToolError(`Vibe session "${record.id}" changed parent scope before termination.`);
 			}
 		}
+		// A retry after a failed exit re-runs this path while the journal already
+		// records the mode exit; writing another `none` would only duplicate it.
+		const branch = sessionManager.getBranch?.() ?? [];
+		let modeExitNeeded = true;
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry.type !== "mode_change") continue;
+			modeExitNeeded = entry.mode !== "none";
+			break;
+		}
+		if (pending.length === 0 && !modeExitNeeded) return;
 		const writeAtomic = async (manager: NonNullable<VibeParentSession["sessionManager"]>): Promise<boolean> => {
 			const appendEntriesAtomically = manager.appendEntriesAtomically;
 			if (!appendEntriesAtomically) {
@@ -1493,7 +1518,7 @@ export class VibeSessionRegistry {
 						reason: "mode-exit",
 					});
 				}
-				manager.appendModeChange?.("none");
+				if (modeExitNeeded) manager.appendModeChange?.("none");
 			});
 			return true;
 		};
@@ -3227,14 +3252,15 @@ export class VibeSessionRegistry {
 			throw new ToolError("Team scope is no longer owned by this session.");
 		}
 		const key = scopeKey(scope, "");
+		const failedKey = stableScopeKey(scope);
 		return this.#withTerminationLock(scope, async () => {
 			try {
 				const killed = await this.#killAllLocked(session, scope);
-				this.#failedExitScopes.delete(key);
+				this.#failedExitScopes.delete(failedKey);
 				this.#terminatedScopes.add(key);
 				return killed;
 			} catch (error) {
-				this.#failedExitScopes.add(key);
+				this.#failedExitScopes.add(failedKey);
 				if (error instanceof SessionPersistenceIndeterminateError) {
 					this.#terminatedScopes.add(key);
 				}
@@ -3244,8 +3270,14 @@ export class VibeSessionRegistry {
 	}
 
 	async #killAllLocked(session: VibeParentSession, scope: VibeOwnerScope): Promise<number> {
+		// Worker records keep the file they were spawned from, while a compaction
+		// rotates the lead's segment: the mode-exit teardown follows the canonical
+		// conversation, so a retry after rotation still finds every record.
 		const records = [...this.#records.values()].filter(
-			record => matchesScope(record, scope) && !record.terminalCleanupComplete,
+			record =>
+				record.ownerId === scope.ownerId &&
+				record.parentSessionId === scope.parentSessionId &&
+				!record.terminalCleanupComplete,
 		);
 		if (records.length === 0) {
 			const entries = session.sessionManager?.getBranch() ?? [];
