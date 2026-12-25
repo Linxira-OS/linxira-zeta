@@ -319,14 +319,11 @@ import {
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
 	cfgComposerShape,
-	cfgComposerTokenRate,
 	cfgDisplayAdvisorCollapsedLines,
 	cfgDisplayCacheMissMarker,
 	cfgDisplayCollapseCompacted,
 	cfgDisplayPinnedAgents,
 	cfgDisplayShellVisualization,
-	cfgDisplayShowTokenUsage,
-	cfgDisplayShowTurnTime,
 	cfgDisplaySubagentLivePreview,
 	cfgDisplayToolActivity,
 	cfgTspToolCards,
@@ -547,8 +544,6 @@ const cfgLiveUiSettings = combine({
 	"display.advisorCollapsedLines": cfgDisplayAdvisorCollapsedLines,
 	"display.cacheMissMarker": cfgDisplayCacheMissMarker,
 	"display.collapseCompacted": cfgDisplayCollapseCompacted,
-	"display.showTokenUsage": cfgDisplayShowTokenUsage,
-	"display.showTurnTime": cfgDisplayShowTurnTime,
 	"tui.colorfulMarkdown": cfgTuiColorfulMarkdown,
 	"tui.renderMermaid": cfgTuiRenderMermaid,
 	"tui.renderSvg": cfgTuiRenderSvg,
@@ -759,8 +754,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly #display: DisplayFlags = {
 		toolOutputExpanded: signal(false),
 		toolActivity: signal<ToolActivityMode>("detailed"),
-		showTokenUsage: signal(false),
-		showTurnTime: signal(false),
 		figureRows: signal<number | undefined>(undefined),
 		hideThinking: signal(false),
 		proseOnlyThinking: signal(true),
@@ -928,6 +921,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	streamingMessage: AssistantMessage | undefined = undefined;
 	lastAssistantUsage: Usage | undefined = undefined;
 	servedModelTracker = new ServedModelTracker();
+	/** Live gen tok/s for the viewed session: the status line's runtime rate. */
+	get tokenRate(): TokenRateMeter {
+		return this.viewSession.tokenRate;
+	}
 	/** What holds the status row's working row. */
 	get working(): WorkingKind | undefined {
 		return this.#working.kind;
@@ -944,28 +941,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		const pin = this.#sessionPinned ? theme.symbols.symbol("icon.pin") : undefined;
 		const title = `\x1b[2;3m${sanitizeStatusText(name)}\x1b[23;22m`;
 		return pin ? `${theme.fg("accent", pin)} ${title}` : title;
-	}
-	/** Live gen tok/s for the working row: the viewed session's own meter, so a
-	 * focused subagent shows its own reading and the main session's survives
-	 * focus round-trips. */
-	get tokenRate(): TokenRateMeter {
-		return this.viewSession.tokenRate;
-	}
-	/** Generation tok/s: live while streaming, the last reading between
-	 * turns, blank until a run has produced enough tokens to measure. */
-	#tokenRateLabel(): string | undefined {
-		if (!cfgComposerTokenRate.get(settings)) return undefined;
-		const rate = this.tokenRate.rate();
-		if (rate === null) return undefined;
-		const theme = currentTheme();
-		return theme.fg("dim", `${theme.symbols.symbol("icon.throughput")} ${rate.toFixed(1)} tok/s`);
-	}
-	/** Right-docked suffix of the working row, styled: the tok/s readout, then the band-mode title. */
-	#workingRowTrailer(): string | undefined {
-		const rate = this.#tokenRateLabel();
-		const title = this.#workingTitleTrailer();
-		if (rate && title) return `${rate}  ${title}`;
-		return rate ?? title;
 	}
 	/** The interrupt key id, or undefined while Esc would not cancel a maintenance run (a focused subagent). */
 	maintenanceInterruptKey(): KeyId | undefined {
@@ -1860,7 +1835,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					: undefined;
 			},
 			shimmer: () => cfgMotionResolved.get(this.settings).shimmer,
-			trailer: () => this.#workingRowTrailer(),
+			trailer: () => this.#workingTitleTrailer(),
 			runStartedAt: () => this.viewSession.runStartedAt,
 			retryHintWanted: () =>
 				!this.collabGuest && !this.viewSession.isStreaming && this.viewSession.hasAbortedToolCallTail,
@@ -2093,12 +2068,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#extensionUiController.composerAsk();
 			untrack(() => this.#syncComposerState());
 		});
-		// Idle, the terminal's status row keeps the working row's trailer (band title with its pin,
-		// tok/s): the status facts follow renames, pins and session events.
+		// Idle, the terminal's status row keeps the working row's trailer (the band-mode title
+		// with its pin): the status facts follow renames, pins and session events.
 		this.#effect(() => {
 			this.statusLine.facts();
 			const working = this.hud.status.row()?.kind === "working";
-			const trailer = working ? undefined : untrack(() => this.#workingRowTrailer());
+			const trailer = working ? undefined : untrack(() => this.#workingTitleTrailer());
 			untrack(() => this.hud.status.idleTrailer.set(trailer));
 		});
 		this.composer.setPredictions({
@@ -2129,10 +2104,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 	}
 
-	/** Show the session's status line in the composer chrome, with the generation-rate readout. */
+	/** Show the session's status line in the composer chrome. */
 	#attachStatusLine(): void {
-		const showRate = signal(cfgComposerTokenRate.get(settings));
-		this.#eventBusUnsubscribers.push(cfgComposerTokenRate.listen(settings, on => showRate.set(on)));
 		const showUsage = () => void this.handleUsageCommand();
 		this.#frame.setStatusLine(this.statusLine, {
 			actions: {
@@ -2149,7 +2122,6 @@ export class InteractiveMode implements InteractiveModeContext {
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
-			rate: () => (showRate() ? this.statusLine.composerRate() : undefined),
 		});
 	}
 
@@ -4005,8 +3977,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Transcript display settings the blocks read (images, Markdown and shell rendering). */
 	#syncTranscriptDisplaySettings(): void {
 		const display = this.#display;
-		display.showTokenUsage.set(cfgDisplayShowTokenUsage.get(this.settings));
-		display.showTurnTime.set(cfgDisplayShowTurnTime.get(this.settings));
 		display.showImages.set(cfgTerminalShowImages.get(this.settings));
 		display.renderSvg.set(cfgTuiRenderSvg.get(this.settings));
 		display.renderEmbeds.set(cfgTuiRenderEmbeds.get(this.settings));
@@ -4099,12 +4069,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			resetDisplay = true;
 		}
 
-		// The footer's gates are signals, so live blocks update in place; rows
-		// already committed to native scrollback need the replay below.
-		if (any("display.showTokenUsage", "display.showTurnTime")) {
-			this.#display.showTokenUsage.set(next["display.showTokenUsage"]);
-			this.#display.showTurnTime.set(next["display.showTurnTime"]);
-		}
 		// Turn-footer visibility and compacted-history collapse are baked in at
 		// build time: rebuild, then retire rows already committed to scrollback.
 		if (
@@ -4113,8 +4077,6 @@ export class InteractiveMode implements InteractiveModeContext {
 				"display.shellVisualization",
 				"display.cacheMissMarker",
 				"display.collapseCompacted",
-				"display.showTokenUsage",
-				"display.showTurnTime",
 			)
 		) {
 			rebuildChat = true;

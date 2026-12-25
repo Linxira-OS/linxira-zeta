@@ -1363,7 +1363,7 @@ Renderers receive the extension theme: pi-tui's `Theme` (`fg`, `bg`, `style(toke
 
 ## Composer shape renderer
 
-`registerComposerShape` adds an extension-owned composer shape to **Appearance → Composer Shape**: the chrome drawn around the composer's text rows. Register it from the extension factory.
+`registerComposerShape` adds an extension-owned editor-bar shape to **Appearance → Editor bar shape**: the chrome drawn around the composer's text rows. Register it from the extension factory.
 
 ```ts
 import type { ComposerShape, ExtensionAPI } from "@linxiraos/pi-coding-agent";

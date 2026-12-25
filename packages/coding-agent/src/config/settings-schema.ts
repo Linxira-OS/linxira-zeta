@@ -735,20 +735,9 @@ export const SETTINGS_SCHEMA = {
 		ui: {
 			tab: "appearance",
 			group: "Composer",
-			label: "Composer Shape",
-			description: "Visual layout of the input editor and status line",
+			label: "Editor bar shape",
+			description: "Visual layout of the editor bar and status line",
 			options: "runtime",
-		},
-	},
-	"composer.tokenRate": {
-		type: "boolean",
-		default: false,
-		ui: {
-			tab: "appearance",
-			group: "Composer",
-			label: "Generation Rate",
-			description:
-				"Show a live generation tok/s readout on the working row, docked right next to the session title. Estimated from streamed deltas and corrected by the provider's billed output count as each message completes.",
 		},
 	},
 
@@ -1388,27 +1377,6 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
-	"display.showTokenUsage": {
-		type: "boolean",
-		default: false,
-		ui: {
-			tab: "appearance",
-			group: "Display",
-			label: "Show Token Usage",
-			description: "Show the turn footer's token usage, cost and step count on assistant messages",
-		},
-	},
-
-	"display.showTurnTime": {
-		type: "boolean",
-		default: false,
-		ui: {
-			tab: "appearance",
-			group: "Display",
-			label: "Show Turn Time",
-			description: "Show the total prompt-to-yield time (including tool calls) in the turn footer",
-		},
-	},
 	"display.cacheMissMarker": {
 		type: "boolean",
 		default: false,

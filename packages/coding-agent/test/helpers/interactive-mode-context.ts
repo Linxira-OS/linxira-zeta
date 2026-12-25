@@ -25,10 +25,9 @@
  *   (focus moves in; closing restores it).
  * - Working rows keep real state: `working` follows `showWorking` /
  *   `clearWorking` / `ensureWorkingRow` (all `vi.fn`).
- * - Display flags (`toolOutputExpanded`, `toolActivity`, `showTokenUsage`,
- *   `showTurnTime`, `hideThinkingBlock`, `proseOnlyThinking`,
- *   `expandThinkingBlocks`) are signals behind plain properties
- *   ({@link contextDisplay} returns them).
+ * - Display flags (`toolOutputExpanded`, `toolActivity`, `hideThinkingBlock`,
+ *   `proseOnlyThinking`, `expandThinkingBlocks`) are signals behind plain
+ *   properties ({@link contextDisplay} returns them).
  *
  * Overrides are partial at every depth. Plain-object overrides merge onto the
  * default (getters preserved), so `session: { isStreaming: true }` keeps the
@@ -53,12 +52,7 @@ import type { MCPServerConnection } from "@linxiraos/zeta/mcp/types";
 import { AppFrame } from "../../src/modes/interactive/frame";
 import { TranscriptPresenter } from "../../src/modes/interactive/transcript";
 import { OAuthManualInputManager } from "@linxiraos/zeta/modes/oauth-manual-input";
-import {
-	cfgDisplayShowTokenUsage,
-	cfgDisplayShowTurnTime,
-	cfgTerminalShowImages,
-	type ToolActivityMode,
-} from "@linxiraos/zeta/modes/settings";
+import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/zeta/modes/settings";
 import type { InteractiveModeContext, PresentOptions, StatusLineModel, WorkingKind } from "@linxiraos/zeta/modes/types";
 import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
@@ -476,8 +470,6 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 			display: {
 				toolOutputExpanded: display.toolOutputExpanded,
 				toolActivity: display.toolActivity,
-				showTokenUsage: display.showTokenUsage,
-				showTurnTime: display.showTurnTime,
 				hideThinking: display.hideThinkingBlock,
 				proseOnlyThinking: display.proseOnlyThinking,
 				expandThinkingBlocks: display.expandThinkingBlocks,
@@ -517,8 +509,6 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 export interface ContextDisplay {
 	readonly toolOutputExpanded: Signal<boolean>;
 	readonly toolActivity: Signal<ToolActivityMode>;
-	readonly showTokenUsage: Signal<boolean>;
-	readonly showTurnTime: Signal<boolean>;
 	readonly hideThinkingBlock: Signal<boolean>;
 	readonly proseOnlyThinking: Signal<boolean>;
 	readonly expandThinkingBlocks: Signal<boolean>;
@@ -530,8 +520,6 @@ function createDisplay(settings: Settings): ContextDisplay {
 	return {
 		toolOutputExpanded: signal(false),
 		toolActivity: signal<ToolActivityMode>("detailed"),
-		showTokenUsage: signal(cfgDisplayShowTokenUsage.get(settings)),
-		showTurnTime: signal(cfgDisplayShowTurnTime.get(settings)),
 		hideThinkingBlock: signal(false),
 		proseOnlyThinking: signal(true),
 		expandThinkingBlocks: signal(false),

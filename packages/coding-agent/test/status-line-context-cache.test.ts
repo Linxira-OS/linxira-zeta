@@ -299,7 +299,6 @@ describe("status line context usage", () => {
 		try {
 			let emit!: (event: { type: string }) => void;
 			let tokens = 100;
-			let rate: number | null = null;
 			let running = false;
 			let accountLabel: string | undefined;
 			const getUsage = vi.fn(() => ({ tokens, contextWindow: 1_000, percent: tokens / 10 }));
@@ -309,7 +308,6 @@ describe("status line context usage", () => {
 					return () => {};
 				},
 				getContextUsage: getUsage,
-				tokenRate: { rate: () => rate },
 				getAsyncJobSnapshot: () => ({ running: running ? [{ type: "bash" }] : [] }),
 				getAnthropicSlowModeLabel: () => accountLabel,
 			});
@@ -325,10 +323,7 @@ describe("status line context usage", () => {
 			};
 
 			const initial = live.facts();
-			expect(live.composerRate()).toBeUndefined();
-			rate = 17.34;
 			await step("message_update");
-			expect(live.composerRate()).toBe(17.3);
 			expect(live.facts()).toBe(initial);
 
 			tokens = 250;

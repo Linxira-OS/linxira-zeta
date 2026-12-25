@@ -1060,6 +1060,8 @@ tui:
 | `tui.wheelLines` | number | `0` | Fullscreen rows per wheel report; zero selects automatic wheel speed. |
 | `tui.exitTranscript` | boolean | `true` | Append the transcript to the normal screen on graceful fullscreen exit. Turn off to leave the original screen as it was. |
 
+The status line is the single persistent runtime-metrics surface: its presets and custom segments already cover model, path, git, context, tokens, cost and rate, so there are no separate transcript or composer readouts to enable. The transcript's turn footer is icon-only (Copy and Fork); the thinking line keeps its duration and token count but no rate.
+
 For a custom status line, set `statusLine.preset: custom` and configure `statusLine.leftSegments`, `statusLine.rightSegments`, and `statusLine.segmentOptions`. Include `status` in either segment list to render extension statuses registered through `ctx.ui.setStatus()`, ordered by key and joined inline; in the ANSI-rendered status bar, statuses that set their own foreground colour keep it and plain ones use the accent colour (the native Rex/Tern status line still draws them in the accent colour). Set `statusLine.showHookStatus: false` to suppress the same statuses in the footer.
 
 The `path` segment abbreviates the home directory to `~`. On Windows, shared path formatting recognizes both the long home name and its existing 8.3 aliases (such as `ADMINI~1`), including in tool labels and error text. Only the home prefix is abbreviated; remaining path components keep their spelling, and formatting does not change the working directory or environment. Set `statusLine.segmentOptions.path.abbreviate: false` to keep the full path in the status line.

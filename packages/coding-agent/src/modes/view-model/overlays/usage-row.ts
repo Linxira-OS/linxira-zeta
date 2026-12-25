@@ -16,7 +16,11 @@ export function turnElapsedMs(
 	return elapsed > 0 ? Math.round(elapsed) : undefined;
 }
 
-/** A finished turn's totals, the `zeta.turn.usage` footer under its last answer. */
+/**
+ * A finished turn's totals. The `zeta.turn.usage` row under its last answer
+ * marks the turn's end (the row itself is icon-only; the status line owns
+ * runtime metrics).
+ */
 export interface TurnUsageSummary {
 	/** Prompt→yield wall time; undefined when either end is unknown. */
 	readonly elapsedMs: number | undefined;

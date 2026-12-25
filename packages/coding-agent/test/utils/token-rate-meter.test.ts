@@ -1,5 +1,5 @@
 /**
- * Contracts: working-row live tok/s meter.
+ * Contracts: session live tok/s meter.
  *
  * 1. Inertia: a short burst (a write's args at 3× the settled rate) nudges the
  *    reading in proportion to its token mass instead of replacing it, while a

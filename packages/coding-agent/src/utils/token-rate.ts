@@ -133,7 +133,7 @@ class DecayedSums {
 export type TokenRateDelta = "text_delta" | "thinking_delta" | "toolcall_delta";
 
 /**
- * Live generation throughput for the working row: a kernel-weighted rate over
+ * Live generation throughput for the session: a kernel-weighted rate over
  * recent stream time, `Σ_scales tokens / Σ_scales time` with the sums decayed
  * on {@link METER_HALF_LIVES_MS}. A burst (a write's args) therefore shifts
  * the reading in proportion to its token mass against the last minute or so,

@@ -18,47 +18,53 @@ describe("OpenCode-style start screen", () => {
 		resetSettingsForTest();
 	});
 
-	test("draws a centered composer card, workspace path and version below the logo", async () => {
-		initTheme();
-		root = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-start-screen-"));
-		const cwd = path.join(root, "Temp");
-		fs.mkdirSync(cwd);
-		term = createModeTerminal({
-			columns: 100,
-			rows: 30,
-			version: "2.3.4",
-			settings: Settings.isolated({ "startup.quiet": false, "composer.shape": "band" }),
-		});
-		term.frame.startScreen.setCwd(cwd);
-		await term.start();
-		await term.waitFor(rows => rows.some(row => row.includes("v2.3.4")));
-		await term.settle();
+	test.each(["band", "box"] as const)(
+		"draws the selected %s shape's own composer chrome, workspace path and version below the logo",
+		async shape => {
+			initTheme();
+			root = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-start-screen-"));
+			const cwd = path.join(root, "Temp");
+			fs.mkdirSync(cwd);
+			term = createModeTerminal({
+				columns: 100,
+				rows: 30,
+				version: "2.3.4",
+				settings: Settings.isolated({ "startup.quiet": false, "composer.shape": shape }),
+			});
+			term.frame.startScreen.setCwd(cwd);
+			await term.start();
+			await term.waitFor(rows => rows.some(row => row.includes("v2.3.4")));
+			await term.settle();
 
-		const rows = term.screen();
-		const text = rows.join("\n");
-		expect(text).toContain("Ask anything…");
-		expect(text).toContain(`${path.basename(cwd)}  ${cwd}`);
-		expect(text).toContain("send");
-		expect(text).toContain("commands");
-		expect(text).toContain("v2.3.4");
-		expect(text).not.toContain("Code");
-		expect(text).toContain("╭");
-		expect(text).toContain("╰");
+			const rows = term.screen();
+			const text = rows.join("\n");
+			expect(text).toContain("Ask anything…");
+			expect(text).toContain(`${path.basename(cwd)}  ${cwd}`);
+			expect(text).toContain("send");
+			expect(text).toContain("commands");
+			expect(text).toContain("v2.3.4");
+			expect(text).not.toContain("Code");
+			// The welcome composer draws the selected shape itself: band has only its curved
+			// prompt gutter, box its own rounded frame. No extra frameCard surrounds either.
+			expect(text).toContain("╰");
+			if (shape === "box") expect(text).toContain("╭");
+			else expect(text).not.toContain("╭");
 
-		const footer = rows.findIndex(row => row.includes(cwd));
-		expect(footer).toBe(rows.length - 1);
-		expect(rows[footer]!.trimEnd().endsWith("v2.3.4")).toBe(false);
-		const version = rows.findIndex(row => row.includes("v2.3.4"));
-		const composer = rows.findIndex(row => row.includes("Ask anything…"));
-		const logo = rows.findIndex(row => row.includes("██"));
-		expect(logo).toBeGreaterThanOrEqual(0);
-		expect(version).toBeGreaterThan(logo);
-		expect(composer).toBeGreaterThan(version);
-		expect(composer).toBeLessThan(footer);
-		expect(rows.filter(row => row.includes("v2.3.4")).length).toBe(1);
-		expect(rows[composer]!.search(/\S/)).toBeGreaterThan(0);
-		expect(rows[composer]!.trimEnd().length).toBeLessThan(100);
-	});
+			const footer = rows.findIndex(row => row.includes(cwd));
+			expect(footer).toBe(rows.length - 1);
+			expect(rows[footer]!.trimEnd().endsWith("v2.3.4")).toBe(false);
+			const version = rows.findIndex(row => row.includes("v2.3.4"));
+			const composer = rows.findIndex(row => row.includes("Ask anything…"));
+			const logo = rows.findIndex(row => row.includes("██"));
+			expect(logo).toBeGreaterThanOrEqual(0);
+			expect(version).toBeGreaterThan(logo);
+			expect(composer).toBeGreaterThan(version);
+			expect(composer).toBeLessThan(footer);
+			expect(rows.filter(row => row.includes("v2.3.4")).length).toBe(1);
+			expect(rows[composer]!.search(/\S/)).toBeGreaterThan(0);
+			expect(rows[composer]!.trimEnd().length).toBeLessThan(100);
+		},
+	);
 
 	test("clicking the path opens the workdir menu and clicking the version activates it", async () => {
 		initTheme();

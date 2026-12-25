@@ -157,22 +157,9 @@ export const cfgComposerShape = register({
 	ui: {
 		tab: "appearance",
 		group: "Composer",
-		label: "Composer Shape",
-		description: "Visual layout of the input editor and status line",
+		label: "Editor bar shape",
+		description: "Visual layout of the editor bar and status line",
 		options: "runtime",
-	},
-});
-
-export const cfgComposerTokenRate = register({
-	id: "composer.tokenRate",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "appearance",
-		group: "Composer",
-		label: "Generation Rate",
-		description:
-			"Show a live generation tok/s readout: on the working row next to the session title, or in the native composer bar right after the thinking level, where the last reading stays between turns. Estimated from streamed deltas and corrected by the provider's billed output count as each message completes.",
 	},
 });
 
@@ -794,30 +781,6 @@ export const cfgDisplaySmoothStreaming = register({
 		label: "Smooth Streaming",
 		description:
 			"Reveal assistant text and streamed tool input smoothly while chunks arrive (Tern types assistant text out itself)",
-	},
-});
-
-export const cfgDisplayShowTokenUsage = register({
-	id: "display.showTokenUsage",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "appearance",
-		group: "Display",
-		label: "Show Token Usage",
-		description: "Show the turn footer's token usage, cost and step count on assistant messages",
-	},
-});
-
-export const cfgDisplayShowTurnTime = register({
-	id: "display.showTurnTime",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "appearance",
-		group: "Display",
-		label: "Show Turn Time",
-		description: "Show the total prompt-to-yield time (including tool calls) in the turn footer",
 	},
 });
 

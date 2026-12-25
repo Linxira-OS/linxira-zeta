@@ -1,10 +1,11 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
  * The OpenCode-style start screen (`zeta.start.screen`): centered logo, the
- * version/update line beneath it, composer card (with its model/mode row),
- * shortcut hints, transient status, and the bottom row holding the clickable
- * working directory. With an offered update, clicking the version line installs
- * the new version; otherwise it checks for one.
+ * version/update line beneath it, the live composer in the selected editor-bar
+ * shape (with its model/mode row), shortcut hints, transient status, and the
+ * bottom row holding the clickable working directory. With an offered update,
+ * clicking the version line installs the new version; otherwise it checks for
+ * one.
  *
  * The terminal look (`../styles/start-screen`) paints the centered layout
  * around the live composer node; Tern gets the same content as native nodes.

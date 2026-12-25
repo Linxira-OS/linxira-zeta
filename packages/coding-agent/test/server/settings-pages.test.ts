@@ -270,9 +270,9 @@ describe("pages settings panel", () => {
 			expect(badApproval.message).toMatch(/one of/);
 			expect(badApproval.message).not.toContain("bogus");
 
-			const wrongBoolean = await errorFrom(setPanel({ path: "display.showTokenUsage", value: "yes" }));
+			const wrongBoolean = await errorFrom(setPanel({ path: "display.cacheMissMarker", value: "yes" }));
 			expectInvalid(wrongBoolean);
-			expect(wrongBoolean.message).toContain("display.showTokenUsage");
+			expect(wrongBoolean.message).toContain("display.cacheMissMarker");
 			expect(wrongBoolean.message).not.toContain("yes");
 
 			const badLang = await errorFrom(setPanel({ path: "tools.approvalMode", value: "write", lang: "fr" as never }));

@@ -67,10 +67,8 @@ import type { FigureCell } from "../../ui/transcript/figures/svg";
 import {
 	AssistantMessageBlock,
 	type AssistantMessageModel,
-	thinkingTail,
 	type ToolResultMedia,
 } from "../../ui/transcript/messages/assistant-message";
-import { ThinkingRateMeter } from "../../session/transcript/thinking-speed";
 import { ReadGroup, ReadGroupBlock, type ReadResult } from "../../ui/transcript/read-group";
 import { ToolBlock, ToolCall, type ToolCallResult, type ToolPresentation } from "../../ui/transcript/tool-block";
 import { type MessageFaceEnv, type MessageFaceOptions, messageFace } from "./messages";
@@ -88,10 +86,6 @@ export interface DisplayFlags {
 	readonly toolOutputExpanded: Signal<boolean>;
 	/** `display.toolActivity`. */
 	readonly toolActivity: Signal<ToolActivityMode>;
-	/** `display.showTokenUsage`: the turn footer's tokens, cost and step count. */
-	readonly showTokenUsage: Signal<boolean>;
-	/** `display.showTurnTime`: the turn footer's prompt→yield time. */
-	readonly showTurnTime: Signal<boolean>;
 	/** Thinking hidden (the effective state: the setting, or thinking off with nothing to reveal). */
 	readonly hideThinking: Signal<boolean>;
 	readonly proseOnlyThinking: Signal<boolean>;
@@ -299,7 +293,6 @@ export class TranscriptPresenter {
 			errorPinned: signal(false),
 			errorExpanded: signal(false),
 		};
-		const thinkingRate = signal(0);
 		const sessionManager = this.#host.viewSession.sessionManager;
 		const model: AssistantMessageModel = {
 			message: signals.message,
@@ -324,10 +317,7 @@ export class TranscriptPresenter {
 			cacheInvalidation: signals.cacheInvalidation,
 			servedModelMismatch: signals.servedModelMismatch,
 			turnUsage: signals.turnUsage,
-			showTokenUsage: display.showTokenUsage,
-			showTurnTime: display.showTurnTime,
 			rewound: signals.rewound,
-			thinkingRate,
 			actions: this.#host.onAssistantAction !== undefined,
 			textRenderers: () => {
 				this.#rendererRevision();
@@ -354,28 +344,6 @@ export class TranscriptPresenter {
 			// The reply settles once nothing streams into it any more.
 			effect(() => {
 				if (signals.finalized()) this.#settleSoon(() => view.block);
-			});
-			// The live thinking speed: sampled from streamed updates while the reply's tail is thinking
-			// (a final update's usage jump is no stream sample); back to 0 once the thinking stops.
-			const meter = new ThinkingRateMeter();
-			let thinking = false;
-			effect(() => {
-				const current = signals.message();
-				const live =
-					current !== undefined &&
-					signals.transient() &&
-					!signals.finalized() &&
-					thinkingTail(current) !== undefined;
-				untrack(() => {
-					if (live) {
-						thinking = true;
-						thinkingRate.set(meter.sample(current.usage.reasoningTokens ?? current.usage.output));
-					} else if (thinking) {
-						thinking = false;
-						meter.stop();
-						thinkingRate.set(0);
-					}
-				});
 			});
 			return <AssistantMessageBlock model={model} />;
 		};

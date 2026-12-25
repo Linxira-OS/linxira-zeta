@@ -1,7 +1,8 @@
 /**
  * A turn's usage is one footer under its last answer: the tool loop's
  * requests sum into `zeta.turn.usage`, and no per-request `zeta.usage` or
- * `zeta.usage.turn` node is emitted live or on replay.
+ * `zeta.usage.turn` node is emitted live or on replay. The footer itself is
+ * icon-only; runtime metrics live on the status line.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
@@ -12,7 +13,6 @@ import type { SessionContext } from "@linxiraos/zeta/session/session-context";
 import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
 import { untrack, type UiNode } from "@linxiraos/pi-tui";
-import { formatNumber } from "@linxiraos/pi-utils";
 import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
 
 const AT = new Date(2026, 0, 2, 3, 4, 5).getTime();
@@ -22,11 +22,6 @@ const STEP_TOKENS = [
 	{ input: 2_000, output: 20 },
 	{ input: 3_000, output: 30 },
 ];
-const TOTAL_INPUT = STEP_TOKENS.reduce((sum, step) => sum + step.input, 0);
-const TOTAL_OUTPUT = STEP_TOKENS.reduce((sum, step) => sum + step.output, 0);
-const TOTAL_TOKENS = TOTAL_INPUT + TOTAL_OUTPUT;
-const TOKENS_LABEL = formatNumber(TOTAL_TOKENS);
-const READ_TOKENS_LABEL = formatNumber(STEP_TOKENS[0]!.input + STEP_TOKENS[0]!.output);
 
 afterAll(() => resetSettingsForTest());
 
@@ -114,11 +109,11 @@ function readOnlyTurn(): AgentMessage[] {
 	];
 }
 
-function replayHarness(settings: Record<string, boolean> = {}): {
+function replayHarness(): {
 	ctx: InteractiveModeContext;
 	helpers: UiHelpers;
 } {
-	const ctx = createInteractiveModeContext({ settings: Settings.isolated(settings) });
+	const ctx = createInteractiveModeContext({ settings: Settings.isolated() });
 	const helpers = new UiHelpers(ctx);
 	ctx.addMessageToChat = message => helpers.addMessageToChat(message);
 	return { ctx, helpers };
@@ -147,57 +142,22 @@ function footerTitle(node: UiNode): unknown {
 }
 
 describe("turn footer placement", () => {
-	it("renders one summed footer for a three-step tool turn and no per-request usage nodes", () => {
-		const { ctx, helpers } = replayHarness({ "display.showTokenUsage": true, "display.showTurnTime": true });
+	it("renders one summed footer with icons only for a three-step tool turn", () => {
+		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
 
 		const rendered = renderTranscript(ctx).join("\n");
 		const rows = footers(ctx);
 		expect(rows).toHaveLength(1);
 		expect(emptyUsageNodes(ctx)).toHaveLength(0);
-		expect(footerTitle(rows[0]!)).toBe(
-			`This turn: 1m · ${TOTAL_TOKENS.toLocaleString("en-US")} tokens (${TOTAL_INPUT.toLocaleString("en-US")} in · ${TOTAL_OUTPUT.toLocaleString("en-US")} out) · 3 steps`,
-		);
-		expect(rendered).toContain(`${TOKENS_LABEL} tok`);
-		expect(rendered).toContain("3 steps this turn");
-		expect(rendered).toContain("Δ 1m");
-	});
-
-	it("shows only the time when token usage is off", () => {
-		const { ctx, helpers } = replayHarness({ "display.showTurnTime": true });
-		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
-
-		const rendered = renderTranscript(ctx).join("\n");
-		expect(rendered).toContain("Δ 1m");
-		expect(rendered).not.toContain(" tok");
-		expect(rendered).not.toContain("steps this turn");
-	});
-
-	it("shows tokens, cost and steps but no elapsed when turn time is off", () => {
-		const { ctx, helpers } = replayHarness({ "display.showTokenUsage": true });
-		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
-
-		const rendered = renderTranscript(ctx).join("\n");
-		expect(rendered).toContain(`${TOKENS_LABEL} tok`);
-		expect(rendered).toContain("3 steps this turn");
-		expect(rendered).not.toContain("Δ ");
-	});
-
-	it("renders the footer with no metrics when both settings are off, keeping the exact title", () => {
-		const { ctx, helpers } = replayHarness();
-		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
-
-		const rows = footers(ctx);
-		const rendered = renderTranscript(ctx).join("\n");
-		expect(rows).toHaveLength(1);
+		expect(footerTitle(rows[0]!)).toBeUndefined();
 		expect(rendered).not.toContain(" tok");
 		expect(rendered).not.toContain("steps this turn");
 		expect(rendered).not.toContain("Δ ");
-		expect(footerTitle(rows[0]!)).toContain(`${TOTAL_TOKENS.toLocaleString("en-US")} tokens`);
 	});
 
 	it("suppresses the footer when a clipped replay opens partway through the run", () => {
-		const { ctx, helpers } = replayHarness({ "display.showTokenUsage": true, "display.showTurnTime": true });
+		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({
 			messages: threeStepTurn().slice(3),
 			clipped: true,
@@ -208,27 +168,23 @@ describe("turn footer placement", () => {
 	});
 
 	it("puts the footer under a read-only turn without a read-group usage line", () => {
-		const { ctx, helpers } = replayHarness({ "display.showTokenUsage": true, "display.showTurnTime": true });
+		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({ messages: readOnlyTurn() } as SessionContext);
 
 		const rendered = renderTranscript(ctx).join("\n");
 		expect(footers(ctx)).toHaveLength(1);
 		expect(emptyUsageNodes(ctx)).toHaveLength(0);
 		expect(rendered).toContain("src/foo.ts");
-		expect(rendered).toContain(`${READ_TOKENS_LABEL} tok`);
+		expect(rendered).not.toContain(" tok");
 	});
 
-	it("draws the same footer live as on replay", async () => {
+	it("draws the same icon-only footer live as on replay", async () => {
 		await Settings.init({ inMemory: true });
-		const { ctx, helpers } = replayHarness({ "display.showTokenUsage": true, "display.showTurnTime": true });
+		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
-		const replayed = renderTranscript(ctx)
-			.filter(row => row.includes("3 steps this turn"))
-			.join("\n");
+		expect(footers(ctx)).toHaveLength(1);
 
-		const liveCtx = createInteractiveModeContext({
-			settings: Settings.isolated({ "display.showTokenUsage": true, "display.showTurnTime": true }),
-		});
+		const liveCtx = createInteractiveModeContext();
 		const controller = new EventController(liveCtx);
 		const messages = threeStepTurn();
 		await controller.handleEvent({
@@ -249,9 +205,6 @@ describe("turn footer placement", () => {
 		const rows = footers(liveCtx);
 		expect(rows).toHaveLength(1);
 		expect(emptyUsageNodes(liveCtx)).toHaveLength(0);
-		const live = renderTranscript(liveCtx)
-			.filter(row => row.includes("3 steps this turn"))
-			.join("\n");
-		expect(live).toBe(replayed);
+		expect(footerTitle(rows[0]!)).toBeUndefined();
 	});
 });

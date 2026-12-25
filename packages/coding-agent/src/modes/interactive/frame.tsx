@@ -562,10 +562,7 @@ export class AppFrame {
 	}
 
 	/** Draw the bar. A startup prediction has no session routes, so it advertises no click actions. */
-	setStatusLine(
-		statusLine: StatusLineView | undefined,
-		live: { readonly actions: ComposerBarRoutes; readonly rate?: Accessor<number | undefined> } | null,
-	): void {
+	setStatusLine(statusLine: StatusLineView | undefined, live: { readonly actions: ComposerBarRoutes } | null): void {
 		this.#barRoutes = statusLine && live ? new Map(Object.entries(live.actions)) : undefined;
 		this.#statusLine.set(statusLine);
 		if (!statusLine) {
@@ -649,16 +646,10 @@ export class AppFrame {
 					</row>
 				);
 			},
-			rate: () => {
-				const value = live?.rate?.();
-				return value === undefined ? undefined : (
-					<rate key="rate" role="zeta.composer.rate" value={value} unit="tok/s" title="Generation rate" />
-				);
-			},
 			extras: facts.extras,
 			usage: facts.usage,
 			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
-			info: live ? <ComposerInfo facts={statusLine.facts} {...(live.rate ? { rate: live.rate } : {})} /> : undefined,
+			info: live ? <ComposerInfo facts={statusLine.facts} /> : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;
@@ -774,7 +765,6 @@ export class AppFrame {
 			...meta,
 			...(git ? { git } : {}),
 			...(facts?.remotePath ? { remotePath: true } : {}),
-			framed: !composerShape(this.#shape()).sideBorders,
 		};
 	}
 

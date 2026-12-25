@@ -65,7 +65,7 @@ function interactiveDescendant(node: UiNode): boolean {
 }
 
 describe("composer info row", () => {
-	it("shows turn elapsed, tokens, cache rate and enabled generation rate without a hit target", async () => {
+	it("shows turn elapsed, tokens and cache rate without a hit target", async () => {
 		term = createModeTerminal({ columns: 120, rows: 24 });
 		term.frame.setShape("pi");
 		const seen: string[] = [];
@@ -78,7 +78,7 @@ describe("composer info row", () => {
 				} satisfies StatusLineSettings),
 				facts: signal(infoFacts()),
 			},
-			{ actions: routes(seen), rate: () => 42.5 },
+			{ actions: routes(seen) },
 		);
 		await term.start();
 		term.frame.shell.setInlineMouse("any");
@@ -87,9 +87,10 @@ describe("composer info row", () => {
 				rows.some(row => row.includes("Test Model")) &&
 				rows.some(row => row.includes("cache 87.5%")) &&
 				rows.some(row => row.includes("8.5K tok")) &&
-				rows.some(row => row.includes("42.5 tok/s")) &&
 				rows.some(row => row.includes("3.0s")),
 		);
+		// The status line owns the live rate; the info row has no readout of its own.
+		expect(term.screen().some(row => row.includes("tok/s"))).toBe(false);
 		const info = infoNode(term.frame.composer.node);
 		expect(info).toBeDefined();
 		expect(interactiveDescendant(info!)).toBe(false);
@@ -108,24 +109,5 @@ describe("composer info row", () => {
 		const modelCol = term.screen()[statusRow]!.indexOf("Test Model") + 2;
 		term.mouse({ x: modelCol, y: statusRow });
 		await term.waitFor(() => seen.includes("status.model"));
-	});
-
-	it("omits the generation rate while its readout is disabled", async () => {
-		term = createModeTerminal({ columns: 120, rows: 24 });
-		term.frame.setShape("pi");
-		term.frame.setStatusLine(
-			{
-				settings: signal({
-					preset: "custom",
-					leftSegments: ["model"],
-					rightSegments: [],
-				} satisfies StatusLineSettings),
-				facts: signal(infoFacts()),
-			},
-			{ actions: routes([]) },
-		);
-		await term.start();
-		await term.waitFor(rows => rows.some(row => row.includes("cache 87.5%")));
-		expect(term.screen().some(row => row.includes("tok/s"))).toBe(false);
 	});
 });

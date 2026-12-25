@@ -116,7 +116,6 @@ test("one Copy glyph and one trailing Fork glyph run copy-answer and fork-turn",
 				expect(copy).toBeGreaterThanOrEqual(0);
 				expect(fork).toBeGreaterThan(copy);
 				expect(term.screen()[row]!.trimEnd().endsWith(FORK_GLYPH)).toBe(true);
-				expect(term.screen()[row]).toContain("1.2s");
 
 				term.mouse({ row, col: copy, button: "left", action: "press", mods: [] });
 				expect(seen).toEqual([{ act: "copy-answer", copyText: "Hello from the answer", at: TS }]);
@@ -147,8 +146,7 @@ test("the footer controls show only on a completed, answered, non-rewound turn w
 			const node = single(<AssistantMessageBlock model={model} />);
 			const term = createTestTerminal(() => ({ main: [node] }), { columns: 80, rows: 14, theme: THEME });
 			try {
-				// The metrics show from the start; the controls wait for the finalized turn.
-				expect(term.screen().some(line => line.includes("1.2s"))).toBe(true);
+				// The icon-only footer has no metrics; the controls wait for the finalized turn.
 				expect(withRole(node, "zeta.turn.copy")).toHaveLength(0);
 				expect(withRole(node, "zeta.turn.fork")).toHaveLength(0);
 				expect(term.screen().some(line => line.includes(COPY_GLYPH))).toBe(false);

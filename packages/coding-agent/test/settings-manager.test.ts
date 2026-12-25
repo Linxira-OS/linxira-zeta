@@ -23,7 +23,7 @@ import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 import {
 	cfgSymbolPreset,
-	cfgDisplayShowTokenUsage,
+	cfgDisplayCacheMissMarker,
 	cfgDisplayToolActivity,
 	cfgAskTimeout,
 	cfgThemeDark,
@@ -1283,13 +1283,13 @@ describe("Settings", () => {
 	describe("get()", () => {
 		it("resolves overrides, schema defaults, and falsey values", () => {
 			const isolated = Settings.isolated({
-				"display.showTokenUsage": false,
+				"display.cacheMissMarker": false,
 				setupVersion: 0,
 				shellPath: "",
 				enabledModels: [],
 			});
 
-			expect(cfgDisplayShowTokenUsage.get(isolated)).toBe(false);
+			expect(cfgDisplayCacheMissMarker.get(isolated)).toBe(false);
 			expect(cfgSetupVersion.get(isolated)).toBe(0);
 			expect(cfgShellPath.get(isolated)).toBe("");
 			expect(cfgEnabledModels.get(isolated)).toEqual([]);
@@ -1310,15 +1310,15 @@ describe("Settings", () => {
 		it("invalidates cached resolved values after set, override, and clearOverride", () => {
 			const isolated = Settings.isolated();
 
-			expect(cfgDisplayShowTokenUsage.get(isolated)).toBe(false);
-			cfgDisplayShowTokenUsage.set(isolated, true);
-			expect(cfgDisplayShowTokenUsage.get(isolated)).toBe(true);
+			expect(cfgDisplayCacheMissMarker.get(isolated)).toBe(false);
+			cfgDisplayCacheMissMarker.set(isolated, true);
+			expect(cfgDisplayCacheMissMarker.get(isolated)).toBe(true);
 
-			cfgDisplayShowTokenUsage.override(isolated, false);
-			expect(cfgDisplayShowTokenUsage.get(isolated)).toBe(false);
+			cfgDisplayCacheMissMarker.override(isolated, false);
+			expect(cfgDisplayCacheMissMarker.get(isolated)).toBe(false);
 
-			cfgDisplayShowTokenUsage.clearOverride(isolated);
-			expect(cfgDisplayShowTokenUsage.get(isolated)).toBe(true);
+			cfgDisplayCacheMissMarker.clearOverride(isolated);
+			expect(cfgDisplayCacheMissMarker.get(isolated)).toBe(true);
 		});
 
 		it("isolates mutable defaults between instances and from the schema", () => {
@@ -1923,7 +1923,7 @@ describe("Settings", () => {
 					expect(cfgModelRoles.get(settings)).toEqual(expectedRoles);
 					expect(cfgRetryFallbackChains.get(settings)).toEqual(expectedChains);
 
-					cfgDisplayShowTokenUsage.set(settings, true);
+					cfgDisplayCacheMissMarker.set(settings, true);
 					await settings.flush();
 					const saved = await readSettings();
 					expect(saved.modelRoles ?? {}).toEqual(expectedRoles);
@@ -2012,7 +2012,7 @@ describe("Settings", () => {
 
 			expect(cfgModelRoles.get(settings)).toEqual({});
 			expect(cfgRetryFallbackChains.get(settings)).toEqual({});
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const saved = await readSettings();
 			expect(saved.modelRoles).toBeUndefined();
@@ -2106,7 +2106,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgImagesQuestionTimeoutMs.get(settings)).toBe(42);
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).inspect_image).toBeUndefined();
 		});
@@ -2118,7 +2118,7 @@ describe("Settings", () => {
 
 			expect(cfgTaskIsolationEnabled.get(settings)).toBe(false);
 			expect(cfgIsolationBackend.get(settings)).toBe("auto");
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const saved = await readSettings();
 			expect((saved.task as Record<string, Record<string, unknown>>).isolation).toEqual({ enabled: false });
@@ -2164,7 +2164,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgExaEnabled.get(settings)).toBe(false);
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).exa).toEqual({ enabled: false });
 		});
@@ -2178,7 +2178,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgExaEnabled.get(settings)).toBe(false);
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).exa).toEqual({ enabled: false });
 		});
@@ -2189,7 +2189,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgExaEnabled.get(settings)).toBe(true);
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).exa).toBeUndefined();
 		});
@@ -2200,7 +2200,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgComputerEnabled.get(settings)).toBe(true);
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).computer).toEqual({ enabled: true });
 		});
@@ -2211,7 +2211,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgComputerTakeover.get(settings)).toBe("refuse");
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).computer).toEqual({ enabled: true, takeover: "refuse" });
 		});
@@ -2222,7 +2222,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgComputerTakeover.get(settings)).toBe("fallback");
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).computer).toEqual({ enabled: true });
 		});
@@ -2233,7 +2233,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const saved = await readSettings();
 			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
@@ -2246,7 +2246,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const saved = await readSettings();
 			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
@@ -2419,7 +2419,7 @@ describe("Settings", () => {
 
 			expect(cfgDisplayToolActivity.get(settings)).toBe(mode);
 			// The legacy key leaves config.yml on the next save.
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const display = (await readSettings()).display as Record<string, unknown>;
 			expect("hideToolActivity" in display).toBe(false);
@@ -2443,11 +2443,11 @@ describe("Settings", () => {
 			expect(fs.readFileSync(path.join(agentDir, "last-changelog-version"), "utf8")).toBe("0.40.0");
 
 			// Key stripped from config.yml on the next save.
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 			const onDisk = await readSettings();
 			expect("lastChangelogVersion" in onDisk).toBe(false);
-			expect((onDisk.display as Record<string, unknown>).showTokenUsage).toBe(true);
+			expect((onDisk.display as Record<string, unknown>).cacheMissMarker).toBe(true);
 		});
 
 		it("never clobbers an existing marker with the legacy config value", async () => {
@@ -2586,7 +2586,7 @@ describe("Settings", () => {
 			expect(cfgTodoRemindersMax.get(settings)).toBe(1);
 
 			// Touch an unrelated key so the migrated tree is written back.
-			cfgDisplayShowTokenUsage.set(settings, true);
+			cfgDisplayCacheMissMarker.set(settings, true);
 			await settings.flush();
 
 			const onDisk = await readSettings();
@@ -2628,13 +2628,13 @@ describe("Settings", () => {
 					// This is a comment
 					"display": {
 						/* Multiline comment */
-						"showTokenUsage": true
+						"cacheMissMarker": true
 					}
 				}`,
 			);
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
-			expect(cfgDisplayShowTokenUsage.get(settings)).toBe(true);
+			expect(cfgDisplayCacheMissMarker.get(settings)).toBe(true);
 			expect(fs.existsSync(jsonPath)).toBe(false);
 			expect(fs.existsSync(`${jsonPath}.bak`)).toBe(true);
 		});

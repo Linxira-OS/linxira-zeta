@@ -10,13 +10,13 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
 import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { untrack, type UiNode } from "@linxiraos/pi-tui";
 import { initTheme } from "../../../src/ui/theme/service";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { blockText } from "../../helpers/transcript-text";
-import { cfgDisplayShowTokenUsage } from "@linxiraos/zeta/modes/settings";
 
 beforeAll(() => {
 	initTheme();
@@ -95,20 +95,8 @@ describe("EventController finalizes assistant block when tool-call args stream",
 		expect(finalized).toBe(false);
 	});
 
-	it("marks the streaming assistant finalized even when the turn footer is enabled", async () => {
-		await Settings.init({ inMemory: true, cwd: process.cwd() });
-		cfgDisplayShowTokenUsage.set(settings, true);
-		const message = makeStreamingMessage([
-			{ type: "thinking", thinking: "planning" },
-			{ type: "toolCall", id: "tc-2", name: "write", arguments: { file_path: "/tmp/b.ts", content: "y" } },
-		]);
-		const finalized = await dispatchUpdate(message);
-		expect(finalized).toBe(true);
-	});
-
 	it("renders the turn footer under the answer at message_end, not a separate usage row", async () => {
 		await Settings.init({ inMemory: true, cwd: process.cwd() });
-		cfgDisplayShowTokenUsage.set(settings, true);
 		const timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
 		const message: AssistantMessage = {
 			...makeStreamingMessage([{ type: "text", text: "done" }]),
@@ -132,8 +120,11 @@ describe("EventController finalizes assistant block when tool-call args stream",
 		expect(last).toBe(ctx.transcriptBlocks.get(message));
 		const text = blockText(last!);
 		expect(text).toContain("done");
-		expect(text).toContain("1.2K tok this turn");
+		expect(text).not.toContain("1.2K tok this turn");
 		expect(text).not.toContain("03:04");
+		const hasRole = (node: UiNode): boolean =>
+			node.props().role === "zeta.turn.usage" || node.children().some(child => hasRole(child));
+		expect(untrack(() => hasRole(last!.node))).toBe(true);
 	});
 });
 describe("EventController finalizes orphaned post-tool assistant segments", () => {

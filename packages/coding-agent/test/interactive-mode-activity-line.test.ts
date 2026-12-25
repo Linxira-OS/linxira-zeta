@@ -2,9 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { cfgComposerTokenRate } from "@linxiraos/zeta/modes/settings";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
@@ -76,8 +75,6 @@ describe("InteractiveMode native dock activity line", () => {
 	afterEach(() => {
 		mode.clearWorking();
 		mode.setTodos([]);
-		session.tokenRate.reset();
-		cfgComposerTokenRate.clearOverride(settings);
 	});
 
 	afterAll(async () => {
@@ -114,21 +111,5 @@ describe("InteractiveMode native dock activity line", () => {
 
 		mode.setTodos(PLAN);
 		expect(keys(activity())).toEqual(["status", "todo"]);
-	});
-
-	it("shows tok/s in the composer bar only with the setting on and a reading", async () => {
-		const rate = () => nodes(describeNode(mode.composer.node)).find(n => role(n) === "zeta.composer.rate");
-		session.tokenRate.seed(1_000, 10_000);
-		expect(rate()).toBeUndefined();
-
-		cfgComposerTokenRate.override(settings, true);
-		// The setting change reaches the bar on the next tick.
-		await Bun.sleep(0);
-		expect(rate()?.p).toMatchObject({ value: 100, unit: "tok/s" });
-
-		session.tokenRate.reset();
-		// The meter is not reactive: the session event after a reset refreshes the status facts.
-		mode.statusLine.refresh();
-		expect(rate()).toBeUndefined();
 	});
 });

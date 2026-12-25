@@ -300,13 +300,8 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 			"让 judge 模型角色对每条 `question` 规则提问（基于已完成的回复、推理与工具调用）；肯定回答则以警告形式注入该规则",
 	},
 	"composer.shape": {
-		label: "编辑器形状",
-		description: "输入编辑器和状态行的视觉布局",
-	},
-	"composer.tokenRate": {
-		label: "生成速率",
-		description:
-			"在工作行上实时显示生成 tok/s 读数，紧靠会话标题右侧；依据流式增量估算，并在每条消息完成时按服务商的计费输出数校正",
+		label: "编辑栏形状",
+		description: "编辑栏和状态行的视觉布局",
 	},
 	"composer.recallClearedDrafts": {
 		label: "找回已清除的草稿",
@@ -329,7 +324,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"statusLine.contextLine": {
 		label: "上下文响应行",
-		description: "左右分段之间的行如何反映上下文使用情况（仅限 box 编辑器形状）",
+		description: "左右分段之间的行如何反映上下文使用情况（仅限 box 编辑栏形状）",
 	},
 	modelRoles: {
 		label: "模型角色",
@@ -700,14 +695,6 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"display.pinnedAgents": {
 		label: "固定智能体",
 		description: "编辑器上方的固定活跃智能体跳转列表（off 隐藏；collapsed 显示数行并可展开；full 列出全部）",
-	},
-	"display.showTokenUsage": {
-		label: "显示 token 用量",
-		description: "在助手消息的轮次页脚显示 token 用量、费用和步数",
-	},
-	"display.showTurnTime": {
-		label: "显示轮次耗时",
-		description: "在轮次页脚显示从提示到产出结束的总耗时（含工具调用）",
 	},
 	"display.cacheMissMarker": {
 		label: "缓存未命中标记",
