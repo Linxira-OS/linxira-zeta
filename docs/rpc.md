@@ -52,6 +52,10 @@ The initial ready frame uses protocol v1 and advertises the opt-in lossless tran
 }
 ```
 
+A WebSocket attach adds optional `attachmentId` (an opaque, server-chosen
+string) to this frame; stdio omits it. It names this connection, not the
+session, and does not change the protocol version. Older clients ignore it.
+
 Clients that support protocol v2 SHOULD immediately send:
 
 ```json
@@ -125,6 +129,15 @@ ws://127.0.0.1:43143/api/rpc/ws?sessionId=<session-id>
   chunking works unchanged.
 - The backend owns the session. Closing the socket only detaches the client;
   the turn keeps running and a later client can attach to the same session.
+- Each attach is identified by its own opaque, server-chosen `attachmentId` in
+  the `ready` frame. Several attachments may coexist for one session (attached
+  TUI, Pages, Team), and the id is diagnostic/fencing data, not a credential.
+- When the session moves — local handoff, a Team/remote takeover, or disposal of
+  its owning wrapper — the backend closes the old attachments with application
+  close code `4009` and reason `attachment revoked: session moved`. The session,
+  its transcript and the new owner stay alive. A client must treat `4009` as
+  "session moved; reattach once", not as a transient network drop to retry in a
+  backoff loop.
 - Commands act on the live session (`prompt`, `steer`, `abort`, mode entry and
   exit, tool selection, reload, state snapshots). A client must not assume it is
   the only one: another surface may be attached at the same time.

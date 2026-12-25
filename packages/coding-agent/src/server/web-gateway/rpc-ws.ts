@@ -31,6 +31,7 @@ import {
 	type SessionClient,
 } from "../../session/session-client";
 import { getRpcSession, type AgentSessionWrapper } from "./agents";
+import { registerRpcAttachment, releaseRpcAttachment } from "./rpc-attachments";
 import { hostIsLoopback, isAllowedOrigin } from "../web-gateway";
 
 /** WebSocket `data` for this plane: structurally the terminal plane's shape:
@@ -130,6 +131,20 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 		ws.close(code === 0 ? 1000 : 1011, "rpc host closed");
 	};
 
+	// ADR-0203: the attachment is registered before the ready frame goes out,
+	// so a session move can revoke this socket as soon as it exists. The registry
+	// drops the record before this callback runs; `hosts.delete` fences late
+	// inbound frames while the transport close is best-effort.
+	const attachment = registerRpcAttachment(wrapper.realSessionId, (code, reason) => {
+		hosts.delete(ws);
+		close();
+		try {
+			ws.close(code, reason);
+		} catch {
+			// Already closed; unregistration already happened.
+		}
+	});
+
 	const host = runRpcMode(wrapper.getSession(), {
 		client: ws.data.client,
 		sink,
@@ -141,6 +156,7 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 		disposeSession: false,
 		changeCwd: target => wrapper.changeCwd(target),
 		onClosed: closeSocket,
+		attachmentId: attachment.id,
 	}).catch(() => closeSocket(1));
 
 	void host;
@@ -159,7 +175,10 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 			}
 			controller.enqueue(encoder.encode(`${text}\n`));
 		},
-		close,
+		close() {
+			releaseRpcAttachment(attachment);
+			close();
+		},
 	};
 	hosts.set(ws, entry);
 	return entry;

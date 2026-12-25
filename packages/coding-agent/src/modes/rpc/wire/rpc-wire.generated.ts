@@ -1221,6 +1221,8 @@ export interface ReadyEvent {
 	maxReassembledFrameBytes?: number;
 	/** `bash` accepts `excludeFromContext`; require exactly true before sending excluded commands. */
 	supportsBashExcludeFromContext?: boolean;
+	/** Opaque server-chosen id for this WebSocket attachment; absent on stdio pipes. */
+	attachmentId?: string;
 }
 
 export type PromptStatus = "completed" | "aborted" | "error";

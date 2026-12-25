@@ -56,7 +56,7 @@ export class RpcSocketClient {
 	#ready: RpcReadyFrame;
 	#pending = new Map<string, PendingCall>();
 	#events = new Set<(frame: Record<string, unknown>) => void>();
-	#closeListeners = new Set<(reason: string) => void>();
+	#closeListeners = new Set<(reason: string, code: number) => void>();
 	#requestId = 0;
 	#closed = false;
 	#callTimeoutMs: number;
@@ -111,8 +111,8 @@ export class RpcSocketClient {
 		const client = new RpcSocketClient(socket, ready, callTimeoutMs);
 		// The handshake had temporary listeners; from here the client owns the socket.
 		socket.onmessage = event => client.#receive(event.data);
-		socket.onclose = event => client.#shutdown(event.reason || "connection closed");
-		socket.onerror = () => client.#shutdown("socket error");
+		socket.onclose = event => client.#shutdown(event.reason || "connection closed", event.code);
+		socket.onerror = () => client.#shutdown("socket error", 1006);
 
 		if (ready.supportedProtocolVersions.includes(2)) {
 			try {
@@ -152,7 +152,8 @@ export class RpcSocketClient {
 		};
 	}
 
-	onClose(listener: (reason: string) => void): () => void {
+	/** Listen for a close; `code` is the WebSocket application close code (0 when unavailable). */
+	onClose(listener: (reason: string, code: number) => void): () => void {
 		this.#closeListeners.add(listener);
 		return () => {
 			this.#closeListeners.delete(listener);
@@ -205,7 +206,7 @@ export class RpcSocketClient {
 		for (const listener of this.#events) listener(frame as Record<string, unknown>);
 	}
 
-	#shutdown(reason: string): void {
+	#shutdown(reason: string, code = 0): void {
 		if (this.#closed) return;
 		this.#closed = true;
 		for (const pending of this.#pending.values()) {
@@ -213,6 +214,6 @@ export class RpcSocketClient {
 			pending.reject(new RpcSocketError(reason));
 		}
 		this.#pending.clear();
-		for (const listener of this.#closeListeners) listener(reason);
+		for (const listener of this.#closeListeners) listener(reason, code);
 	}
 }
