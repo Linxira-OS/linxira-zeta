@@ -7,16 +7,20 @@
  * it paired. Only the certificate is read; the private key never leaves its
  * configured path and is never parsed here.
  *
- * Plain HTTP / loopback endpoints have no TLS identity, and a reverse proxy or
- * tunnel that terminates TLS elsewhere is not the endpoint we can attest. Both
- * cases return `fingerprint: null` with a reason, and pairing still works —
- * omission is explicit rather than silently claiming an identity.
+ * The pin must describe the certificate the listener actually serves, so the
+ * listener snapshots its TLS material and local origins at startup. The
+ * pairing surface never falls back to `remote.tls` from `web.yml`: that file is
+ * writable at runtime and may describe a certificate the listener did not
+ * load. A plaintext listener records `null` and reports `no_tls`; a request
+ * whose advertised origin is not a listener origin is `proxy_unverified`.
+ *
+ * Enforcement after pairing is a later hardening step: S2 displays and records
+ * the pin, and refuses a substituted pin at pair time.
  */
 
 import { createHash, X509Certificate } from "node:crypto";
-import * as fs from "node:fs/promises";
-import type { WebConfigData } from "../../config/web-config";
-import { normalizeSpkiFingerprint } from "../../remote/fingerprint";
+import { readFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import type { ServeTlsPaths } from "../serve-access";
 
 /** Why a pairing display/payload carries no endpoint fingerprint. */
@@ -29,21 +33,65 @@ export interface ServeEndpointIdentity {
 	readonly reason: EndpointFingerprintUnavailableReason | null;
 }
 
-/**
- * TLS paths the running listener actually uses. `--tls-cert/--tls-key` and
- * `ZETA_SERVE_TLS_CERT/KEY` never enter `web.yml`, so the pairing surface
- * cannot resolve them from config alone; `ZetaServer.start` records them here.
- */
-let activeTls: ServeTlsPaths | null = null;
-
-/** Record (or clear) the TLS paths of the active listener. */
-export function setActiveServeTls(paths: ServeTlsPaths | null): void {
-	activeTls = paths;
+export interface ServeListener {
+	/** `null` is a plaintext listener; the paths feed the TLS listener otherwise. */
+	readonly tls: ServeTlsPaths | null;
+	readonly host: string;
+	readonly port: number;
+	readonly scheme: "http" | "https";
 }
 
-/** The recorded listener TLS paths (`null` for plaintext HTTP). */
-export function activeServeTls(): ServeTlsPaths | null {
-	return activeTls;
+interface RecordedListener {
+	readonly scheme: "http" | "https";
+	readonly port: number;
+	/** Hostnames this listener answers on (configured host, loopback, local NICs). */
+	readonly hosts: ReadonlySet<string>;
+	/**
+	 * Snapshot taken at listener startup. It is `undefined` when the listener is
+	 * not yet known, `null` when it is plaintext, and the parsed identity otherwise.
+	 */
+	readonly identity: ServeEndpointIdentity | null;
+}
+
+let recorded: RecordedListener | null = null;
+
+function normalizeHost(host: string): string {
+	return host
+		.trim()
+		.replace(/^\[|\]$/g, "")
+		.toLowerCase();
+}
+
+/** Whether a bind host is loopback (IPv4 127/8, localhost, IPv6 ::1). */
+function isLoopbackHost(host: string): boolean {
+	if (host === "localhost" || host === "::1") return true;
+	const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
+	return match !== null && match.slice(1).every(part => Number(part) <= 255);
+}
+
+/** Hostnames the listener can legitimately answer on. */
+function listenerHosts(host: string): ReadonlySet<string> {
+	const hosts = new Set<string>();
+	const normalized = normalizeHost(host);
+	const wildcard = normalized === "0.0.0.0" || normalized === "::";
+	if (wildcard) {
+		for (const entries of Object.values(networkInterfaces())) {
+			for (const entry of entries ?? []) hosts.add(normalizeHost(entry.address));
+		}
+	}
+	if (wildcard || isLoopbackHost(normalized)) {
+		hosts.add("127.0.0.1");
+		hosts.add("localhost");
+		hosts.add("::1");
+	}
+	if (!wildcard && normalized !== "") hosts.add(normalized);
+	return hosts;
+}
+
+/** Effective port of an http(s) URL (`URL.port` is empty for scheme defaults). */
+function effectivePort(url: URL): number {
+	if (url.port !== "") return Number(url.port);
+	return url.protocol === "https:" ? 443 : 80;
 }
 
 /**
@@ -54,40 +102,71 @@ export function activeServeTls(): ServeTlsPaths | null {
 export function spkiFingerprintFromCertificatePem(pem: string): string {
 	const certificate = new X509Certificate(pem);
 	const der = certificate.publicKey.export({ type: "spki", format: "der" });
-	if (!Buffer.isBuffer(der)) throw new Error("certificate public key is not exportable as DER");
-	return normalizeSpkiFingerprint(`sha256:${createHash("sha256").update(der).digest("hex")}`);
+	const digest = createHash("sha256").update(der).digest("hex");
+	return `sha256:${digest}`;
 }
 
-/** {@link spkiFingerprintFromCertificatePem} for a certificate file on disk. */
-export async function spkiFingerprintFromCertificateFile(certPath: string): Promise<string> {
-	return spkiFingerprintFromCertificatePem(await fs.readFile(certPath, "utf8"));
+function snapshotTls(tls: ServeTlsPaths | null): ServeEndpointIdentity {
+	if (tls === null) return { fingerprint: null, reason: "no_tls" };
+	try {
+		return { fingerprint: spkiFingerprintFromCertificatePem(readFileSync(tls.cert, "utf8")), reason: null };
+	} catch {
+		return { fingerprint: null, reason: "certificate_unreadable" };
+	}
+}
+
+/**
+ * Record the listener that is about to serve. The certificate is read and
+ * hashed now, so a later in-place rotation cannot change the pin until the
+ * listener restarts with the new material.
+ */
+export function setActiveServeListener(input: ServeListener): void {
+	recorded = {
+		scheme: input.scheme,
+		port: input.port,
+		hosts: listenerHosts(input.host),
+		identity: snapshotTls(input.tls),
+	};
+}
+
+/** Forget the recorded listener (shutdown/tests). */
+export function clearActiveServeListener(): void {
+	recorded = null;
+}
+
+/**
+ * Whether an advertised origin is this listener's own origin: same scheme and
+ * port, and a hostname the listener answers on. Proxy/tunnel origins and
+ * explicit `?url=` overrides therefore do not receive a pin.
+ */
+export function listenerOwnsOrigin(origin: string): boolean {
+	if (recorded === null) return false;
+	let url: URL;
+	try {
+		url = new URL(origin);
+	} catch {
+		return false;
+	}
+	if (url.protocol !== `${recorded.scheme}:`) return false;
+	if (effectivePort(url) !== recorded.port) return false;
+	return recorded.hosts.has(normalizeHost(url.hostname));
 }
 
 /**
  * Resolve the identity this serve endpoint can honestly display at pairing.
  *
- * `tls` wins (the listener's resolved paths); otherwise `remote.tls` from
- * `web.yml` is used, which matches the exposure resolver's fallback chain.
- * A forwarded request is always "unverified proxy": the socket's certificate
- * does not describe the TLS boundary the phone is actually talking to.
+ * `tls` is an explicit override for tests/embeds (`null` means plaintext and
+ * must not fall through to any recorded/config value). Otherwise the startup
+ * snapshot is authoritative; no listener recorded means `no_tls` rather than
+ * guessing from `web.yml`.
  */
-export async function resolveServeEndpointIdentity(
-	input: {
-		config?: WebConfigData;
-		tls?: ServeTlsPaths | null;
-		forwarded?: boolean;
-	} = {},
-): Promise<ServeEndpointIdentity> {
+export function resolveServeEndpointIdentity(
+	input: { tls?: ServeTlsPaths | null; forwarded?: boolean; origin?: string } = {},
+): ServeEndpointIdentity {
 	if (input.forwarded === true) return { fingerprint: null, reason: "proxy_unverified" };
-	const configured = input.config?.remote.tls;
-	const tls =
-		input.tls ??
-		activeTls ??
-		(configured?.cert && configured.key ? { cert: configured.cert, key: configured.key } : null);
-	if (tls === null) return { fingerprint: null, reason: "no_tls" };
-	try {
-		return { fingerprint: await spkiFingerprintFromCertificateFile(tls.cert), reason: null };
-	} catch {
-		return { fingerprint: null, reason: "certificate_unreadable" };
+	if (input.origin !== undefined && !listenerOwnsOrigin(input.origin)) {
+		return { fingerprint: null, reason: "proxy_unverified" };
 	}
+	if (input.tls !== undefined) return snapshotTls(input.tls);
+	return recorded?.identity ?? { fingerprint: null, reason: "no_tls" };
 }

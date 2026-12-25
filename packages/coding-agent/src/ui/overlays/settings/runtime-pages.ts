@@ -25,8 +25,11 @@ import { RUNTIME_SETTINGS_PAGE_ID, type SettingsPageRequest } from "./page-reque
 import type { SettingsHostPage, SettingsPluginsPrefs, SettingsRuntimePage } from "./settings";
 import { runtimeText } from "./runtime-i18n";
 import {
+	DEVICE_POLICY_CHOICES,
 	bindingDraftFrom,
+	endpointFingerprintReasonLabel,
 	imRuntimeOverview,
+	pairedDeviceRow,
 	runtimeErrorMessage,
 	twoFactorStatusRows,
 	type RuntimeRowSpec,
@@ -556,16 +559,48 @@ class TwoFactorRuntimePage extends RuntimePage {
 	}
 
 	async #root(): Promise<RuntimeView> {
-		const status = await this.client.twoFactorStatus();
+		const [status, inventory] = await Promise.all([this.client.twoFactorStatus(), this.client.deviceInventory()]);
 		return {
 			title: M.settingsRuntimeTwoFactorTitle,
 			lead: status.enrolled ? M.settingsRuntimeTwoFactorLeadEnrolled : M.settingsRuntimeTwoFactorLeadPending,
 			sections: [
 				{ id: "status", title: "Status", rows: twoFactorStatusRows(status).map(spec => ({ ...spec })) },
 				{
+					id: "devices",
+					title: "Paired devices",
+					rows:
+						inventory.devices.length === 0
+							? [
+									this.readonlyRow({
+										id: "devices-empty",
+										label: "No paired devices",
+										hint: "Pairing mints one revocable device token per phone or browser",
+										control: { k: "action", label: M.settingsRuntimeNone, act: "none" },
+									}),
+								]
+							: inventory.devices.map(device => {
+									const spec = pairedDeviceRow(device, inventory.currentDeviceId);
+									if (device.revoked) return this.readonlyRow(spec);
+									return {
+										...this.readonlyRow(spec),
+										control: {
+											k: "choice" as const,
+											value: device.twoFactor,
+											options: DEVICE_POLICY_CHOICES,
+											style: "menu" as const,
+										},
+										change: (value: boolean | string) => this.#changeDevicePolicy(device.id, value),
+									};
+								}),
+				},
+				{
 					id: "actions",
 					title: M.settingsRuntimeActions,
 					rows: [
+						this.action("pairing", "Show pairing code and endpoint pin…", () => this.#showPairing(), {
+							hint: "The endpoint TLS pin is displayed and recorded at pairing; reconnect enforcement is a later step",
+							shown: "Show",
+						}),
 						this.action(
 							"enroll",
 							status.enrolled ? "Re-enroll authenticator…" : "Start enrollment",
@@ -592,6 +627,55 @@ class TwoFactorRuntimePage extends RuntimePage {
 				},
 			],
 		};
+	}
+
+	async #changeDevicePolicy(id: string, value: boolean | string): Promise<void> {
+		if (value !== "inherit" && value !== "required") throw new Error("Unknown two-factor policy");
+		await this.client.setDeviceTwoFactor(id, value);
+		await this.reset();
+	}
+
+	async #showPairing(): Promise<void> {
+		await this.open(async () => {
+			const pairing = await this.client.pairing();
+			const pin = pairing.endpointFingerprint ?? endpointFingerprintReasonLabel(pairing.endpointFingerprintReason);
+			return {
+				title: "Pair a device",
+				lead: "Scan the QR from the pairing payload, or type the one-time code. The pin is recorded with the device that pairs.",
+				sections: [
+					{
+						id: "pairing",
+						title: "One-time pairing",
+						rows: [
+							this.readonlyRow({
+								id: "pairing-code",
+								label: "One-time code",
+								hint: "Single use; expires in 60 seconds",
+								control: { k: "action", label: pairing.code, act: "none" },
+							}),
+							this.readonlyRow({
+								id: "pairing-fingerprint",
+								label: "Endpoint TLS pin",
+								hint: "Displayed and recorded at pairing; reconnect enforcement is a later hardening step",
+								control: { k: "action", label: pin, act: "none" },
+							}),
+							this.readonlyRow({
+								id: "pairing-expires",
+								label: "Expires",
+								control: { k: "action", label: pairing.expiresAt ?? "pinned", act: "none" },
+							}),
+						],
+					},
+					{
+						id: "actions",
+						title: M.settingsRuntimeActions,
+						rows: [
+							this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
+						],
+					},
+				],
+			};
+		});
 	}
 
 	async #enroll(): Promise<void> {

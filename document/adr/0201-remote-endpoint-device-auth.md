@@ -51,8 +51,9 @@ host-key/TLS pinning as hardening steps, not as existing behavior.
      pinned in `known_hosts`; user authentication is the existing SSH
      key/agent.
    - `serve`: a direct HTTPS endpoint (loopback/LAN or a user-owned tunnel).
-     Identity is a recorded TLS SPKI SHA-256 fingerprint, shown at pairing and
-     required to match on reconnect.
+     Identity is a TLS SPKI SHA-256 fingerprint shown at pairing and recorded
+     with the device. S2 displays and records it and refuses a substituted pin
+     at pair time; checking it again on reconnect is a later hardening step.
    - `phone` is a client class, not a host class: the phone is bound as a
      device key to one or more endpoints.
    - The registry is the existing host/SSH account store, extended with
@@ -158,11 +159,15 @@ accepted and merged.
 
 Implementation evidence (`feat/remote-auth-s2`):
 
-- `server/auth/endpoint-identity.ts` reads the configured certificate (never
-  the private key), computes `sha256:<hex>` SPKI, and reports
-  `no_tls`/`proxy_unverified`/`certificate_unreadable` instead of inventing an
-  identity. `ZetaServer.start` records the listener's resolved TLS paths so
-  CLI/env TLS is covered as well as `remote.tls`.
+- `server/auth/endpoint-identity.ts` snapshots the listener's certificate
+  (never the private key) at `ZetaServer.start`, keeping a tri-state
+  unknown/plaintext/TLS record and canonical `sha256:<hex>` SPKI. Pairing never
+  falls back to the mutable `remote.tls` config, and an in-place certificate
+  rotation cannot change the pin until restart. A pin is attached only when the
+  advertised origin is a listener origin (configured host, loopback, or a local
+  interface for a wildcard bind) and the request carries no forwarding header;
+  otherwise the response says `no_tls`, `proxy_unverified`, or
+  `certificate_unreadable`.
 - `server/pairing.ts` adds the `zeta-fingerprint` fragment to the QR payload;
   `GET /api/remote/pairing` returns `endpointFingerprint` and
   `endpointFingerprintReason`; `POST /api/v1/pair` records the live pin and
@@ -176,8 +181,11 @@ Implementation evidence (`feat/remote-auth-s2`):
   `403 two_factor_required / not_enrolled`. Legacy machine tokens, local
   callers and `inherit` devices keep their existing behavior.
 - `PUT /api/remote/devices/:id/two-factor` requires `write` scope plus the
-  machine or a fresh step-up; `modes/components/runtime-settings-client.ts`
-  exposes the policy and pin through the existing device list.
+  machine or a fresh step-up; the handler re-checks `write` with the same
+  credential resolver (covering pages session cookies). The existing Identity
+  & devices page lists each paired device with its recorded pin and an
+  `inherit`/`required` selector, and the pairing view shows the code plus the
+  endpoint pin or its unavailable reason.
 - Focused tests: `remote-pairing-fingerprint`, `device-two-factor-policy`,
   plus the existing `pages-host-auth`, `two-factor-gateway-writes`,
   `two-factor-identity`, `gateway-auth-boundary`, `pages-step-up-policy`,
@@ -193,8 +201,9 @@ Implementation evidence (`feat/remote-auth-s2`):
   key.
 - Cross-network access depends on a user-supplied tunnel; Zeta does not run a
   relay, so the product does not become a public rendezvous service.
-- A changed endpoint fingerprint or SSH host key fails closed; IP changes do
-  not invalidate a device binding.
+- A changed endpoint fingerprint is not detected after pairing in S2; a
+  substituted pin is refused at pair time, and reconnect enforcement is a
+  later hardening step. IP changes do not invalidate a device binding.
 - The Resume page keeps its read-only contract; delete/cleanup needs the S4
   surface before R1/R3-style behavior can be considered done.
 - Device inventory and the per-device 2FA policy live in the existing Remote

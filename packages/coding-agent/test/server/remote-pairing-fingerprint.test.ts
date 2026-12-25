@@ -1,17 +1,23 @@
 /**
  * ADR-0201 S2a: serve endpoint identity in pairing.
  *
- * The pairing display/payload carries the listener's own TLS SPKI SHA-256 so a
- * phone can pin it; the device record keeps it; a supplied pin that does not
- * match the live endpoint is refused without spending the one-time code. A
- * plaintext or proxy-terminated endpoint omits the pin and says why.
+ * The pairing display/payload carries the listener's own TLS SPKI SHA-256 when,
+ * and only when, the advertised origin is the listener itself and the request
+ * was not forwarded. The device record keeps the pin; a supplied pin that does
+ * not match the listener is refused without spending the one-time code. The pin
+ * is display/record metadata in S2 — post-pair enforcement is a later step.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
-import { setActiveServeTls, spkiFingerprintFromCertificatePem } from "../../src/server/auth/endpoint-identity";
+import {
+	clearActiveServeListener,
+	resolveServeEndpointIdentity,
+	setActiveServeListener,
+	spkiFingerprintFromCertificatePem,
+} from "../../src/server/auth/endpoint-identity";
 import { DeviceRegistry, setDeviceRegistryForTest } from "../../src/server/auth/device-registry";
 import { setSessionStoreForTest } from "../../src/server/auth/session-store";
 import { resetTwoFactorGrantsForTests } from "../../src/server/auth/two-factor-auth";
@@ -26,8 +32,10 @@ import { handleRemotePairingGet } from "../../src/server/web-gateway/pairing";
 import { resetRemoteAccessForTests } from "../../src/server/web-gateway/remote-access";
 
 const CERT_PATH = path.resolve(import.meta.dir, "../fixtures/tls/zeta-test-cert.pem");
+const ROTATED_CERT_PATH = path.resolve(import.meta.dir, "../fixtures/tls/zeta-test-other-cert.pem");
 /** Computed independently: openssl x509 -pubkey | openssl pkey -pubin -outform DER | sha256sum. */
 const EXPECTED = "sha256:14046dc080d574ef2c674a396dda9da70aff751d253e63c4c6fba0c2c53d306c";
+const ROTATED = "sha256:616b192616e4bae4f10a7f55694754b02973d289ebb8ea529e5b14f7d622f068";
 const OTHER = `sha256:${"0".repeat(64)}`;
 
 const previousEnv: Record<string, string | undefined> = {};
@@ -41,6 +49,15 @@ function setEnv(key: string, value: string | undefined): void {
 	if (value !== undefined) process.env[key] = value;
 }
 
+function recordListener(tls: "tls" | "plaintext", options: { host?: string; port?: number } = {}): void {
+	setActiveServeListener({
+		tls: tls === "tls" ? { cert: CERT_PATH, key: "unused-by-fingerprint" } : null,
+		host: options.host ?? "127.0.0.1",
+		port: options.port ?? 43143,
+		scheme: tls === "tls" ? "https" : "http",
+	});
+}
+
 function testOperations(): PagesOperations {
 	return new PagesOperations([
 		{
@@ -50,15 +67,25 @@ function testOperations(): PagesOperations {
 	] as unknown as PagesFamily[]);
 }
 
-function pairRequest(host: PagesHost, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
+function pairRequest(
+	host: PagesHost,
+	body: unknown,
+	options: { url?: string; headers?: Record<string, string> } = {},
+): Promise<Response> {
 	return host.handle(
-		new Request("http://127.0.0.1:43143/api/v1/pair", {
+		new Request(options.url ?? "https://127.0.0.1:43143/api/v1/pair", {
 			method: "POST",
-			headers: { "content-type": "application/json", ...headers },
+			headers: { "content-type": "application/json", ...options.headers },
 			body: JSON.stringify(body),
 		}),
 		"127.0.0.1",
 	);
+}
+
+async function pairingDisplay(url: string, headers: Record<string, string> = {}): Promise<Record<string, unknown>> {
+	const response = await handleRemotePairingGet(new Request(url, { headers }), "127.0.0.1", { kind: "local" });
+	expect(response.status).toBe(200);
+	return (await response.json()) as Record<string, unknown>;
 }
 
 beforeEach(() => {
@@ -75,11 +102,11 @@ beforeEach(() => {
 	setSessionStoreForTest(undefined);
 	resetTwoFactorGrantsForTests();
 	resetRemoteAccessForTests();
-	setActiveServeTls(null);
+	clearActiveServeListener();
 });
 
 afterEach(() => {
-	setActiveServeTls(null);
+	clearActiveServeListener();
 	setDeviceRegistryForTest(undefined);
 	setSessionStoreForTest(undefined);
 	resetTwoFactorGrantsForTests();
@@ -91,8 +118,16 @@ afterEach(() => {
 
 describe("serve endpoint SPKI identity", () => {
 	test("computes the canonical sha256:<hex> SPKI from a certificate", () => {
-		const pem = fs.readFileSync(CERT_PATH, "utf8");
-		expect(spkiFingerprintFromCertificatePem(pem)).toBe(EXPECTED);
+		expect(spkiFingerprintFromCertificatePem(fs.readFileSync(CERT_PATH, "utf8"))).toBe(EXPECTED);
+		expect(spkiFingerprintFromCertificatePem(fs.readFileSync(ROTATED_CERT_PATH, "utf8"))).toBe(ROTATED);
+	});
+
+	test("an explicit plaintext listener means no_tls and never falls back", () => {
+		expect(resolveServeEndpointIdentity({ tls: null })).toEqual({ fingerprint: null, reason: "no_tls" });
+		expect(resolveServeEndpointIdentity({ tls: { cert: CERT_PATH, key: "unused" } })).toEqual({
+			fingerprint: EXPECTED,
+			reason: null,
+		});
 	});
 
 	test("pairing payload carries the canonical pin and parses it back", () => {
@@ -121,44 +156,66 @@ describe("serve endpoint SPKI identity", () => {
 });
 
 describe("pairing display", () => {
-	test("includes the listener fingerprint only when TLS is configured", async () => {
-		setActiveServeTls({ cert: CERT_PATH, key: "unused-by-fingerprint" });
-		const response = await handleRemotePairingGet(
-			new Request("http://127.0.0.1:43143/api/remote/pairing"),
-			"127.0.0.1",
-			{ kind: "local" },
-		);
-		expect(response.status).toBe(200);
-		const body = (await response.json()) as Record<string, unknown>;
+	test("includes the listener fingerprint only for its own origin", async () => {
+		recordListener("tls");
+		const body = await pairingDisplay("https://127.0.0.1:43143/api/remote/pairing?url=https://127.0.0.1:43143");
 		expect(body.endpointFingerprint).toBe(EXPECTED);
 		expect(body.endpointFingerprintReason).toBeNull();
 		expect(parsePairingPayload(String(body.payload))?.endpointFingerprint).toBe(EXPECTED);
 	});
 
-	test("omits the fingerprint for plain HTTP and says why", async () => {
-		const response = await handleRemotePairingGet(
-			new Request("http://127.0.0.1:43143/api/remote/pairing"),
-			"127.0.0.1",
-			{ kind: "local" },
+	test("omits the fingerprint for plain HTTP, even when web.yml has TLS", async () => {
+		fs.writeFileSync(
+			path.join(agentDir, "web.yml"),
+			`remote:\n  tls:\n    cert: ${JSON.stringify(CERT_PATH)}\n    key: "unused"\n`,
+			"utf8",
 		);
-		const body = (await response.json()) as Record<string, unknown>;
+		recordListener("plaintext");
+		const body = await pairingDisplay("http://127.0.0.1:43143/api/remote/pairing?url=http://127.0.0.1:43143");
 		expect(body.endpointFingerprint).toBeNull();
 		expect(body.endpointFingerprintReason).toBe("no_tls");
 		expect(parsePairingPayload(String(body.payload))?.endpointFingerprint).toBeUndefined();
 	});
 
-	test("omits the fingerprint behind a forwarding proxy", async () => {
-		setActiveServeTls({ cert: CERT_PATH, key: "unused-by-fingerprint" });
-		const response = await handleRemotePairingGet(
-			new Request("https://zeta.example/api/remote/pairing", {
-				headers: { "x-forwarded-for": "198.51.100.9" },
-			}),
-			"198.51.100.9",
-			{ kind: "machine" },
+	test("omits the fingerprint when the advertised origin is a proxy or override", async () => {
+		recordListener("tls");
+		fs.writeFileSync(path.join(agentDir, "web.yml"), "remote:\n  publicUrl: https://proxy.example\n", "utf8");
+		const configured = await pairingDisplay("https://127.0.0.1:43143/api/remote/pairing");
+		expect(configured.endpointFingerprint).toBeNull();
+		expect(configured.endpointFingerprintReason).toBe("proxy_unverified");
+		expect(parsePairingPayload(String(configured.payload))?.endpointFingerprint).toBeUndefined();
+
+		const overridden = await pairingDisplay(
+			"https://127.0.0.1:43143/api/remote/pairing?url=https%3A%2F%2Fproxy.example",
 		);
-		const body = (await response.json()) as Record<string, unknown>;
+		expect(overridden.endpointFingerprint).toBeNull();
+		expect(overridden.endpointFingerprintReason).toBe("proxy_unverified");
+		expect(parsePairingPayload(String(overridden.payload))?.endpointFingerprint).toBeUndefined();
+	});
+
+	test("omits the fingerprint behind a forwarding proxy", async () => {
+		recordListener("tls");
+		const body = await pairingDisplay("https://127.0.0.1:43143/api/remote/pairing", {
+			"x-forwarded-for": "198.51.100.9",
+		});
 		expect(body.endpointFingerprint).toBeNull();
 		expect(body.endpointFingerprintReason).toBe("proxy_unverified");
+	});
+
+	test("the recorded pin is the startup snapshot, not a later file rotation", async () => {
+		const rotatedPath = path.join(tempRoot, "served-cert.pem");
+		fs.copyFileSync(CERT_PATH, rotatedPath);
+		setActiveServeListener({
+			tls: { cert: rotatedPath, key: "unused" },
+			host: "127.0.0.1",
+			port: 43143,
+			scheme: "https",
+		});
+		fs.copyFileSync(ROTATED_CERT_PATH, rotatedPath);
+		expect(resolveServeEndpointIdentity({ origin: "https://127.0.0.1:43143" })).toEqual({
+			fingerprint: EXPECTED,
+			reason: null,
+		});
 	});
 });
 
@@ -185,7 +242,7 @@ describe("device record endpoint pin", () => {
 
 describe("pairing request pin verification", () => {
 	test("records the live endpoint pin with the issued device", async () => {
-		setActiveServeTls({ cert: CERT_PATH, key: "unused-by-fingerprint" });
+		recordListener("tls");
 		const host = new PagesHost(testOperations());
 		const response = await pairRequest(host, { code: host.pairingCode, device: { label: "phone" } });
 		expect(response.status).toBe(200);
@@ -197,7 +254,7 @@ describe("pairing request pin verification", () => {
 	});
 
 	test("refuses a substituted pin without spending the pairing code", async () => {
-		setActiveServeTls({ cert: CERT_PATH, key: "unused-by-fingerprint" });
+		recordListener("tls");
 		const host = new PagesHost(testOperations());
 		const code = host.pairingCode;
 
@@ -210,15 +267,53 @@ describe("pairing request pin verification", () => {
 		expect(await valid.json()).toMatchObject({ device: { endpointFingerprint: EXPECTED } });
 	});
 
-	test("refuses a pin when the endpoint has no TLS identity, then pairs without one", async () => {
+	test("a malformed claimed pin is a 400 that leaves the code usable", async () => {
+		recordListener("tls");
 		const host = new PagesHost(testOperations());
 		const code = host.pairingCode;
 
-		const claimed = await pairRequest(host, { code, device: { endpointFingerprint: EXPECTED } });
+		const malformed = await pairRequest(host, { code, device: { endpointFingerprint: "sha256:not-a-digest" } });
+		expect(malformed.status).toBe(400);
+		expect(await malformed.json()).toMatchObject({ error: "endpoint_fingerprint_invalid" });
+
+		const valid = await pairRequest(host, { code });
+		expect(valid.status).toBe(200);
+		expect(await valid.json()).toMatchObject({ device: { endpointFingerprint: EXPECTED } });
+	});
+
+	test("a forwarded pairing request records no pin and refuses a claimed one", async () => {
+		recordListener("tls");
+		const host = new PagesHost(testOperations());
+		const code = host.pairingCode;
+
+		const claimed = await pairRequest(
+			host,
+			{ code, device: { endpointFingerprint: EXPECTED } },
+			{ headers: { "x-forwarded-for": "198.51.100.9" } },
+		);
+		expect(claimed.status).toBe(409);
+		expect(await claimed.json()).toMatchObject({
+			error: "endpoint_fingerprint_unavailable",
+			reason: "proxy_unverified",
+		});
+
+		const plain = await pairRequest(host, { code }, { headers: { "x-forwarded-for": "198.51.100.9" } });
+		expect(plain.status).toBe(200);
+		const body = (await plain.json()) as { device: { endpointFingerprint?: string } };
+		expect(body.device.endpointFingerprint).toBeUndefined();
+	});
+
+	test("refuses a pin when the listener is plaintext, then pairs without one", async () => {
+		recordListener("plaintext");
+		const host = new PagesHost(testOperations());
+		const code = host.pairingCode;
+		const url = "http://127.0.0.1:43143/api/v1/pair";
+
+		const claimed = await pairRequest(host, { code, device: { endpointFingerprint: EXPECTED } }, { url });
 		expect(claimed.status).toBe(409);
 		expect(await claimed.json()).toMatchObject({ error: "endpoint_fingerprint_unavailable", reason: "no_tls" });
 
-		const plain = await pairRequest(host, { code });
+		const plain = await pairRequest(host, { code }, { url });
 		expect(plain.status).toBe(200);
 		const body = (await plain.json()) as { device: { endpointFingerprint?: string } };
 		expect(body.device.endpointFingerprint).toBeUndefined();

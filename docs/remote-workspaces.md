@@ -453,8 +453,14 @@ A client may return the pin it saw with `POST /api/v1/pair` as
 `device.endpointFingerprint` (or a top-level `endpointFingerprint`). The server
 compares it with the live listener **before** spending the code: a mismatch
 answers `409 endpoint_fingerprint_mismatch`, and a supplied pin on an endpoint
-with no TLS identity answers `409 endpoint_fingerprint_unavailable`. The live
-pin is recorded with the issued device even when the client omits it.
+with no TLS identity answers `409 endpoint_fingerprint_unavailable`.
+The pin is attached only when the advertised pairing origin is the listener's
+own origin and the request carries no forwarding header; a proxy, `publicUrl`
+elsewhere, or `?url=` override answers `proxy_unverified` and carries no pin.
+The listener snapshots its certificate at startup, so rotating the file in
+place does not change the displayed pin. This is display/record metadata in
+S2: a changed fingerprint is **not** checked again on reconnect; that
+enforcement is a later hardening step.
 
 - **Rotate token** mints a new 32-byte token, writes it to `web.yml`, and
   records the old one's SHA-256 in `remote.revokedTokens`. The old token is

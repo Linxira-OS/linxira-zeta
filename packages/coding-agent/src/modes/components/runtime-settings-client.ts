@@ -247,8 +247,15 @@ export class RuntimeSettingsClient {
 				typeof row.endpointFingerprintReason === "string" ? row.endpointFingerprintReason : null,
 		};
 	}
+	async deviceInventory(): Promise<{ devices: RuntimeDevice[]; currentDeviceId: string | null }> {
+		const row = await this.request("/api/remote/devices");
+		return {
+			devices: rows(row.devices).map(runtimeDevice),
+			currentDeviceId: typeof row.currentDeviceId === "string" ? row.currentDeviceId : null,
+		};
+	}
 	async devices(): Promise<RuntimeDevice[]> {
-		return rows((await this.request("/api/remote/devices")).devices).map(runtimeDevice);
+		return (await this.deviceInventory()).devices;
 	}
 	/**
 	 * Tighten or relax one device's 2FA policy. There is no `off`: the global

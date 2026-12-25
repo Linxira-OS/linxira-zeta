@@ -13,6 +13,7 @@
  */
 
 import { WebConfig } from "../../config/web-config";
+import { credentialAllows, isGenuinelyLocalRequest, resolveCredential } from "../web-gateway/remote-access";
 import { twoFactorPolicyChangeDenial } from "./two-factor-auth";
 import { deviceRegistry, isDeviceTwoFactorPolicy, type DeviceRegistry, type DeviceRecord } from "./device-registry";
 
@@ -100,9 +101,14 @@ export async function handleDeviceTwoFactorPut(
 	registry: DeviceRegistry = deviceRegistry(),
 ): Promise<Response> {
 	if (req.method !== "PUT") return json({ error: "Method not allowed" }, 405);
-	const caller = await identifyCaller(req, registry);
-	if (caller.kind === "device" && !(caller.device?.scopes.includes("write") ?? false)) {
-		return json({ error: "insufficient_scope" }, 403);
+	// The central gateway also classifies this route as `write`; repeat the check
+	// with the credential resolver so a pages session cookie is covered too, and
+	// a future caller cannot reach the handler without the scope.
+	if (!isGenuinelyLocalRequest(req, remoteAddr)) {
+		const credential = await resolveCredential(req);
+		if (credential === null || !credentialAllows(credential, "write")) {
+			return json({ error: "insufficient_scope" }, 403);
+		}
 	}
 	const denial = await twoFactorPolicyChangeDenial(req, remoteAddr);
 	if (denial) return denial;

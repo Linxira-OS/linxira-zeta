@@ -275,14 +275,16 @@ shows the same code beside its QR (`#zeta-pair=<code>`); set
 `ZETA_STUDIO_PAIRING_CODE` to pin it for scripted runs.
 `GET /api/remote/pairing` returns
 `{url, code, expiresAt, payload, svg, endpointFingerprint, endpointFingerprintReason}`
-and never the machine token. When the listener terminates TLS itself the payload
-fragment also carries `zeta-fingerprint=sha256:<64 hex>` (the certificate SPKI);
-plain HTTP answers `no_tls`, a forwarded (proxy/tunnel-terminated) request
-answers `proxy_unverified`, and an unreadable certificate answers
-`certificate_unreadable`. Only the certificate is read — the private key is
-never parsed or returned — and a phone may send the pin back as
-`device.endpointFingerprint` on `POST /api/v1/pair`; a mismatch is a `409`
-before the pairing code is spent. Bodies are capped at
+and never the machine token. When the listener terminates TLS itself and the advertised origin is that
+listener (no forwarding header, no proxy/`publicUrl`/`?url=` elsewhere), the
+payload fragment also carries `zeta-fingerprint=sha256:<64 hex>` (the
+certificate SPKI, snapshotted at listener start). Plain HTTP answers `no_tls`,
+a proxy/foreign origin or forwarded request answers `proxy_unverified`, and an
+unreadable certificate answers `certificate_unreadable`. Only the certificate
+is read — the private key is never parsed or returned — and a phone may send
+the pin back as `device.endpointFingerprint` on `POST /api/v1/pair`; a
+mismatch is a `409` before the pairing code is spent. The pin is displayed and
+recorded at pairing; S2 does not enforce it again on reconnect. Bodies are capped at
 1 MiB, one session may hold eight commands in flight, and a genuinely local
 peer must send a loopback `Origin` (a peer that already presented a token or
 device token proved possession of a secret, so the loopback-only Origin

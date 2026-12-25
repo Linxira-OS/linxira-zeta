@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
 import { DeviceRegistry, deviceRegistry, setDeviceRegistryForTest } from "../../src/server/auth/device-registry";
-import { setSessionStoreForTest } from "../../src/server/auth/session-store";
+import { sessionStore, setSessionStoreForTest } from "../../src/server/auth/session-store";
 import { totp } from "../../src/server/auth/totp";
 import {
 	resetTwoFactorGrantsForTests,
@@ -24,6 +24,7 @@ import { setGatewayDraining } from "../../src/server/web-gateway/draining";
 import { resetRemoteAccessForTests } from "../../src/server/web-gateway/remote-access";
 import { webGatewayFetch } from "../../src/server/web-gateway";
 import { PagesHost, PagesOperations } from "../../src/server/pages-host";
+import { handleDeviceTwoFactorPut } from "../../src/server/auth/device-auth";
 
 const REMOTE_ADDR = "203.0.113.10";
 const MACHINE_TOKEN = "machine-token-for-s2";
@@ -57,6 +58,12 @@ async function writeProbe(
 		remoteAddr,
 	);
 	return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+/** The gate passed and the settings handler saw the body (its 400 is expected). */
+function expectSettingsReached(result: { status: number; body: Record<string, unknown> }): void {
+	expect(result.status).toBe(400);
+	expect(String(result.body.error)).toContain("Unknown setting path");
 }
 
 async function localRequest(pathname: string, init: RequestInit = {}): Promise<Response> {
@@ -190,15 +197,12 @@ describe("gate inheritance and opt-in", () => {
 			`remote:\n  token: ${MACHINE_TOKEN}\n`,
 			"utf8",
 		);
-		const machine = await writeProbe(REMOTE_ADDR, MACHINE_TOKEN);
-		expect(machine.body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, MACHINE_TOKEN));
 
 		const device = await deviceRegistry().issue({ label: "inherit", scopes: ["write"] });
-		const inherited = await writeProbe(REMOTE_ADDR, device.token);
-		expect(inherited.body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, device.token));
 
-		const local = await writeProbe("127.0.0.1");
-		expect(local.body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe("127.0.0.1"));
 	});
 
 	test("a required device fails closed when no secret is enrolled", async () => {
@@ -209,8 +213,8 @@ describe("gate inheritance and opt-in", () => {
 
 		// Another inherit device and the local machine are unaffected.
 		const inherited = await deviceRegistry().issue({ label: "inherit", scopes: ["write"] });
-		expect((await writeProbe(REMOTE_ADDR, inherited.token)).body.error).not.toBe("two_factor_required");
-		expect((await writeProbe("127.0.0.1")).body.error).not.toBe("two_factor_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, inherited.token));
+		expectSettingsReached(await writeProbe("127.0.0.1"));
 	});
 
 	test("required demands a grant even while the global policy is off", async () => {
@@ -223,11 +227,10 @@ describe("gate inheritance and opt-in", () => {
 		expect(denied.body).toMatchObject({ error: "totp_required" });
 
 		// Enrolling a secret does not turn the global policy on: inherit stays open.
-		expect((await writeProbe(REMOTE_ADDR, inherited.token)).body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, inherited.token));
 
 		await verifyDevice(required.token, secret);
-		const allowed = await writeProbe(REMOTE_ADDR, required.token);
-		expect(allowed.body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, required.token));
 	});
 
 	test("inherit follows the global required policy and local stays exempt", async () => {
@@ -240,8 +243,38 @@ describe("gate inheritance and opt-in", () => {
 		expect(denied.body).toMatchObject({ error: "totp_required" });
 
 		await verifyDevice(inherited.token, secret);
-		expect((await writeProbe(REMOTE_ADDR, inherited.token)).body.error).not.toBe("totp_required");
-		expect((await writeProbe("127.0.0.1")).body.error).not.toBe("totp_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, inherited.token));
+		expectSettingsReached(await writeProbe("127.0.0.1"));
+	});
+
+	test("a grant is scoped to one device and does not cover another", async () => {
+		const secret = await enroll2fa();
+		const first = await deviceRegistry().issue({ label: "first", scopes: ["write"], twoFactor: "required" });
+		const second = await deviceRegistry().issue({ label: "second", scopes: ["write"], twoFactor: "required" });
+		await verifyDevice(first.token, secret);
+
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, first.token));
+		const other = await writeProbe(REMOTE_ADDR, second.token);
+		expect(other.status).toBe(403);
+		expect(other.body).toMatchObject({ error: "totp_required" });
+	});
+
+	test("a legacy peer-address grant does not authorize a device", async () => {
+		fs.writeFileSync(
+			path.join(process.env.ZETA_CODING_AGENT_DIR!, "web.yml"),
+			`remote:\n  token: ${MACHINE_TOKEN}\n`,
+			"utf8",
+		);
+		const secret = await enroll2fa();
+		const device = await deviceRegistry().issue({ label: "device", scopes: ["write"], twoFactor: "required" });
+		await verifyDevice(MACHINE_TOKEN, secret);
+
+		const denied = await writeProbe(REMOTE_ADDR, device.token);
+		expect(denied.status).toBe(403);
+		expect(denied.body).toMatchObject({ error: "totp_required" });
+
+		// The machine token itself still uses its peer grant.
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, MACHINE_TOKEN));
 	});
 
 	test("a device-bound pages session follows the device policy", async () => {
@@ -330,7 +363,7 @@ describe("policy setter API", () => {
 			jsonInit({ policy: "inherit" }),
 		);
 		expect(revert.status).toBe(200);
-		expect((await writeProbe(REMOTE_ADDR, device.token)).body.error).not.toBe("two_factor_required");
+		expectSettingsReached(await writeProbe(REMOTE_ADDR, device.token));
 	});
 
 	test("read-only devices cannot set policy, and no off value exists", async () => {
@@ -379,6 +412,46 @@ describe("policy setter API", () => {
 		});
 		expect(approved.status).toBe(200);
 		expect(await approved.json()).toMatchObject({ device: { twoFactor: "required" } });
+	});
+
+	test("a required policy cannot be relaxed without a fresh step-up", async () => {
+		const secret = await enroll2fa();
+		const target = await deviceRegistry().issue({ label: "target", scopes: ["write"], twoFactor: "required" });
+		const caller = await deviceRegistry().issue({ label: "caller", scopes: ["write"] });
+
+		const denied = await gateway(`/api/remote/devices/${target.device.id}/two-factor`, {
+			method: "PUT",
+			headers: headersFor(caller.token),
+			body: JSON.stringify({ policy: "inherit" }),
+		});
+		expect(denied.status).toBe(403);
+		expect(await denied.json()).toMatchObject({ error: "totp_required", stepUp: true });
+
+		await verifyDevice(caller.token, secret);
+		const allowed = await gateway(`/api/remote/devices/${target.device.id}/two-factor`, {
+			method: "PUT",
+			headers: headersFor(caller.token),
+			body: JSON.stringify({ policy: "inherit" }),
+		});
+		expect(allowed.status).toBe(200);
+		expect(await allowed.json()).toMatchObject({ device: { twoFactor: "inherit" } });
+	});
+
+	test("a read-only pages session cannot change policy even when the handler is called directly", async () => {
+		const readOnly = await deviceRegistry().issue({ label: "read", scopes: ["read"] });
+		const target = await deviceRegistry().issue({ label: "target", scopes: ["write"] });
+		const session = await sessionStore().create({ deviceId: readOnly.device.id });
+		const response = await handleDeviceTwoFactorPut(
+			new Request(`http://127.0.0.1:43143/api/remote/devices/${target.device.id}/two-factor`, {
+				method: "PUT",
+				headers: { cookie: `pages_session=${session.id}`, "content-type": "application/json" },
+				body: JSON.stringify({ policy: "required" }),
+			}),
+			target.device.id,
+			REMOTE_ADDR,
+		);
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({ error: "insufficient_scope" });
 	});
 
 	test("unknown device and malformed bodies answer without changing anything", async () => {

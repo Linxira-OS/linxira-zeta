@@ -59,9 +59,9 @@ export async function handleRemotePairingGet(
 	// terminates TLS itself. A plaintext or forwarded (proxy-terminated)
 	// endpoint has no attestable identity; pairing still works and the response
 	// says why so a panel never invents one.
-	const identity = await resolveServeEndpointIdentity({
-		config: config.getData(),
+	const identity = resolveServeEndpointIdentity({
 		forwarded: hasProxyForwardingHeaders(req),
+		origin: url,
 	});
 	let payload: string;
 	try {

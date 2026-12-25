@@ -75,7 +75,7 @@ import {
 	type ServeOwnerRecord,
 } from "./serve-registry";
 import type { ServeTlsPaths } from "./serve-access";
-import { activeServeTls, setActiveServeTls } from "./auth/endpoint-identity";
+import { clearActiveServeListener, setActiveServeListener } from "./auth/endpoint-identity";
 import { startWebGateway, webGatewayFetch, type WebGatewayInstance } from "./web-gateway";
 import { checkRemoteAccess, isGenuinelyLocalRequest } from "./web-gateway/remote-access";
 import { handleStatsRequest, isStatsApiPath, isStatsProxyPath } from "./stats-proxy";
@@ -458,9 +458,15 @@ export class ZetaServer {
 			}
 
 			// The pairing surface displays and records the endpoint's own TLS SPKI.
-			// CLI/env TLS paths never reach web.yml, so record the listener's
-			// resolved paths here; a plaintext listener clears them.
-			setActiveServeTls(this.#options.tls);
+			// Snapshot the listener's material and origins here: a later in-place
+			// certificate rotation must not change the pin the listener actually
+			// serves, and a plaintext listener must never inherit `remote.tls`.
+			setActiveServeListener({
+				tls: this.#options.tls,
+				host: this.#options.host,
+				port: this.#options.port,
+				scheme: this.scheme,
+			});
 
 			// 1. Start the Stats Dashboard unless --web-only disabled it. `--stats-only`
 			//    is explicitly stats (no front door); the default starts both.
@@ -556,7 +562,7 @@ export class ZetaServer {
 
 	async #shutdownResources(): Promise<void> {
 		this.#running = false;
-		if (activeServeTls() === this.#options.tls) setActiveServeTls(null);
+		clearActiveServeListener();
 
 		// Withdraw discovery state first: a newcomer must never be told to reuse
 		// an instance that is already tearing down. `clearServeRegistration` only

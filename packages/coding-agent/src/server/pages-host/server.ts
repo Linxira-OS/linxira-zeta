@@ -450,9 +450,9 @@ export class PagesHost {
 		// secret; comparing it against the live listener keeps a tampered link
 		// from recording a substitute endpoint identity with the device.
 		const claimedFingerprint = this.#claimedEndpointFingerprint(body);
-		const endpointIdentity = await resolveServeEndpointIdentity({
-			config: (await WebConfig.load()).getData(),
+		const endpointIdentity = resolveServeEndpointIdentity({
 			forwarded: hasProxyForwardingHeaders(req),
+			origin: new URL(req.url).origin,
 		});
 		const rawCode = body !== null && typeof body === "object" && "code" in body ? body.code : undefined;
 		const code = typeof rawCode === "string" ? rawCode : "";
