@@ -18,14 +18,16 @@
  */
 import { type Accessor, type JSXNode, signal, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { toolIntentLabel, type TspAgentProps, type TspTone, type TspTreeNode } from "@linxiraos/pi-wire";
+import { type TspTone, type TspTreeNode } from "@linxiraos/pi-wire";
 import { M } from "../../i18n";
 import { settings } from "../../config/settings";
 import { type TodoPhase } from "../../tools/details/todo";
 import type { ObservableSession } from "../../task/session-observer-registry";
+import { subagentEntries, type SubagentEntry } from "../../ui/dock/subagents";
 import { todoTreeNodes, todoWindow } from "../../ui/dock/todo";
 import type { SegmentContext } from "../view-model/status-line/types";
 import { cfgTuiSidebarWidgets } from "../settings";
+import { cfgTaskShowResolvedModelBadge } from "../../task/settings";
 import { btwQueueBadge, btwQueueUnread } from "../view-model/overlays/btw-queue-badge";
 import type { SidebarGitSnapshot } from "./sidebar-git";
 
@@ -107,13 +109,6 @@ function row(text: string, tone: TspTone, role: string, open?: () => void): UiNo
 	});
 }
 
-const agentStatus: Record<ObservableSession["status"], TspAgentProps["status"]> = {
-	active: "running",
-	completed: "done",
-	failed: "failed",
-	aborted: "aborted",
-};
-
 /** Descriptions of the subagents at work: a pending task they match reads as active. */
 function activeSubagentDescriptions(provider: (() => ObservableSession[]) | undefined): string[] {
 	const out: string[] = [];
@@ -162,22 +157,24 @@ function todoPanel(
 	};
 }
 
-/** The subagent panel's frame data: the running/total header and the rows it shows. */
+/**
+ * The subagent panel's frame data, built from the same {@link subagentEntries}
+ * projection as the main HUD: only running work is listed and counted, and
+ * the row name is the agent's display id (not a per-batch `Subagent #N` spawn
+ * label). Finished, failed, aborted, idle and parked sessions stay in the
+ * Agent Hub; they never inflate the rail's header.
+ */
 function subagentPanel(provider: (() => ObservableSession[]) | undefined): {
 	header: string;
-	rows: readonly ObservableSession[];
+	rows: readonly SubagentEntry[];
 } | null {
 	if (!provider) return null;
-	const subs = provider().filter(session => session.kind === "subagent");
-	if (subs.length === 0) return null;
-	const running = subs.filter(session => session.status === "active").length;
-	// Active work first so a long completed tail cannot hide it, then the
-	// registry's spawn order for the rest, capped at the row limit.
-	const ordered = [...subs.filter(s => s.status === "active"), ...subs.filter(s => s.status !== "active")];
+	const entries = subagentEntries(provider(), cfgTaskShowResolvedModelBadge.get(settings));
+	if (entries.length === 0) return null;
 	const symbols = currentTheme().symbols;
 	return {
-		header: `${symbols.icon("agents")} ${M.sidebarAgents} · ${running}/${subs.length} ${M.sidebarRunning}`,
-		rows: ordered.slice(0, SUBAGENT_ROW_LIMIT),
+		header: `${symbols.icon("agents")} ${M.sidebarAgents} · ${entries.length} ${M.sidebarRunning}`,
+		rows: entries.slice(0, SUBAGENT_ROW_LIMIT),
 	};
 }
 
@@ -306,31 +303,35 @@ function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): 
 					role: "zeta.sidebar.subagents",
 					children: [
 						row(panel.header, "muted", "zeta.sidebar.subagents.header", sources.openSubagents),
-						...panel.rows.map(session => {
-							const progress = session.progress;
-							const running = session.status === "active";
+						...panel.rows.map(entry => {
+							const call = entry.call;
 							return new UiNode("agent", {
-								key: session.id,
+								key: entry.id,
 								role: "zeta.sidebar.subagents.item",
-								name: session.label,
-								status: agentStatus[session.status],
-								task: progress?.stage ?? session.description ?? progress?.assignment,
-								tool:
-									running && progress?.currentTool
-										? {
-												name: progress.currentTool,
-												intent: progress.currentToolIntent
-													? toolIntentLabel(progress.currentToolIntent)
-													: undefined,
-											}
-										: undefined,
-								stats:
-									running && progress?.completionPercent !== undefined
-										? { done: progress.completionPercent / 100 }
-										: undefined,
+								name: entry.displayId,
+								...(entry.agent ? { agent: entry.agent } : {}),
+								...(entry.model
+									? {
+											model: entry.model.identity,
+											...(entry.model.thinking ? { thinking: entry.model.thinking } : {}),
+										}
+									: {}),
+								status: "running",
+								task: entry.stage ?? entry.description ?? entry.preview,
+								...(call?.live
+									? {
+											tool: {
+												name: call.tool,
+												...(call.detail ? { intent: call.detail } : {}),
+											},
+										}
+									: {}),
+								...(entry.completionPercent === undefined
+									? {}
+									: { stats: { done: entry.completionPercent / 100 } }),
 								actions: sources.openSubagentActivity ? { click: "activity" } : undefined,
 								onAction: (act: string) => {
-									if (act === "activity") sources.openSubagentActivity?.(session.id);
+									if (act === "activity") sources.openSubagentActivity?.(entry.id);
 								},
 							});
 						}),
