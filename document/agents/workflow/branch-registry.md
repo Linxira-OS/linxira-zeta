@@ -50,6 +50,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/editor-metrics` | `feat` | 状态行成为唯一运行指标面：turn footer 只留 Copy/Fork，删除 `display.showTokenUsage`/`showTurnTime`、`composer.tokenRate`、thinking 速率；首屏编辑栏直接复用所选形状，设置名改“编辑栏形状”；worktree `temp/editor-metrics` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `d93928b8718`） |
 | `feat/remote-endpoints` | `feat` | ADR-0201 S1：`ssh.json` 加 `kind:"serve"`/TLS SPKI fingerprint；显式 `remote add --kind serve`、CLI/pages 投影、SSH 面过滤与 tunnel fail-closed；worktree `temp/remote-endpoints` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `8900ab7c150`） |
 | `feat/attachment-revocation` | `feat` | ADR-0204 D2 附件身份与撤销：每次 RPC WS attach 在 ready 下发 `attachmentId`；handoff/takeover/wrapper disposal 以 4009 + `attachment revoked: session moved` 关闭旧附件，session 不销毁；worktree `temp/attachment-revocation` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `c0c6dce88ca`） |
+| `feat/mygo-agents` | `feat` | MyGo native 右侧栏 Agents dock：E1 复用 `zetacode pages open resume --print --json` + loopback-only `embed=rail`，E2a RailButton/dock/受限 WebView/i18n/palette；E2b（CSP/deep link/agent-open）仍待 owner；worktree `temp/mygo-agents` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `a4aa4a3522f`） |
 
 
 
