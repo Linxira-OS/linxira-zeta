@@ -761,6 +761,17 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		},
 	},
 	{
+		name: "history",
+		icon: "history",
+		description: () => M.cmdHistory,
+		handleTui: (_command, runtime) => {
+			clearSubmittedText(runtime);
+			// Sessions | Tree | Trajectory | Rewind (plus Context) in one page.
+			if (runtime.ctx.openInspect) runtime.ctx.openInspect("sessions");
+			else runtime.ctx.showSessionSelector();
+		},
+	},
+	{
 		name: "login",
 		icon: "signIn",
 		description: "Login with OAuth provider",

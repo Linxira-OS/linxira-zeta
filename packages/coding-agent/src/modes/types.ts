@@ -55,8 +55,10 @@ import type { BashExecutionMessage, PythonExecutionMessage } from "../session/tr
 import type { ServedModelMismatch, ServedModelTracker } from "../session/transcript/served-model-marker";
 import type { TranscriptEntryLike } from "../session/transcript/transcript-entry";
 import type { TurnAct, TurnMessage } from "../session/transcript/transcript-actions";
-import type { InspectTab } from "../ui/overlays/panels/inspect-screen";
+import type { InspectTab, HistoryPickerHost, HistoryTreeHost } from "../ui/overlays/panels/inspect-screen";
 import type { BranchVariantPath } from "./view-model/overlays/rewind-selector";
+import type { SessionSelectorController } from "../ui/overlays/pickers/session-selector";
+import type { TreeSelectorController } from "../ui/overlays/pickers/tree-selector";
 import type { DictationTarget } from "../stt";
 import type { LspStartupServerInfo } from "../tools";
 import type { TodoItem, TodoPhase } from "../tools/details/todo";
@@ -1124,6 +1126,10 @@ export interface InteractiveModeContext {
 	showPluginSelector(mode?: "install" | "uninstall"): Promise<void>;
 	showUserMessageSelector(startAt?: string): Promise<void>;
 	openInspect?(tab: InspectTab, options?: { readonly startAt?: string }): void;
+	/** The `/resume` picker body for the Session history Sessions tab. */
+	mountHistorySessions?(controller: SessionSelectorController, host: HistoryPickerHost): Promise<JSXNode | undefined>;
+	/** The `/tree` picker body for the Session history Tree tab. */
+	mountHistoryTree?(controller: TreeSelectorController, host: HistoryTreeHost): JSXNode | undefined;
 	inspectSiblingBranchPaths?(entryId: string): BranchVariantPath[];
 	inspectRewindEntry?(entryId: string, done: () => void): Promise<void>;
 	runTurnAction?(turn: TurnAct, message: TurnMessage, pending?: SubmittedUserInput): Promise<void>;

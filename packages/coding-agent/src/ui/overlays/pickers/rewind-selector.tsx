@@ -43,6 +43,7 @@ import {
 } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { TspMark, TspSpan } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import type { TranscriptReplica } from "../../../modes/interactive/transcript-replica";
 import type { BranchVariantPath } from "../../../modes/view-model/overlays/rewind-selector";
 import {
@@ -877,6 +878,7 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 				spans={() => [
 					{ t: `${currentTheme().symbols.symbol("icon.rewind")} `, s: "accent" },
 					{ t: "Rewind", s: "strong" },
+					{ t: ` · ${M.ccHistoryRewindCreatesSession}`, s: "muted" },
 				]}
 				wrap="none"
 			/>

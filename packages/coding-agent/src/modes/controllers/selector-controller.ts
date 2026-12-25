@@ -161,14 +161,16 @@ import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui
 import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
 import { ResetUsageSelector } from "../../ui/overlays/pickers/reset-usage-selector";
 import { hasRewindPoint } from "../../ui/overlays/pickers/rewind-selector";
+import type { HistoryPickerHost, HistoryTreeHost } from "../../ui/overlays/panels/inspect-screen";
 import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
 import {
 	SessionSelector,
 	sessionSelectorFocus,
+	type SessionSelectorController,
 	type SessionSelectorProps,
 } from "../../ui/overlays/pickers/session-selector";
 import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
-import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
+import { TreeSelector, type TreeSelectorController } from "../../ui/overlays/pickers/tree-selector";
 import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
 import { RuntimeSettingsClient } from "../components/runtime-settings-client";
@@ -249,6 +251,13 @@ function treeSize(roots: readonly SessionTreeNode[]): number {
 export interface PickerLeaseFacts {
 	readonly held: readonly string[];
 	readonly unknown: readonly string[];
+}
+
+/** The stores and callbacks behind one `/resume` picker, shared by the standalone overlay and the Sessions tab. */
+interface PreparedSessionSelector {
+	readonly sessions: readonly SessionSelectorEntry[];
+	readonly onSelectSession: (session: SessionSelectorEntry) => Promise<boolean>;
+	readonly selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
 }
 
 /** One pass of a picker listing, with lease liveness already applied. */
@@ -2132,161 +2141,182 @@ export class SelectorController {
 
 	#mountTreeSelector(tree: readonly SessionTreeNode[], realLeafId: string | null): void {
 		this.#showInEditorArea(done =>
-			TreeSelector({
-				roots: tree,
-				currentLeafId: realLeafId,
-				terminalHeight: untrack(this.ctx.shell.size).rows,
-				onSelect: async (entryId, options) => {
-					// Selecting the current leaf is normally a no-op (already there) —
-					// unless it's an `ask` toolResult, in which case the re-answer flow
-					// must still be allowed to reopen the picker even though the leaf
-					// doesn't move (chatgpt-codex review on #5895).
-					if (entryId === realLeafId) {
-						const currentEntry = this.ctx.sessionManager.getEntry(entryId);
-						const currentIsAskResult =
-							currentEntry?.type === "message" &&
-							currentEntry.message.role === "toolResult" &&
-							currentEntry.message.toolName === "ask";
-						if (!currentIsAskResult) {
-							done();
-							this.ctx.showStatus("Already at this point");
+			this.#treeSelectorNode(tree, realLeafId, done, () => void this.showTreeSelector()),
+		);
+	}
+
+	/** Mount the same tree picker in the Session history Tree tab (same-file `navigateTree` semantics). */
+	mountHistoryTree(controller: TreeSelectorController, host: HistoryTreeHost): JSXNode | undefined {
+		const tree = this.ctx.sessionManager.getTree();
+		if (tree.length === 0) {
+			this.ctx.showStatus("No entries in session");
+			return undefined;
+		}
+		return this.#treeSelectorNode(tree, this.ctx.sessionManager.getLeafId(), host.close, host.reopen, controller);
+	}
+
+	#treeSelectorNode(
+		tree: readonly SessionTreeNode[],
+		realLeafId: string | null,
+		done: () => void,
+		reopen: () => void,
+		controller?: TreeSelectorController,
+	): JSXNode {
+		return TreeSelector({
+			roots: tree,
+			currentLeafId: realLeafId,
+			terminalHeight: untrack(this.ctx.shell.size).rows,
+			...(controller ? { controller, embedded: true } : {}),
+			onSelect: async (entryId, options) => {
+				// Selecting the current leaf is normally a no-op (already there) —
+				// unless it's an `ask` toolResult, in which case the re-answer flow
+				// must still be allowed to reopen the picker even though the leaf
+				// doesn't move (chatgpt-codex review on #5895).
+				if (entryId === realLeafId) {
+					const currentEntry = this.ctx.sessionManager.getEntry(entryId);
+					const currentIsAskResult =
+						currentEntry?.type === "message" &&
+						currentEntry.message.role === "toolResult" &&
+						currentEntry.message.toolName === "ask";
+					if (!currentIsAskResult) {
+						done();
+						this.ctx.showStatus("Already at this point");
+						return;
+					}
+				}
+
+				// Ask about summarization
+				done(); // Close selector first
+
+				// Pure-rewind probe (before navigation mutates the leaf): when the
+				// target sits on the current leaf's path and no summary is added,
+				// the post-navigation transcript is a strict prefix of the rendered
+				// one and the tail can be dropped in place.
+				const treeRewind = this.#treeRewindBoundary(entryId, realLeafId);
+
+				// Loop until user makes a complete choice or cancels to tree.
+				// Shift+Enter in the tree selector pre-answers "Summarize" and
+				// skips the prompt entirely.
+				let wantsSummary = options.summarize;
+				let customInstructions: string | undefined;
+
+				const branchSummariesEnabled = cfgBranchSummaryEnabled.get(settings);
+
+				while (!wantsSummary && branchSummariesEnabled) {
+					const summaryChoice = await this.ctx.showHookSelector("Summarize branch?", [
+						"No summary",
+						"Summarize",
+						"Summarize with custom prompt",
+					]);
+
+					if (summaryChoice === undefined) {
+						// User pressed escape - re-show tree selector
+						reopen();
+						return;
+					}
+
+					wantsSummary = summaryChoice !== "No summary";
+
+					if (summaryChoice === "Summarize with custom prompt") {
+						customInstructions = await this.ctx.showHookEditor("Custom summarization instructions");
+						if (customInstructions === undefined) {
+							// User cancelled - loop back to summary selector
+							continue;
+						}
+					}
+
+					// User made a complete choice
+					break;
+				}
+
+				// While summarizing, the interrupt key aborts the summary and the status row says so.
+				let removeEscape: (() => void) | undefined;
+				if (wantsSummary) {
+					removeEscape = this.ctx.composer.addKeyHandler(key => {
+						if (!this.ctx.keybindings.matches(key, "app.interrupt")) return false;
+						this.ctx.session.abortBranchSummary();
+						return true;
+					});
+					this.ctx.showWorking("maintenance", {
+						label: "Summarizing branch…",
+						startedAt: Date.now(),
+						interruptKey: this.ctx.maintenanceInterruptKey(),
+					});
+				}
+
+				try {
+					let result = await this.ctx.session.navigateTree(entryId, {
+						summarize: wantsSummary,
+						customInstructions,
+						allowAskReopen: true,
+					});
+
+					// Selecting an `ask` toolResult doesn't land the leaf directly —
+					// re-open the original form first, then
+					// complete the navigation as a new sibling branch (issue #5642).
+					if (result.reopenAsk) {
+						const reanswer = await this.#reanswerAsk(result.reopenAsk.html);
+						if (!reanswer) {
+							this.ctx.showStatus("Re-answer cancelled");
 							return;
 						}
-					}
-
-					// Ask about summarization
-					done(); // Close selector first
-
-					// Pure-rewind probe (before navigation mutates the leaf): when the
-					// target sits on the current leaf's path and no summary is added,
-					// the post-navigation transcript is a strict prefix of the rendered
-					// one and the tail can be dropped in place.
-					const treeRewind = this.#treeRewindBoundary(entryId, realLeafId);
-
-					// Loop until user makes a complete choice or cancels to tree.
-					// Shift+Enter in the tree selector pre-answers "Summarize" and
-					// skips the prompt entirely.
-					let wantsSummary = options.summarize;
-					let customInstructions: string | undefined;
-
-					const branchSummariesEnabled = cfgBranchSummaryEnabled.get(settings);
-
-					while (!wantsSummary && branchSummariesEnabled) {
-						const summaryChoice = await this.ctx.showHookSelector("Summarize branch?", [
-							"No summary",
-							"Summarize",
-							"Summarize with custom prompt",
-						]);
-
-						if (summaryChoice === undefined) {
-							// User pressed escape - re-show tree selector
-							void this.showTreeSelector();
-							return;
-						}
-
-						wantsSummary = summaryChoice !== "No summary";
-
-						if (summaryChoice === "Summarize with custom prompt") {
-							customInstructions = await this.ctx.showHookEditor("Custom summarization instructions");
-							if (customInstructions === undefined) {
-								// User cancelled - loop back to summary selector
-								continue;
-							}
-						}
-
-						// User made a complete choice
-						break;
-					}
-
-					// While summarizing, the interrupt key aborts the summary and the status row says so.
-					let removeEscape: (() => void) | undefined;
-					if (wantsSummary) {
-						removeEscape = this.ctx.composer.addKeyHandler(key => {
-							if (!this.ctx.keybindings.matches(key, "app.interrupt")) return false;
-							this.ctx.session.abortBranchSummary();
-							return true;
-						});
-						this.ctx.showWorking("maintenance", {
-							label: "Summarizing branch…",
-							startedAt: Date.now(),
-							interruptKey: this.ctx.maintenanceInterruptKey(),
-						});
-					}
-
-					try {
-						let result = await this.ctx.session.navigateTree(entryId, {
+						result = await this.ctx.session.navigateTree(entryId, {
 							summarize: wantsSummary,
 							customInstructions,
 							allowAskReopen: true,
+							reanswerAskResult: reanswer,
 						});
-
-						// Selecting an `ask` toolResult doesn't land the leaf directly —
-						// re-open the original form first, then
-						// complete the navigation as a new sibling branch (issue #5642).
-						if (result.reopenAsk) {
-							const reanswer = await this.#reanswerAsk(result.reopenAsk.html);
-							if (!reanswer) {
-								this.ctx.showStatus("Re-answer cancelled");
-								return;
-							}
-							result = await this.ctx.session.navigateTree(entryId, {
-								summarize: wantsSummary,
-								customInstructions,
-								allowAskReopen: true,
-								reanswerAskResult: reanswer,
-							});
-						}
-
-						if (result.aborted) {
-							// Summarization aborted - re-show tree selector
-							this.ctx.showStatus("Branch summarization cancelled");
-							void this.showTreeSelector();
-							return;
-						}
-						if (result.cancelled) {
-							this.ctx.showStatus("Navigation cancelled");
-							return;
-						}
-
-						// Update UI — rebuild the display transcript for the new leaf (the
-						// context from navigateTree is the LLM context, not the transcript).
-						const fastRewind =
-							treeRewind !== undefined &&
-							!wantsSummary &&
-							!result.summaryEntry &&
-							!result.askReanswerCommitted &&
-							this.ctx.sessionManager.getLeafId() === treeRewind.expectedLeafId &&
-							this.ctx.truncateTranscriptFromMessage(treeRewind.message);
-						if (!fastRewind) {
-							await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
-						}
-						await this.ctx.reloadTodos();
-						if (result.editorText && !this.ctx.composer.text().trim()) {
-							this.ctx.composer.setDraft(result.editorText, result.editorImages);
-						}
-						this.ctx.showStatus("Navigated to selected point");
-
-						// Re-answering a past `ask` commits a new sibling answer but,
-						// unlike a live `ask`, leaves the agent idle. Resume it now —
-						// after the transcript rebuild above — so the model consumes the
-						// new answer without the resumed turn rendering against the stale
-						// pre-rebuild UI (issue #6483).
-						if (result.askReanswerCommitted) {
-							this.ctx.session.resumeAfterAskReanswer();
-						}
-					} catch (error) {
-						this.ctx.showError(error instanceof Error ? error.message : String(error));
-					} finally {
-						if (wantsSummary) this.ctx.clearWorking("maintenance");
-						removeEscape?.();
 					}
-				},
-				onCancel: done,
-				onLabelChange: (entryId, label) => this.ctx.sessionManager.appendLabelChange(entryId, label),
-				initialFilterMode: cfgTreeFilterMode.get(settings),
-				sessionName: this.ctx.sessionManager.getSessionName(),
-			}),
-		);
+
+					if (result.aborted) {
+						// Summarization aborted - re-show tree selector
+						this.ctx.showStatus("Branch summarization cancelled");
+						reopen();
+						return;
+					}
+					if (result.cancelled) {
+						this.ctx.showStatus("Navigation cancelled");
+						return;
+					}
+
+					// Update UI — rebuild the display transcript for the new leaf (the
+					// context from navigateTree is the LLM context, not the transcript).
+					const fastRewind =
+						treeRewind !== undefined &&
+						!wantsSummary &&
+						!result.summaryEntry &&
+						!result.askReanswerCommitted &&
+						this.ctx.sessionManager.getLeafId() === treeRewind.expectedLeafId &&
+						this.ctx.truncateTranscriptFromMessage(treeRewind.message);
+					if (!fastRewind) {
+						await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
+					}
+					await this.ctx.reloadTodos();
+					if (result.editorText && !this.ctx.composer.text().trim()) {
+						this.ctx.composer.setDraft(result.editorText, result.editorImages);
+					}
+					this.ctx.showStatus("Navigated to selected point");
+
+					// Re-answering a past `ask` commits a new sibling answer but,
+					// unlike a live `ask`, leaves the agent idle. Resume it now —
+					// after the transcript rebuild above — so the model consumes the
+					// new answer without the resumed turn rendering against the stale
+					// pre-rebuild UI (issue #6483).
+					if (result.askReanswerCommitted) {
+						this.ctx.session.resumeAfterAskReanswer();
+					}
+				} catch (error) {
+					this.ctx.showError(error instanceof Error ? error.message : String(error));
+				} finally {
+					if (wantsSummary) this.ctx.clearWorking("maintenance");
+					removeEscape?.();
+				}
+			},
+			onCancel: done,
+			onLabelChange: (entryId, label) => this.ctx.sessionManager.appendLabelChange(entryId, label),
+			initialFilterMode: cfgTreeFilterMode.get(settings),
+			sessionName: this.ctx.sessionManager.getSessionName(),
+		});
 	}
 
 	/**
@@ -2460,6 +2490,102 @@ export class SelectorController {
 		workspacePath?: string,
 		options?: { initialScope?: "folder" | "all" },
 	): Promise<void> {
+		const prepared = await this.#prepareSessionSelector(source, workspacePath, options);
+		if (!prepared) return;
+		const { sessions, onSelectSession, selectorOptions } = prepared;
+
+		// Keep the fullscreen picker on the alternate buffer while a selected
+		// session is loaded and its transcript is rebuilt.
+		const done = () => {
+			overlay?.close();
+			this.focusActiveEditorArea();
+		};
+		const locked = signal(false);
+		const overlay = this.ctx.shell.overlays.show(
+			() =>
+				fullscreenMenuView(
+					"sessions",
+					SessionSelector({
+						...selectorOptions,
+						sessions,
+						locked,
+						terminalRows: () => this.ctx.shell.size().rows,
+						fillHeight: true,
+						onSelect: session => {
+							if (locked.peek()) return;
+							locked.set(true);
+							void (async () => {
+								let keepOpen = false;
+								try {
+									keepOpen = !(await onSelectSession(session));
+								} catch (error) {
+									// A rejected switch has already left the source session intact; the
+									// selector closes so the user sees the error and gets the editor back.
+									keepOpen = false;
+									this.ctx.showError(error instanceof Error ? error.message : String(error));
+								} finally {
+									if (keepOpen) locked.set(false);
+									else done();
+								}
+							})();
+						},
+						onCancel: done,
+						onExit: () => {
+							// Release the alt buffer before teardown: shutdown() awaits flush/save/
+							// dispose/drain before the shell stops.
+							done();
+							void this.ctx.shutdown();
+						},
+					}),
+					undefined,
+					{ role: "zeta.resume", onClose: done },
+				),
+			{ focus: sessionSelectorFocus },
+		);
+	}
+
+	/**
+	 * Mount the same session picker inside the Session history page's Sessions
+	 * tab. The stores and selection path are the standalone `/resume` picker's;
+	 * only the open/close host differs.
+	 */
+	async mountHistorySessions(
+		controller: SessionSelectorController,
+		host: HistoryPickerHost,
+	): Promise<JSXNode | undefined> {
+		const prepared = await this.#prepareSessionSelector();
+		if (!prepared) return undefined;
+		const locked = signal(false);
+		return SessionSelector({
+			...prepared.selectorOptions,
+			sessions: prepared.sessions,
+			controller,
+			embedded: true,
+			locked,
+			terminalRows: host.terminalRows,
+			onSelect: session => {
+				if (locked.peek()) return;
+				locked.set(true);
+				void (async () => {
+					try {
+						if (await prepared.onSelectSession(session)) host.close();
+						else locked.set(false);
+					} catch (error) {
+						locked.set(false);
+						this.ctx.showError(error instanceof Error ? error.message : String(error));
+					}
+				})();
+			},
+			onCancel: () => host.close(),
+			onExit: () => host.close(),
+		});
+	}
+
+	async #prepareSessionSelector(
+		source?: ForeignSessionSource,
+		workspacePath?: string,
+		options?: { initialScope?: "folder" | "all" },
+	): Promise<PreparedSessionSelector | undefined> {
 		const cwd = workspacePath ?? this.ctx.sessionManager.getCwd();
 		let sessions: SessionSelectorEntry[];
 		let onSelectSession: (session: SessionSelectorEntry) => Promise<boolean>;
@@ -2759,54 +2885,7 @@ export class SelectorController {
 			recentLimit: cfgResumeRecentCount.get(this.ctx.settings),
 		};
 
-		// Keep the fullscreen picker on the alternate buffer while a selected
-		// session is loaded and its transcript is rebuilt.
-		const done = () => {
-			overlay?.close();
-			this.focusActiveEditorArea();
-		};
-		const locked = signal(false);
-		const overlay = this.ctx.shell.overlays.show(
-			() =>
-				fullscreenMenuView(
-					"sessions",
-					SessionSelector({
-						...selectorOptions,
-						sessions,
-						locked,
-						terminalRows: () => this.ctx.shell.size().rows,
-						fillHeight: true,
-						onSelect: session => {
-							if (locked.peek()) return;
-							locked.set(true);
-							void (async () => {
-								let keepOpen = false;
-								try {
-									keepOpen = !(await onSelectSession(session));
-								} catch (error) {
-									// A rejected switch has already left the source session intact; the
-									// selector closes so the user sees the error and gets the editor back.
-									keepOpen = false;
-									this.ctx.showError(error instanceof Error ? error.message : String(error));
-								} finally {
-									if (keepOpen) locked.set(false);
-									else done();
-								}
-							})();
-						},
-						onCancel: done,
-						onExit: () => {
-							// Release the alt buffer before teardown: shutdown() awaits flush/save/
-							// dispose/drain before the shell stops.
-							done();
-							void this.ctx.shutdown();
-						},
-					}),
-					undefined,
-					{ role: "zeta.resume", onClose: done },
-				),
-			{ focus: sessionSelectorFocus },
-		);
+		return { sessions, onSelectSession, selectorOptions };
 	}
 
 	#refreshSessionTerminalTitle(): void {

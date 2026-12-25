@@ -150,7 +150,7 @@ describe("InteractiveMode command reports", () => {
 		expect(mode.shell.focused()).toBe(mode.composer.field);
 	});
 
-	it("renders the unified Inspect tabs in ANSI and cycles Context, Trajectory and Rewind", async () => {
+	it("renders the Session history tabs in ANSI and cycles Sessions, Tree, Context, Trajectory and Rewind", async () => {
 		mode.handleContextCommand();
 		await term.waitFor(screen => screen.some(row => row.includes("Context")));
 		const findTabs = (): Described | undefined => {
@@ -174,6 +174,10 @@ describe("InteractiveMode command reports", () => {
 		await term.waitFor(() => findTabs()?.p?.active === "trajectory");
 		term.press("tab");
 		await term.waitFor(() => findTabs()?.p?.active === "rewind");
+		term.press("tab");
+		await term.waitFor(() => findTabs()?.p?.active === "sessions");
+		term.press("tab");
+		await term.waitFor(() => findTabs()?.p?.active === "tree");
 		term.press("tab");
 		await term.waitFor(() => findTabs()?.p?.active === "context");
 

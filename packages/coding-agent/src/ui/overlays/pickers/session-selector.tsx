@@ -78,6 +78,11 @@ import { replaceTabs } from "../../../utils/text-width";
 import { actionKbd, confirmKbd, formatKeyHint, formatKeyHints, interruptKbd, kbdOf } from "../../keys/hints";
 import { pickerAction } from "./select-sheet";
 
+/** Handle for an embedded SessionSelector whose keys are dispatched by an enclosing page. */
+export interface SessionSelectorController {
+	onKey?: (key: KeyEvent) => boolean;
+}
+
 export interface SessionSelectorProps {
 	readonly sessions: readonly SessionSelectorEntry[];
 	onSelect(session: SessionSelectorEntry): void;
@@ -120,6 +125,8 @@ export interface SessionSelectorProps {
 	readonly fillHeight?: boolean;
 	/** The picker is the whole program (`zetacode --resume`): Tern draws it filling the screen, not as a sheet. */
 	readonly standalone?: boolean;
+	/** Hosted inline in a page tab: Tern draws it in the page's main instead of hoisting it as a sheet. */
+	readonly embedded?: boolean;
 	/** Host lock while a picked session resumes (input is ignored). */
 	readonly locked?: () => boolean;
 	/** Clock of ages (default `Date.now`). */
@@ -130,6 +137,8 @@ export interface SessionSelectorProps {
 	projectUsageLoader?(sessions: readonly SessionSelectorEntry[]): Promise<ProjectUsageSummary>;
 	/** Canonical project root for scoping usage folders; defaults from session cwds. */
 	readonly projectRoot?: string;
+	/** Optional parent page that owns the focused keys and delegates them here. */
+	readonly controller?: SessionSelectorController;
 }
 
 function usageLookFor(summary: ProjectUsageSummary): SessionsLookUsage {
@@ -851,6 +860,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (next) setQuery(next);
 		return true;
 	};
+	if (props.controller) props.controller.onKey = onKey;
+	onCleanup(() => {
+		if (props.controller?.onKey === onKey) props.controller.onKey = undefined;
+	});
 
 	const parentLabel = (file: string): string => {
 		const parent = all().find(s => s.path === file);
@@ -1360,7 +1373,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				noun="sessions"
 				role={() => (browseProjects() ? "zeta.resume.projects" : props.loadAllSessions ? "zeta.resume" : undefined)}
 				title={() => (scope() === "all" ? tuiText("resumeScopeAll", "All projects") : undefined)}
-				size={props.standalone ? "screen" : "lg"}
+				size={props.standalone || props.embedded ? "screen" : "lg"}
 				layout={() => (browseProjects() ? "rows" : "cards")}
 				preview="side"
 				query={() => search().text}

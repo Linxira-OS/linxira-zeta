@@ -3,6 +3,9 @@
 ### Fixed
 
 - A partial npm/bun self-update can no longer leave an install whose split bundle references a missing `dist/chunks/<name>-<hash>.js`. Packaging verifies the emitted entries before promotion, and the updater checks the installed manifest version and every chunk reference without running the new launcher; on failure it reports the missing path and rolls back to the running version when possible instead of repairing the launcher with the standalone binary. Previously the install failed at the next launch with `Cannot find module './<name>-<hash>.js'` until a second update.
+### Added
+
+- `/history` opens one Session history page with Sessions, Tree, Context, Trajectory and Rewind tabs over the existing pickers and viewers. Rewind states that it creates a new session; Tree stays in the current file; `/resume` and `Ctrl+R` keep their standalone behavior.
 
 ## [1.5.40] - 2026-12-24
 

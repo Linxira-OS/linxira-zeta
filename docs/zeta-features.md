@@ -75,6 +75,19 @@ backend.
 - **Dialogs** (`select`/`confirm`/`input`/`editor`/`ask`) fan out to every
   attached surface; the first answer wins.
 
+## Session history page
+
+`/history` opens one full-screen **Session history** page with five tabs over
+the existing bodies: **Sessions** (the `/resume` picker), **Tree** (the `/tree`
+selector, same-file navigation), **Context** and **Trajectory** (read-only
+views of the viewed session), and **Rewind** (transcript rewind, which says it
+**creates a new session**). `Tab`/`Shift+Tab` or the Tern tab strip switch
+tabs and keep each picker's state. `/context`, `/trajectory`,
+`/branch`/`/rewind` and double-`Esc` open the same page on their tab; `/resume`
+stays the standalone picker for attach, `zetacode --resume` and the tab strip
+`+`, and `/tree` keeps its editor-area picker. See
+[session-history](./session-history.md).
+
 ## Remote SSH hosts
 
 `zetacode remote add <name> --host <address> [--remote-port 43143]` promotes or

@@ -444,7 +444,9 @@ import { getAssistantMessageLinkTargets } from "../session/transcript/link-targe
 import { onTranscriptPresentersChanged } from "../session/transcript/transcript-presentation";
 import type { TurnAct, TurnMessage } from "../session/transcript/transcript-actions";
 import type { BranchVariantPath } from "./view-model/overlays/rewind-selector";
-import type { InspectTab } from "../ui/overlays/panels/inspect-screen";
+import type { HistoryPickerHost, HistoryTreeHost, InspectTab } from "../ui/overlays/panels/inspect-screen";
+import type { SessionSelectorController } from "../ui/overlays/pickers/session-selector";
+import type { TreeSelectorController } from "../ui/overlays/pickers/tree-selector";
 import { followsViewportOnly } from "../session/transcript/tool-execution";
 import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
@@ -9322,6 +9324,14 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	openInspect(tab: InspectTab, options?: { readonly startAt?: string }): void {
 		this.#commandController.openInspect(tab, options);
+	}
+
+	mountHistorySessions(controller: SessionSelectorController, host: HistoryPickerHost): Promise<JSXNode | undefined> {
+		return this.#selectorController.mountHistorySessions(controller, host);
+	}
+
+	mountHistoryTree(controller: TreeSelectorController, host: HistoryTreeHost): JSXNode | undefined {
+		return this.#selectorController.mountHistoryTree(controller, host);
 	}
 
 	inspectSiblingBranchPaths(entryId: string): BranchVariantPath[] {

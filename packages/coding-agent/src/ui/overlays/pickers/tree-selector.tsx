@@ -6,7 +6,7 @@
  * to the selected entry (Shift+Enter summarizes the abandoned branch first);
  * Shift+L labels it (the label editor takes the preview pane).
  */
-import { batch, computed, type JSXNode, type KeyEvent, signal } from "@linxiraos/pi-tui";
+import { batch, computed, type JSXNode, type KeyEvent, onCleanup, signal } from "@linxiraos/pi-tui";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { sanitizeText } from "@linxiraos/pi-utils";
 import type { TspPickerAction, TspPickerItem, TspSpan, TspText } from "@linxiraos/pi-wire";
@@ -62,6 +62,11 @@ export interface TreeSelectorNode {
 	label?: string;
 }
 
+/** Handle for an embedded TreeSelector whose keys are dispatched by an enclosing page. */
+export interface TreeSelectorController {
+	onKey?: (key: KeyEvent) => boolean;
+}
+
 export interface TreeSelectorProps {
 	readonly roots: readonly TreeSelectorNode[];
 	/** The session's current leaf. */
@@ -74,6 +79,10 @@ export interface TreeSelectorProps {
 	readonly initialFilterMode?: TreeFilterMode;
 	/** The sheet's subtitle. */
 	readonly sessionName?: string;
+	/** Optional parent page that owns the focused keys and delegates them here. */
+	readonly controller?: TreeSelectorController;
+	/** Hosted inline in a page tab: Tern draws it in the page's main instead of hoisting it as a sheet. */
+	readonly embedded?: boolean;
 }
 
 const FILTER_TABS = [
@@ -567,6 +576,10 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		else if (next) search.set(next);
 		return true;
 	};
+	if (props.controller) props.controller.onKey = onKey;
+	onCleanup(() => {
+		if (props.controller?.onKey === onKey) props.controller.onKey = undefined;
+	});
 
 	const items = computed<TspPickerItem[]>(() =>
 		rows.map(row => {
@@ -681,7 +694,7 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 				subtitle={props.sessionName}
 				icon="git-branch"
 				noun="entries"
-				size="lg"
+				size={props.embedded ? "screen" : "lg"}
 				layout="tree"
 				preview="side"
 				query={() => search().text}

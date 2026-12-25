@@ -968,9 +968,16 @@ export interface Messages {
 	ccWaitForCompactionHandoff: string; // Wait for context compaction to finish or cancel it before handing off.
 	ccContextHandedOff: string; // Context handed off and compacted in place
 	ccContextTitle: string; // Context header
+	ccInspectTabSessions: string;
+	ccInspectTabTree: string;
 	ccInspectTabContext: string;
 	ccInspectTabTrajectory: string;
 	ccInspectTabRewind: string;
+	ccHistoryLoading: string;
+	ccHistorySessionsUnavailable: string;
+	ccHistoryTreeUnavailable: string;
+	ccHistoryMainOnly: string;
+	ccHistoryRewindCreatesSession: string;
 	ccTrajectoryTitle: string;
 	ccTrajectoryEmpty: string;
 	ccTrajectoryRewindFocused: string;
@@ -2234,6 +2241,7 @@ export interface Messages {
 	cmdForkWindow: string;
 	cmdForkTab: string;
 	cmdTree: string;
+	cmdHistory: string;
 	cmdLogin: string;
 	cmdLogout: string;
 	cmdMcp: string;

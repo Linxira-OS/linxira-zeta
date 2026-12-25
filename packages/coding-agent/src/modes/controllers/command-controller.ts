@@ -1110,14 +1110,15 @@ export class CommandController {
 	}
 
 	/**
-	 * Open the unified Inspect page on Context, Trajectory or Rewind.
-	 * Context/Trajectory follow `viewSession` (main or focused subagent); Rewind
-	 * is main-session-only and keeps the selector's existing branch/fork path.
+	 * Open the Session history page on Sessions, Tree, Context, Trajectory or
+	 * Rewind. Context/Trajectory follow `viewSession` (main or focused
+	 * subagent); Sessions, Tree and Rewind edit the main session and are
+	 * main-session-only, so a focused view warns instead of replacing its page.
 	 */
 	openInspect(tab: InspectTab, options: { readonly startAt?: string } = {}): void {
 		const focused = this.ctx.focusedAgentId !== undefined;
-		if (tab === "rewind" && focused) {
-			this.ctx.showWarning(M.ccTrajectoryRewindFocused);
+		if (focused && tab !== "context" && tab !== "trajectory") {
+			this.ctx.showWarning(tab === "rewind" ? M.ccTrajectoryRewindFocused : M.ccHistoryMainOnly);
 			return;
 		}
 		this.#clearReport();
@@ -1137,6 +1138,8 @@ export class CommandController {
 		const entries = (view?.sessionManager?.getBranch() ?? []).filter(isTranscriptEntry);
 		const canRewind = !focused && hasRewindPoint(entries) && typeof this.ctx.inspectRewindEntry === "function";
 		const rewindNotice = focused ? M.ccTrajectoryRewindFocused : canRewind ? undefined : M.ccTrajectoryNoRewind;
+		const canSessions = !focused && typeof this.ctx.mountHistorySessions === "function";
+		const canTree = !focused && typeof this.ctx.mountHistoryTree === "function";
 		const holder: { overlay?: OverlayHandle } = {};
 		let closed = false;
 		const close = (): void => {
@@ -1168,6 +1171,17 @@ export class CommandController {
 						close();
 						void this.ctx.runTurnAction?.(act, { role: "user", at: message.at });
 					},
+			...(canSessions
+				? {
+						mountSessions: (sessionsController, host) => this.ctx.mountHistorySessions!(sessionsController, host),
+					}
+				: { sessionsNotice: M.ccHistorySessionsUnavailable }),
+			...(canTree
+				? {
+						mountTree: (treeController, host) => this.ctx.mountHistoryTree!(treeController, host),
+						reopenTree: () => this.openInspect("tree"),
+					}
+				: { treeNotice: M.ccHistoryTreeUnavailable }),
 			rewindNotice,
 			...(canRewind
 				? {
