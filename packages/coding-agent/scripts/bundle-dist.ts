@@ -10,6 +10,7 @@ import { createJsonParsePlugin } from "./json-parse-plugin";
 import { createLegacyPiVirtualModulePlugin } from "./legacy-pi-virtual-module";
 import { buildBuiltinCatalogPayload, buildBuiltinSourcesPayload, writeBuiltinPluginsBundle } from "./builtin-plugins";
 import { assertExpectedBuildCommit, resolveBuildCommit } from "./build-commit";
+import { assertDistChunksComplete } from "./check-dist-chunks";
 
 const packageDir = path.join(import.meta.dir, "..");
 const defaultOutDir = path.join(packageDir, "dist");
@@ -337,6 +338,11 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 		} finally {
 			await runCommand(["bun", "--cwd=../stats", "run", "gen:stats:reset"]);
 		}
+		// A split bundle is only usable when every chunk its entry points import
+		// was emitted. A partial dist must never replace the live one: the
+		// launcher would fail at startup with `Cannot find module
+		// './<name>-<hash>.js'` until another update repaired the tree.
+		await assertDistChunksComplete(stagingDir);
 		// The staged bundle is complete and self-consistent here; only now may it
 		// replace anything a running process can still read. A `prepack` run freezes
 		// this directory into a tarball, so it drops retained sidecars of older

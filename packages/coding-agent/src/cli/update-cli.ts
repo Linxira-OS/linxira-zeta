@@ -43,6 +43,7 @@ import {
 	fetchBuild,
 	type UpdateChannel,
 } from "./build-service";
+import { checkDistChunks, formatDistChunksError } from "./dist-chunks";
 import { isSourceCheckout, managedInstallName } from "./managed-install";
 import {
 	DEFAULT_NPM_REGISTRY,
@@ -65,6 +66,8 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 export { isSourceCheckout };
 
 const PACKAGE = "@linxiraos/zeta";
+/** Entry chunks the npm bundle publishes; both must exist in an installed dist. */
+const BUNDLE_ENTRY_FILES: readonly string[] = ["cli.js", "cli-standalone.js"];
 const HOMEBREW_FORMULA = "can1357/tap/zeta";
 const MISE_TOOL = "github:can1357/zeta";
 const NIX_STORE_DIR = "/nix/store";
@@ -232,6 +235,13 @@ export interface InstalledVersionVerification {
 	ok: boolean;
 	actual?: string;
 	path?: string;
+	/**
+	 * Static reason the launcher's bundle cannot be used (a missing split chunk
+	 * or entry chunk), when found. Such a launcher is never executed, and a
+	 * manager install is never "repaired" by taking its launcher over: the
+	 * partial dist is reported and rolled back instead.
+	 */
+	integrityIssue?: string;
 }
 
 /** Paths and verifier used while replacing a downloaded binary update. */
@@ -352,6 +362,109 @@ function isSymlinkPath(p: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** A published bundle entry under a `dist` directory. */
+function isBundleEntryFile(filePath: string): boolean {
+	return BUNDLE_ENTRY_FILES.includes(path.basename(filePath)) && path.basename(path.dirname(filePath)) === "dist";
+}
+
+function isBundleDistDir(distDir: string): boolean {
+	return BUNDLE_ENTRY_FILES.some(entry => fs.existsSync(path.join(distDir, entry)));
+}
+
+/**
+ * Dist directories a manager launcher may point at without spawning the
+ * manager. A POSIX symlink resolves straight into `.../dist/cli.js`; npm's
+ * Windows shims sit in the prefix beside `node_modules`, and Bun's bin dir
+ * sits beside `install/global/node_modules`.
+ */
+function launcherBundleCandidates(launcherPath: string, pkg: string): string[] {
+	const candidates: string[] = [];
+	const real = tryRealpath(launcherPath);
+	if (real && isBundleEntryFile(real)) candidates.push(path.dirname(real));
+	const bases = new Set([path.dirname(launcherPath)]);
+	if (real) bases.add(path.dirname(real));
+	const packageDir = path.join(...pkg.split("/"));
+	for (const base of bases) {
+		candidates.push(
+			path.join(base, "node_modules", packageDir, "dist"),
+			path.join(base, "..", "lib", "node_modules", packageDir, "dist"),
+			path.join(base, "..", "install", "global", "node_modules", packageDir, "dist"),
+			path.join(base, "..", "node_modules", packageDir, "dist"),
+		);
+	}
+	const globalDir = process.env.BUN_INSTALL_GLOBAL_DIR;
+	if (globalDir) candidates.push(path.join(globalDir, "node_modules", packageDir, "dist"));
+	return candidates;
+}
+
+function readPackageManifest(packageDir: string): { name?: string; version?: string } | undefined {
+	try {
+		const manifest: unknown = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
+		if (!isRecord(manifest)) return undefined;
+		return {
+			name: typeof manifest.name === "string" ? manifest.name : undefined,
+			version: typeof manifest.version === "string" ? manifest.version : undefined,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+interface InstalledBundle {
+	packageDir: string;
+	distDir: string;
+	version?: string;
+}
+
+/**
+ * Locate the package-manager install a launcher belongs to. Launcher-derived
+ * paths cover the common symlink/shim layouts; the manager's own global root
+ * covers custom prefixes and Bun's Windows `.exe` shim. Undefined means the
+ * install cannot be inspected, which the update path treats as a failure
+ * rather than executing an unverified bundle.
+ */
+async function locateInstalledBundle(
+	manager: "bun" | "npm",
+	pkg: string,
+	launcherPath?: string,
+): Promise<InstalledBundle | undefined> {
+	// Ask the manager first: a launcher that the manager did not refresh still
+	// points at the tree being replaced, and the installed tree is what must be
+	// validated.
+	const nodeModulesDir =
+		manager === "bun"
+			? resolveBunGlobalNodeModulesDirFromLocations({
+					globalDir: process.env.BUN_INSTALL_GLOBAL_DIR,
+					globalBinDir: await getBunGlobalBinDir(),
+				})
+			: resolveNpmGlobalNodeModulesDir(await getNpmGlobalBinDir());
+	const candidates: string[] = nodeModulesDir ? [path.join(nodeModulesDir, ...pkg.split("/"), "dist")] : [];
+	for (const launcher of [launcherPath, resolveOmpPath()]) {
+		if (launcher) candidates.push(...launcherBundleCandidates(launcher, pkg));
+	}
+	for (const distDir of new Set(candidates)) {
+		if (!isBundleDistDir(distDir)) continue;
+		const packageDir = path.dirname(distDir);
+		const manifest = readPackageManifest(packageDir);
+		// A leftover tree for another package must not stand in for this install.
+		if (!manifest || (manifest.name !== undefined && manifest.name !== pkg)) continue;
+		return { packageDir, distDir, version: manifest.version };
+	}
+	return undefined;
+}
+
+/** Static bundle problem at a launcher, or undefined when it is a binary or a complete dist. */
+async function bundleIntegrityIssue(launcherPath: string, pkg: string): Promise<string | undefined> {
+	for (const distDir of new Set(launcherBundleCandidates(launcherPath, pkg))) {
+		if (!isBundleDistDir(distDir)) continue;
+		const check = await checkDistChunks(distDir);
+		if (check.missingEntries.length > 0 || check.missing.length > 0) return formatDistChunksError(check);
+		// The first real bundle is this launcher's; a second global tree is unrelated.
+		return undefined;
+	}
+	return undefined;
 }
 /** Windows script shims (npm's launchers) that a native executable cannot overwrite. */
 function isWindowsScriptLauncherPath(launcherPath: string): boolean {
@@ -1117,12 +1230,26 @@ async function validateExistingUpdateTarget(targetPath: string): Promise<void> {
 /**
  * Run the PATH-resolved omp binary and check if it reports the expected version.
  */
-export async function verifyInstalledVersion(expectedVersion: string): Promise<InstalledVersionVerification> {
+export async function verifyInstalledVersion(
+	expectedVersion: string,
+	packageName: string = PACKAGE,
+): Promise<InstalledVersionVerification> {
 	// A fresh lookup: the install may have moved what PATH resolves to (a Windows
 	// shim takeover retires `zetacode.cmd` for `zetacode.exe`) since the target was resolved.
 	const ompPath = $which(APP_NAME, { cache: WhichCachePolicy.Fresh }) ?? undefined;
 	if (!ompPath) return { ok: false };
 	const binaryPath = tryRealpath(ompPath) ?? ompPath;
+	// Never execute a package-manager bundle whose entry chunks reference a
+	// missing split chunk: that is the partial update this check exists to catch.
+	// Bun's Windows launcher is a native shim, so its `.bunx` marker identifies
+	// it as a package install; a standalone binary has no such marker and keeps
+	// its existing single-file verification.
+	const nativeLauncher = await isNativeExecutable(binaryPath);
+	const bunShim = nativeLauncher && process.platform === "win32" && fs.existsSync(bunShimMarkerPath(binaryPath));
+	if (!nativeLauncher || bunShim) {
+		const integrityIssue = await bundleIntegrityIssue(binaryPath, packageName);
+		if (integrityIssue) return { ok: false, path: binaryPath, integrityIssue };
+	}
 	return await verifyBinaryAtPath(binaryPath, expectedVersion);
 }
 
@@ -1133,6 +1260,7 @@ function printVerifiedVersion(expectedVersion: string, binaryPath?: string): voi
 }
 
 function formatVerificationFailure(result: InstalledVersionVerification, expectedVersion: string): string {
+	if (result.integrityIssue) return result.integrityIssue;
 	if (result.actual) {
 		return `${CLI_BIN_NAME} at ${result.path} still reports ${result.actual} (expected ${expectedVersion})`;
 	}
@@ -1568,7 +1696,7 @@ function packageManagerMigrationSteps(manager: "bun" | "npm", release: ReleaseIn
 			}
 			return agentExit;
 		},
-		verify: () => verifyInstalledVersion(release.version),
+		verify: () => verifyInstalledVersion(release.version, release.packages.pkg),
 	};
 }
 
@@ -1631,6 +1759,91 @@ async function npmSupportsReleaseAgeOverride(): Promise<boolean> {
 	return probe.exitCode === 0 && probe.stdout.trim() !== "undefined";
 }
 
+type ManagerName = "bun" | "npm";
+
+/**
+ * Verify the package tree a manager installed, without executing it: the
+ * manifest must report the release version, and every split chunk the entry
+ * chunks reference must exist. A partial install otherwise surfaces only when
+ * the user next launches `zetacode`.
+ */
+async function inspectManagerInstall(
+	manager: ManagerName,
+	release: ReleaseInfo,
+	launcherPath: string | undefined,
+): Promise<{ ok: true } | { ok: false; issue: string }> {
+	const pkg = release.packages.pkg;
+	const bundle = await locateInstalledBundle(manager, pkg, launcherPath);
+	if (!bundle) {
+		return { ok: false, issue: `could not locate the installed ${pkg} bundle under ${manager}'s global root` };
+	}
+	// A concurrent update that installed a newer version is left for the
+	// launcher check, which already treats it as untouched; an older or missing
+	// version is a failed install.
+	if (
+		!bundle.version ||
+		(bundle.version !== release.version && compareVersions(bundle.version, release.version) < 0)
+	) {
+		return {
+			ok: false,
+			issue: `${pkg} at ${bundle.packageDir} reports ${bundle.version ?? "an unknown version"} (expected ${release.version})`,
+		};
+	}
+	const check = await checkDistChunks(bundle.distDir);
+	if (check.missingEntries.length > 0 || check.missing.length > 0) {
+		return { ok: false, issue: formatDistChunksError(check) };
+	}
+	return { ok: true };
+}
+
+/**
+ * Put the running version's package tuple back after a manager installed an
+ * unusable bundle. Best effort: the manager may be unable to replace locked
+ * files, so the outcome is reported instead of pretending the rollback
+ * succeeded, and the caller throws either way.
+ */
+async function rollbackManagerInstall(manager: ManagerName, release: ReleaseInfo): Promise<string> {
+	console.log(chalk.yellow(`\nThe ${manager} install is unusable; rolling back to ${VERSION}…`));
+	try {
+		const exitCode =
+			manager === "bun"
+				? await runInstaller([
+						"bun",
+						...buildBunInstallArgs(VERSION, currentNativeTag(), CURRENT_PACKAGES, {
+							registry: release.registry,
+							supportsReleaseAgeOverride: await bunSupportsReleaseAgeOverride(),
+						}),
+					])
+				: await runInstaller(
+						[
+							"npm",
+							...buildNpmInstallArgs(VERSION, currentNativeTag(), CURRENT_PACKAGES, {
+								registry: release.registry,
+							}),
+						],
+						buildNpmUpdateEnv(process.env, await npmSupportsReleaseAgeOverride()),
+					);
+		if (exitCode !== 0) {
+			return `Rollback failed with exit code ${exitCode}; reinstall with: ${installerHint()}`;
+		}
+		const bundle = await locateInstalledBundle(manager, PACKAGE, resolveOmpPath());
+		if (!bundle) {
+			return `Rollback reinstalled ${PACKAGE}, but its bundle could not be located; reinstall with: ${installerHint()}`;
+		}
+		if (bundle.version !== VERSION) {
+			return `Rollback installed ${bundle.version ?? "an unknown version"} instead of ${VERSION}; reinstall with: ${installerHint()}`;
+		}
+		const check = await checkDistChunks(bundle.distDir);
+		if (check.missingEntries.length > 0 || check.missing.length > 0) {
+			return `Rollback left an incomplete bundle; reinstall with: ${installerHint()}`;
+		}
+		console.log(chalk.yellow(`Rolled back to ${VERSION}.`));
+		return `Rolled back to ${VERSION}.`;
+	} catch (err) {
+		return `Rollback failed: ${err instanceof Error ? err.message : String(err)}; reinstall with: ${installerHint()}`;
+	}
+}
+
 /**
  * Update via package manager.
  *
@@ -1641,6 +1854,7 @@ async function npmSupportsReleaseAgeOverride(): Promise<boolean> {
 async function updateViaBun(
 	release: ReleaseInfo,
 	onProgress?: UpdateProgressListener,
+	launcherPath?: string,
 ): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via bun..."));
 	let verification: InstalledVersionVerification | undefined;
@@ -1669,6 +1883,12 @@ async function updateViaBun(
 			method: "bun",
 			detail: "Checking the launcher bun installed…",
 		});
+		const integrity = await inspectManagerInstall("bun", release, launcherPath);
+		if (!integrity.ok) {
+			throw new IncompleteBundleError(
+				`bun installed ${release.packages.pkg} ${release.version}, but the installed bundle is unusable: ${integrity.issue}. ${await rollbackManagerInstall("bun", release)}`,
+			);
+		}
 		verification = await verifyInstalledVersion(release.version);
 		if (verification.ok) await capturePackageManagerRestorePoint("bun", release);
 	}
@@ -1686,6 +1906,7 @@ async function updateViaBun(
 async function updateViaNpm(
 	release: ReleaseInfo,
 	onProgress?: UpdateProgressListener,
+	launcherPath?: string,
 ): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via npm..."));
 	if (release.packages.pkg !== PACKAGE) {
@@ -1714,6 +1935,12 @@ async function updateViaNpm(
 		method: "npm",
 		detail: "Checking the launcher npm installed…",
 	});
+	const integrity = await inspectManagerInstall("npm", release, launcherPath);
+	if (!integrity.ok) {
+		throw new IncompleteBundleError(
+			`npm installed ${release.packages.pkg} ${release.version}, but the installed bundle is unusable: ${integrity.issue}. ${await rollbackManagerInstall("npm", release)}`,
+		);
+	}
 	const verification = await verifyInstalledVersion(release.version);
 	if (verification.ok) await capturePackageManagerRestorePoint("npm", release);
 	return verification;
@@ -1757,11 +1984,15 @@ function packageManagerUpdateSteps(
 	manager: "bun" | "npm",
 	release: ReleaseInfo,
 	onProgress?: UpdateProgressListener,
+	launcherPath?: string,
 ): ManagerUpdateSteps {
 	return {
 		manager,
-		install: () => (manager === "bun" ? updateViaBun(release, onProgress) : updateViaNpm(release, onProgress)),
-		verify: () => verifyInstalledVersion(release.version),
+		install: () =>
+			manager === "bun"
+				? updateViaBun(release, onProgress, launcherPath)
+				: updateViaNpm(release, onProgress, launcherPath),
+		verify: () => verifyInstalledVersion(release.version, release.packages.pkg),
 		repair: async launcherPath => {
 			// The launcher is a manager's script or shim, never a build a patch
 			// could start from, so the check names no installed version.
@@ -1821,6 +2052,12 @@ export async function updateViaManager(
 		installError = err;
 	}
 	const result = verification ?? (await steps.verify());
+	// A partial bundle is not a missing launcher: taking it over with the binary
+	// would hide the incomplete install instead of reporting it, and running it
+	// is exactly what verification refused to do.
+	if (result.integrityIssue || installError instanceof IncompleteBundleError) {
+		throw installError ?? new Error(formatVerificationFailure(result, release.version));
+	}
 	const launcherIsBroken = result.path === undefined || result.actual === undefined;
 	const launcherIsOlder =
 		installError === undefined && result.actual !== undefined && compareVersions(result.actual, release.version) < 0;
@@ -2382,6 +2619,19 @@ function updateError(what: string, err: unknown): Error {
 	return new Error(`${what}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
 }
 
+/**
+ * A manager installed a bundle that cannot be executed (missing split chunk,
+ * wrong version, or no locatable package tree). Never "repair" this by taking
+ * the launcher over: the user must see the incomplete install and its rollback
+ * outcome rather than a silent ownership change.
+ */
+export class IncompleteBundleError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "IncompleteBundleError";
+	}
+}
+
 /** Raised when another `zetacode update`, auto-update worker, or restore holds the install lock. */
 export class UpdateBusyError extends Error {
 	constructor() {
@@ -2618,7 +2868,7 @@ async function runManagedUpdate(
 			await updateViaManager(
 				release,
 				target.path,
-				packageManagerUpdateSteps(target.method, release, request.onProgress),
+				packageManagerUpdateSteps(target.method, release, request.onProgress, target.path),
 			);
 		}
 		if (request.persistChannel) persistChannel(request.channel);

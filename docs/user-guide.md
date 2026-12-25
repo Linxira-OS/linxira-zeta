@@ -306,3 +306,20 @@ zetacode update
 The desktop app can also update from the Web UI (Settings → check for
 updates). Updates keep your configuration under `~/.zeta/`; sessions and
 settings survive.
+
+### When an update installs an incomplete bundle
+
+The npm release is a split bundle: `dist/cli.js` and `dist/cli-standalone.js`
+import shared files from `dist/chunks/<name>-<hash>.js`. If a bun/npm global
+install or update is interrupted (or cannot replace a locked file on Windows),
+an entry can land without one of its chunks. The next launch then fails with
+`Cannot find module './<name>-<hash>.js'` — Bun prints the chunk name without
+its `chunks/` directory — and a second update used to be the only repair.
+
+`zetacode update` now checks the package manager's installed manifest and every
+split-chunk reference before it runs the new launcher. On failure it reports
+the referencing entry and missing path, attempts to roll the package back to
+the version that was running, and never executes the incomplete bundle.
+Standalone binary installs are single files, so their update path is unchanged.
+If a best-effort rollback also fails, reinstall with `zetacode update --force`
+or the installer command the failure message prints.

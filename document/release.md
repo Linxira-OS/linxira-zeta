@@ -191,6 +191,14 @@ Publication requires the verified source CI run and the standard scope and artif
   `--allow-unknown` keeps git-less source packs usable; it cannot override a
   release's expected commit. Operators can run `bun run check:bundle` from
   `packages/coding-agent` to check an existing local dist without rebuilding it.
+  The same `prepack` run gates the split bundle before promotion
+  (`scripts/check-dist-chunks.ts`, called by `bundle-dist.ts`): every
+  `./<name>-<hash>.js` referenced by `dist/cli.js` or `dist/cli-standalone.js`
+  must exist under `dist/chunks`. A missing chunk fails packing with the
+  referencing entry and expected path instead of publishing a tarball whose
+  launcher would die with `Cannot find module './<name>-<hash>.js'`. Run
+  `bun scripts/check-dist-chunks.ts [dist]` from `packages/coding-agent` to
+  check an existing dist without rebuilding it.
 - The root `check` job, **Lint & type check**, runs static guards on ordinary
   and release runs, plus `bun run ci:check:full` on ordinary runs. The Terminal
   frontend and SDK contract have a separate `.github/workflows/terminal-ci.yml`.

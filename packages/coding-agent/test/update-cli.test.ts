@@ -16,6 +16,7 @@ import {
 	buildNpmInstallArgs,
 	buildNpmUpdateEnv,
 	buildRenameCleanupPackages,
+	IncompleteBundleError,
 	type InstalledVersionVerification,
 	type ManagerUpdateSteps,
 	migrateRenamedInstall,
@@ -1730,6 +1731,47 @@ describe("update-cli concurrent binary updates", () => {
 });
 
 describe("verifyInstalledVersion", () => {
+	it.skipIf(process.platform === "win32")(
+		"refuses to execute a package bundle whose split chunk is missing, and runs it once complete",
+		async () => {
+			const root = await makeTempDir();
+			const dist = path.join(root, "node_modules", "@linxiraos", "zeta", "dist");
+			const binDir = path.join(root, "bin");
+			const marker = path.join(root, "executed");
+			await Bun.write(path.join(dist, "chunks", "supervisor-1a2b3c4d.js"), "export const value = 1;\n");
+			await Bun.write(
+				path.join(dist, "cli.js"),
+				`#!/bin/sh\n# require("./chunks/supervisor-1a2b3c4d.js")\ntouch "${marker}"\necho zeta/2.0.0\n`,
+			);
+			await Bun.write(path.join(dist, "cli-standalone.js"), "#!/bin/sh\necho zeta/2.0.0\n");
+			await fs.chmod(path.join(dist, "cli.js"), 0o755);
+			await fs.mkdir(binDir, { recursive: true });
+			await fs.symlink(path.join(dist, "cli.js"), path.join(binDir, "zeta"));
+			const originalPath = process.env.PATH;
+			process.env.PATH = [binDir, originalPath].join(path.delimiter);
+			try {
+				// A complete bundle is still verified by executing the launcher.
+				expect(await verifyInstalledVersion("2.0.0")).toEqual({
+					ok: true,
+					actual: "2.0.0",
+					path: path.join(dist, "cli.js"),
+				});
+				expect(await Bun.file(marker).exists()).toBe(true);
+
+				await fs.rm(marker);
+				await fs.rm(path.join(dist, "chunks", "supervisor-1a2b3c4d.js"));
+				const result = await verifyInstalledVersion("2.0.0");
+				expect(result.ok).toBe(false);
+				expect(result.actual).toBeUndefined();
+				expect(result.integrityIssue).toContain("./chunks/supervisor-1a2b3c4d.js");
+				// Verification must not run the incomplete launcher.
+				expect(await Bun.file(marker).exists()).toBe(false);
+			} finally {
+				process.env.PATH = originalPath;
+			}
+		},
+	);
+
 	// A Windows shim takeover retires the launcher PATH first resolved (`zetacode.cmd`)
 	// for one later on PATH (`zetacode.exe`); the check must follow it, not a cached path.
 	it.skipIf(process.platform === "win32")("re-resolves PATH after an install moves the launcher", async () => {
@@ -1849,6 +1891,38 @@ describe("update-cli manager update recovery", () => {
 		await updateViaManager(release, launcherPath, steps);
 
 		expect(calls).toEqual(["install"]);
+	});
+
+	it("reports an incomplete bundle instead of taking the launcher over", async () => {
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const { steps, calls } = scriptedSteps({
+			install: { ok: false, path: launcherPath, integrityIssue: "Incomplete CLI bundle at /tmp/dist" },
+		});
+
+		await expect(updateViaManager(release, launcherPath, steps)).rejects.toThrow("Incomplete CLI bundle");
+		expect(calls).toEqual(["install"]);
+	});
+
+	it("does not repair an install when the post-failure check finds a partial bundle", async () => {
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const { steps, calls } = scriptedSteps({
+			install: new Error("npm install failed with exit code 1"),
+			verify: { ok: false, path: launcherPath, integrityIssue: "Incomplete CLI bundle at /tmp/dist" },
+		});
+
+		await expect(updateViaManager(release, launcherPath, steps)).rejects.toThrow("exit code 1");
+		expect(calls).toEqual(["install", "verify"]);
+	});
+
+	it("never takes the launcher over after an incomplete-bundle failure, even when it vanished", async () => {
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const { steps, calls } = scriptedSteps({
+			install: new IncompleteBundleError("npm installed an incomplete bundle; Rollback failed"),
+			verify: { ok: false },
+		});
+
+		await expect(updateViaManager(release, launcherPath, steps)).rejects.toThrow("incomplete bundle");
+		expect(calls).toEqual(["install", "verify"]);
 	});
 
 	it("defers to a rename migration that already verified and reported its own result", async () => {

@@ -416,6 +416,25 @@ package tuple); Homebrew, mise, and Nix show their own command and are never
 faked. The page is unavailable in print, ACP, and other headless modes, where
 `zetacode update` remains the fallback.
 
+### Self-update bundle validation
+
+An npm install is a split bundle: `dist/cli.js` and `dist/cli-standalone.js`
+reference shared files under `dist/chunks/<name>-<hash>.js`. A partial global
+install or update can leave an entry without its chunk, after which every
+launch fails with `Cannot find module './<name>-<hash>.js'` (Bun omits the
+`chunks/` directory in that message) until another update replaces the tree.
+
+Before declaring a package-manager update successful, `zetacode update` reads
+the installed package manifest and verifies that it reports the requested
+version and that every split chunk referenced by the entry chunks exists. The
+check never executes bundle code. On failure the command reports the
+referencing entry and expected chunk path, attempts a best-effort rollback to
+the version that was running, and does not hand an incomplete dist to a
+launcher; an install whose bundle cannot be located is treated the same way.
+Standalone binary installs have no split chunks and keep the existing
+download/patch/verify path. Operators can check an arbitrary built dist with
+`bun scripts/check-dist-chunks.ts [dist]` from `packages/coding-agent`.
+
 ### Worktree clones
 
 When `worktree.clone` is enabled, `omp worktree add` and other clone-first

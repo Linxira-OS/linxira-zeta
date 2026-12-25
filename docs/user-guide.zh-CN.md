@@ -187,3 +187,17 @@ zetacode update
 
 桌面应用也可以在 Web UI 中更新（设置 → 检查更新）。更新保留
 `~/.zeta/` 下的配置；会话与设置不受影响。
+
+### 更新装到不完整包时
+
+npm 发布物是拆分包：`dist/cli.js` 与 `dist/cli-standalone.js` 会从
+`dist/chunks/<name>-<hash>.js` 引用共享代码。bun/npm 全局安装或更新被中断
+（或 Windows 上无法替换被占用的文件）时，入口可能已经落地而某个 chunk 缺失。
+下一次启动会报 `Cannot find module './<name>-<hash>.js'`（Bun 的消息省略
+`chunks/` 目录），此前只能再更新一次来修复。
+
+`zetacode update` 现在会先读取包管理器安装的 manifest，并在运行新 launcher
+之前检查每个拆分包 chunk 引用。失败时会报告引用方与缺失路径，尽力把包回滚到
+正在运行的版本，并且绝不执行不完整的包。独立二进制安装没有拆分 chunk，更新
+路径保持不变。若尽力回滚也失败，用 `zetacode update --force` 或失败信息打印的
+安装命令重新安装。
