@@ -47,6 +47,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `feat/editor-metrics` | `feat` | 状态行成为唯一运行指标面：turn footer 只留 Copy/Fork，删除 `display.showTokenUsage`/`showTurnTime`、`composer.tokenRate`、thinking 速率；首屏编辑栏直接复用所选形状，设置名改“编辑栏形状”；worktree `temp/editor-metrics` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `d93928b8718`） |
 
 
 

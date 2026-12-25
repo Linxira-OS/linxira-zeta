@@ -172,9 +172,10 @@ describe("the Agent Hub's transcript viewer in Tern", () => {
 			["edit-turn", "Reply with a greeting.", PROMPT_AT],
 		]);
 
-		// The reply: an agent-attributed assignment starts no turn clock, so the usage line has no duration.
+		// The reply footer is the action pair only; metrics live on the status line.
 		const usageRow = ui.node("row", "turn-usage");
-		expect(usageRow.p.title).toBe("This turn: 1,078 tokens (1,000 in · 78 out)");
+		expect(usageRow.p.title).toBeUndefined();
+		expect(usageRow.c.map(id => ui.get(id).p.role)).toEqual(["zeta.turn.copy", "zeta.turn.fork"]);
 		const copy = ui.get(usageRow.c[0]!);
 		expect(copy.p.role).toBe("zeta.turn.copy");
 		ui.send({ ev: "action", sf: ui.sf, id: copy.id, act: "copy-answer" });
