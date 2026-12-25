@@ -131,7 +131,7 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 		ws.close(code === 0 ? 1000 : 1011, "rpc host closed");
 	};
 
-	// ADR-0203: the attachment is registered before the ready frame goes out,
+	// ADR-0204: the attachment is registered before the ready frame goes out,
 	// so a session move can revoke this socket as soon as it exists. The registry
 	// drops the record before this callback runs; `hosts.delete` fences late
 	// inbound frames while the transport close is best-effort.

@@ -1,5 +1,5 @@
 /**
- * ADR-0203 attachment identity and revocation.
+ * ADR-0204 attachment identity and revocation.
  *
  * The registry is process-wide, so each test releases or revokes what it
  * registers. The integration test boots the real gateway and two real

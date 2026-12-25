@@ -1584,7 +1584,7 @@ export interface RpcModeOptions {
 	/** The client and transport of a session owned by a running gateway. */
 	client?: SessionClient;
 	/**
-	 * Opaque per-attach id for a WebSocket attach (ADR-0203); echoed in `ready`.
+	 * Opaque per-attach id for a WebSocket attach (ADR-0204); echoed in `ready`.
 	 * Absent on stdio, where the process itself is the attachment.
 	 */
 	attachmentId?: string;

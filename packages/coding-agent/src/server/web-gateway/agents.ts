@@ -1504,7 +1504,7 @@ export class AgentSessionWrapper {
 		if (this.#destroyCall) return this.#destroyCall;
 		this.#destroyed = true;
 		this.#handoffNonce = undefined;
-		// ADR-0203: the attachments belong to this owner, not to durable state.
+		// ADR-0204: the attachments belong to this owner, not to durable state.
 		// Revoke synchronously, before disposal awaits, so no old socket can
 		// admit a command once the session starts moving.
 		revokeRpcAttachments(this.realSessionId);

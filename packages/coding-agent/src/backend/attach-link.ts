@@ -263,7 +263,7 @@ export class BackendAttachLink {
 	/** Backoff state for an unexpected stream drop (backend restart included). */
 	#reconnectTimer: NodeJS.Timeout | undefined;
 	#reconnectAttempts = 0;
-	/** ADR-0203: the single reattach after a 4009 redirect is in flight or spent. */
+	/** ADR-0204: the single reattach after a 4009 redirect is in flight or spent. */
 	#movedReattachUsed = false;
 	#pumping = false;
 	#reconnectNoticeShown = false;
@@ -1402,7 +1402,7 @@ export class BackendAttachLink {
 	#scheduleReconnect(immediate = false): void {
 		if (this.#closed || this.#abort.signal.aborted || this.#terminalConflict) return;
 		// After a 4009 the single reattach attempt is the budget; later stream
-		// drops must not resurrect the backoff loop (ADR-0203).
+		// drops must not resurrect the backoff loop (ADR-0204).
 		if (this.#movedReattachUsed) return;
 		if (this.#reconnectTimer) {
 			if (!immediate) return;
@@ -1493,7 +1493,7 @@ export class BackendAttachLink {
 				return;
 			}
 			if (this.#movedReattachUsed) {
-				// The session moved and this was the one reattach (ADR-0203);
+				// The session moved and this was the one reattach (ADR-0204);
 				// scheduling another attempt would be the blind retry loop.
 				logger.debug("backend attach reattach after session move failed", { error: String(error) });
 				this.#ctx.showStatus("Session moved; could not reattach.", { dim: true });

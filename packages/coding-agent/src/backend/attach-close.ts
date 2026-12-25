@@ -1,5 +1,5 @@
 /**
- * Close policy for the attach control plane (ADR-0203).
+ * Close policy for the attach control plane (ADR-0204).
  *
  * `4009` is explicit revocation because the session moved (local handoff, a
  * Team/remote takeover, or wrapper disposal), not a dropped network

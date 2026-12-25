@@ -1,5 +1,5 @@
 /**
- * Live RPC attachments per hosted session (ADR-0203).
+ * Live RPC attachments per hosted session (ADR-0204).
  *
  * Each WebSocket attach mints an opaque server-chosen id. The registry is the
  * ownership point for explicit revocation: a handoff, takeover or wrapper

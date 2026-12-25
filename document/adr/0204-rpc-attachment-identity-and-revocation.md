@@ -1,4 +1,4 @@
-# 0203. RPC attach identity and revocation
+# 0204. RPC attach identity and revocation
 
 - **Status:** Proposed — additive attachment id/revocation implemented locally (merge `c0c6dce88ca`); owner acceptance of the close-code contract pending
 - **Date:** 2026-12-25
@@ -76,3 +76,10 @@ until the owner accepts the 4009 close contract as a stable client surface.
   the stale-driver hazard; a second event surface should wait for a consumer.
 - **Make the attachment id a bearer credential.** Rejected: it is diagnostic
   and local fencing, not an authentication token.
+
+## Links
+
+- [ADR-0174: liveness-safe attach and cross-host resume](0174-liveness-safe-attach-and-cross-host-resume.md)
+- [ADR-0201: remote endpoints, pairing and 2FA](0201-remote-endpoint-device-auth.md)
+- [ADR-0139: standalone first, serve optional](0139-standalone-first-serve-optional.md)
+- [pi-rust D1 transport survey](../rust-kernel-investigation.md#6-d1-transportcontract-candidate-list-2026-12-25)

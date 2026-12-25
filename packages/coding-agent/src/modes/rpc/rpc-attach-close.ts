@@ -1,5 +1,5 @@
 /**
- * Application close codes for the RPC WebSocket attach plane (ADR-0203).
+ * Application close codes for the RPC WebSocket attach plane (ADR-0204).
  *
  * The backend owns the session: a normal socket close only detaches. When the
  * session moves (local handoff, a Team/remote takeover, or wrapper disposal),
