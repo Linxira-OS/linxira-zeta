@@ -706,7 +706,10 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 	const listRows = Math.max(1, contentRows - 1);
 	const inner = Math.max(1, width - 4);
 	const splitAvailable = Math.max(0, width - SPLIT_CHROME);
-	const split = width >= SPLIT_MIN_WIDTH && splitAvailable >= ROSTER_MIN_WIDTH + DETAIL_MIN_WIDTH;
+	// An empty hub is a single-column message: splitting it would truncate the
+	// one hint that tells the reader how to get an agent.
+	const split =
+		view.entries.length > 0 && width >= SPLIT_MIN_WIDTH && splitAvailable >= ROSTER_MIN_WIDTH + DETAIL_MIN_WIDTH;
 	(node as MeasuredHub)[kSplit] = split;
 	const box = pen.theme.symbols.box;
 	const bar = border(pen, box.vertical);

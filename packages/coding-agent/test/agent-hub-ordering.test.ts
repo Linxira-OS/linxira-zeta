@@ -150,7 +150,7 @@ describe("Agent hub row ordering", () => {
 			const rendered = Bun.stripANSI(hub.render(120).join("\n"));
 			expect(rendered).toContain("No agents in this session");
 			expect(rendered).toContain("Finished, parked, and killed subagents remain with the session");
-			expect(rendered).toContain("Resume that session with omp-dev --continue, or spawn a task here.");
+			expect(rendered).toContain("Resume that session with zetacode --continue, or spawn a task here.");
 		} finally {
 			hub.dispose();
 		}
@@ -846,7 +846,8 @@ describe("Agent hub row ordering", () => {
 
 	it("renders aggregate usage and a selected-agent inspector without inventing change attribution", () => {
 		geometry = stubStdoutGeometry(140);
-		geometry.setRows(28);
+		// One extra row for the clickable Agents/Activity strip above the panes.
+		geometry.setRows(30);
 		const createdAt = Date.parse("2026-08-09T20:15:00Z");
 		const agents = new AgentRegistry();
 		agents.register({
@@ -1552,7 +1553,8 @@ describe("Agent hub row ordering", () => {
 
 	it("opens the selected-agent inspector as a narrow-terminal fallback", () => {
 		geometry = stubStdoutGeometry(80);
-		geometry.setRows(12);
+		// Enough rows for the shared Agents/Activity strip plus the inspector.
+		geometry.setRows(14);
 		const agents = new AgentRegistry();
 		agents.register({
 			id: "NarrowAgent",

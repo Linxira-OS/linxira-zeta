@@ -498,8 +498,13 @@ export const ZETA_SENTINELS: Sentinel[] = [
 	// -- Destructive-action safety (Zeta-only contracts on shared files) -------
 	{
 		file: "packages/coding-agent/src/slash-commands/builtin-lifecycle.ts",
-		symbol: 'if (command.args.trim() !== "yes") {',
-		why: "`/delete` refuses unless the argument is exactly `yes`. Upstream's `/delete` drops the live session on a bare Enter; an upstream merge of this shared file restores that and turns a slip into data loss. The refusal message and its test live beside it.",
+		symbol: "if (!parsed.confirmed) {",
+		why: "`/delete` refuses unless the parsed args contain the explicit `yes`. Upstream's `/delete` drops the live session on a bare Enter; an upstream merge of this shared file restores that and turns a slip into data loss. The refusal message and its test live beside it.",
+	},
+	{
+		file: "packages/coding-agent/src/slash-commands/helpers/parse.ts",
+		symbol: 'if (token === "yes") confirmed = true;',
+		why: "Only the literal `yes` token confirms `/delete`; arbitrary args (including a bare Enter) cannot. `--purge yes` reuses the same confirmation and is the only advanced usage-erase path.",
 	},
 	{
 		file: "packages/coding-agent/src/slash-commands/builtin-lifecycle.ts",

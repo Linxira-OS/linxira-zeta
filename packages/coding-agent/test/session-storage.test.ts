@@ -418,7 +418,7 @@ describe("FileSessionStorage.deleteSessionWithArtifacts", () => {
 		expect(fs.existsSync(artifactsDir)).toBe(true);
 	});
 
-	it("purges history and stats rows for the deleted session (#18674)", async () => {
+	it("purges history and synced stats rows for the deleted session but keeps usage (#18674)", async () => {
 		const marker = "delete-me-marker-purge-regression";
 		const sessionId = "purge-regression-session";
 		const projectDir = path.join(tempDir, "project");
@@ -490,7 +490,14 @@ describe("FileSessionStorage.deleteSessionWithArtifacts", () => {
 			const rows = statsCheck.query(`SELECT session_file FROM ${table}`).all() as Array<{
 				session_file: string;
 			}>;
-			expect(rows.map(row => row.session_file)).toEqual([path.join(tempDir, "keep.jsonl")]);
+			// Default delete keeps measured usage for the deleted session; the
+			// synced/indexed rows it can rebuild must go so the transcript is not
+			// resurrected. `--purge` is the only path that erases usage too.
+			const expected =
+				table === "messages" || table === "session_rollup"
+					? [sessionPath, nestedPath, path.join(tempDir, "keep.jsonl")]
+					: [path.join(tempDir, "keep.jsonl")];
+			expect(rows.map(row => row.session_file)).toEqual(expected);
 		}
 		statsCheck.close();
 		expect(fs.existsSync(sessionPath)).toBe(false);
@@ -528,7 +535,7 @@ describe("FileSessionStorage.deleteSessionWithArtifacts", () => {
 		expect(fs.existsSync(prettyPath)).toBe(false);
 	});
 
-	it("IndexedSessionStorage.deleteSessionWithArtifacts purges history and stats rows (#18674)", async () => {
+	it("IndexedSessionStorage.deleteSessionWithArtifacts purges history and synced stats but keeps usage (#18674)", async () => {
 		const marker = "delete-me-marker-indexed-purge";
 		const sessionId = "purge-indexed-session";
 		const projectDir = path.join(tempDir, "project-indexed");
@@ -575,8 +582,8 @@ describe("FileSessionStorage.deleteSessionWithArtifacts", () => {
 			session_file: string;
 		}>;
 		statsCheck.close();
-		expect(messageRows.map(row => row.session_file)).toEqual([path.join(tempDir, "keep.jsonl")]);
-		expect(rollupRows.map(row => row.session_file)).toEqual([path.join(tempDir, "keep.jsonl")]);
+		expect(messageRows.map(row => row.session_file)).toEqual([sessionPath, path.join(tempDir, "keep.jsonl")]);
+		expect(rollupRows.map(row => row.session_file)).toEqual([sessionPath, path.join(tempDir, "keep.jsonl")]);
 	});
 
 	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

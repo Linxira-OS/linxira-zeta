@@ -135,7 +135,9 @@ describe("the Agent Hub's transcript viewer in Tern", () => {
 	it("opens as a page of its own: the viewer card in main, the message draft focused", async () => {
 		const { ui, openViewer } = await openHub();
 		await using _ui = ui;
-		expect(ui.surface().layer.map(node => node.k)).toEqual(["picker"]);
+		// The hub is a page of its own now; the viewer replaces its main card.
+		expect(ui.surface().mode).toBe("screen");
+		expect(ui.surface().layer).toEqual([]);
 
 		await openViewer();
 
@@ -203,14 +205,15 @@ describe("the Agent Hub's transcript viewer in Tern", () => {
 
 		await openViewer();
 		ui.type("\x1b");
-		expect(ui.surface().mode).toBe("inline");
-		expect(ui.surface().layer.map(node => node.k)).toEqual(["picker"]);
+		// Back on the hub page, not on a picker layer over the composer.
+		expect(ui.surface().mode).toBe("screen");
+		expect(ui.surface().main.map(node => node.k)).toEqual(["picker"]);
 
 		ui.type("\r");
 		expect(ui.surface().mode).toBe("screen");
 		ui.click("button", "esc-close");
-		expect(ui.surface().mode).toBe("inline");
-		expect(ui.surface().layer.map(node => node.k)).toEqual(["picker"]);
+		expect(ui.surface().mode).toBe("screen");
+		expect(ui.surface().main.map(node => node.k)).toEqual(["picker"]);
 	});
 
 	it("closes the viewer and the hub on the hub key, back on the composer", async () => {
