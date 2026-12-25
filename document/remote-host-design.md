@@ -44,6 +44,29 @@ A remote SSH target is a Host with:
 The client must not run the agent loop locally for a remote-owned session. It
 may cache transcript tails and metadata for rendering, with bounded memory.
 
+### Endpoint kinds (ADR-0201 S1)
+
+The host registry is the existing `ssh.json` account store extended with an
+endpoint `kind`; there is no second registry and no automatic mDNS/LAN
+discovery. Registration is explicit (`zetacode remote add`).
+
+- `ssh` (absent kind or `--kind ssh`) is the ADR-0195 shape: OpenSSH host key
+  plus the user's SSH key/agent, a managed loopback tunnel and `remote attach`.
+  The CLI/JSON/pages wire shape for these rows is unchanged.
+- `serve` (`--kind serve`) is a direct HTTPS `zetacode serve` endpoint. Its
+  identity is a recorded TLS SPKI SHA-256 fingerprint (`sha256:<64 hex>`
+  canonical; `<hex>`, `SHA256:<base64>` and `sha256/<base64>` accepted at
+  registration) that must match on reconnect. A serve record has `host`,
+  `remotePort` (the HTTPS port), optional `remoteCwd`/description and the
+  fingerprint; it carries no `username`, `port`, or `keyPath`, and an SSH
+  account cannot be converted to/from it in place.
+- S1 records and lists serve endpoints only. There is no direct-HTTPS
+  transport yet: `remote tunnel`/`remote attach` fail closed for a serve entry
+  rather than opening an SSH tunnel. SSH-only surfaces (`ssh_exec`, SSH
+  discovery, `/ssh`, `zetacode ssh`, `ssh://`) skip serve entries entirely.
+- Device pairing, per-device/endpoint 2FA, and the LAN listener remain S2+
+  work (ADR-0201); this slice adds no network listener.
+
 ### Ownership rules
 
 - The remote Host owns the session, transcript, tool processes, model calls,

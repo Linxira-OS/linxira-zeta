@@ -36,6 +36,18 @@ async function selectionWorkspaceCwd(): Promise<string | undefined> {
 }
 
 function toReadModel(host: RemoteSshHost): RemoteHostRecord {
+	if (host.kind === "serve") {
+		return {
+			name: host.name,
+			host: host.host,
+			kind: "serve",
+			...(host.fingerprint ? { fingerprint: host.fingerprint } : {}),
+			remotePort: host.remotePort,
+			...(host.cwd ? { cwd: host.cwd } : {}),
+			...(host.description ? { description: host.description } : {}),
+			scope: host.scope,
+		};
+	}
 	return {
 		name: host.name,
 		host: host.host,
@@ -57,7 +69,7 @@ async function listHosts(): Promise<RemoteHostListReadModel> {
 		// project hosts belong to a different conversation.
 		hosts = await listRemoteSshHosts(cwd === undefined ? { userOnly: true } : { cwd });
 	} catch (error) {
-		throw unavailable(`Could not read Remote SSH hosts: ${error instanceof Error ? error.message : String(error)}`);
+		throw unavailable(`Could not read remote endpoints: ${error instanceof Error ? error.message : String(error)}`);
 	}
 	return { hosts: hosts.map(toReadModel) };
 }

@@ -136,6 +136,52 @@ describe("remote.hosts.list", () => {
 		}
 	});
 
+	test("exposes kind and fingerprint for serve endpoints and keeps SSH rows unchanged", async () => {
+		const agentDir = process.env.ZETA_CODING_AGENT_DIR!;
+		const fingerprint = `sha256:${"ab".repeat(32)}`;
+		writeSshConfig(path.join(agentDir, "ssh.json"), {
+			edge: {
+				kind: "serve",
+				host: "edge.example",
+				remotePort: 443,
+				fingerprint,
+				id: "serve-1",
+				remoteCwd: "/srv/zeta",
+				description: "LAN serve",
+			},
+			prod: hostConfig({ username: "lin", port: 2222 }),
+		});
+
+		const result = await queryHosts();
+		expect(result.hosts).toEqual([
+			{
+				name: "edge",
+				host: "edge.example",
+				kind: "serve",
+				fingerprint,
+				remotePort: 443,
+				cwd: "/srv/zeta",
+				description: "LAN serve",
+				scope: "user",
+			},
+			{
+				name: "prod",
+				host: "prod.example",
+				username: "lin",
+				port: 2222,
+				remotePort: 43143,
+				scope: "user",
+			},
+		]);
+		const serve = result.hosts[0]!;
+		expect(serve).not.toHaveProperty("username");
+		expect(serve).not.toHaveProperty("port");
+		expect(serve).not.toHaveProperty("keyPath");
+		const ssh = result.hosts[1]!;
+		expect(ssh).not.toHaveProperty("kind");
+		expect(ssh).not.toHaveProperty("fingerprint");
+	});
+
 	test("advertises the operation in the capability manifest", () => {
 		const operations = new PagesOperations();
 		expect(operations.queries).toContain("remote.hosts.list");

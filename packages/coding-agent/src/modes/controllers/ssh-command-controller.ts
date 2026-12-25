@@ -253,8 +253,12 @@ export class SSHCommandController {
 				readSSHConfigFile(projectPath),
 			]);
 
-			const userHosts = Object.keys(userConfig.hosts ?? {});
-			const projectHosts = Object.keys(projectConfig.hosts ?? {});
+			const userHosts = Object.entries(userConfig.hosts ?? {})
+				.filter(([, config]) => config.kind === undefined || config.kind === "ssh")
+				.map(([name]) => name);
+			const projectHosts = Object.entries(projectConfig.hosts ?? {})
+				.filter(([, config]) => config.kind === undefined || config.kind === "ssh")
+				.map(([name]) => name);
 
 			// Load discovered hosts via capability system
 			const configHostNames = new Set([...userHosts, ...projectHosts]);
@@ -367,6 +371,12 @@ export class SSHCommandController {
 			const config = await readSSHConfigFile(filePath);
 			if (!config.hosts?.[name]) {
 				this.ctx.showError(`Host "${name}" not found in ${scope} config.`);
+				return;
+			}
+			if (config.hosts[name]!.kind === "serve") {
+				this.ctx.showError(
+					`"${name}" is a serve endpoint, not an SSH account. Remove it with \`zetacode remote remove ${name}\`.`,
+				);
 				return;
 			}
 

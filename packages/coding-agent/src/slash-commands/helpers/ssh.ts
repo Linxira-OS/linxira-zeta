@@ -114,9 +114,11 @@ async function handleListCommand(runtime: SlashCommandRuntime): Promise<SlashCom
 		// shared between scopes shows up under "user" when the project entry
 		// is the one actually in effect.
 		for (const [name, config] of Object.entries(projectConfig.hosts ?? {})) {
+			if (config.kind !== undefined && config.kind !== "ssh") continue;
 			entries.push({ name, host: config.host, user: config.username, port: config.port, scope: "project" });
 		}
 		for (const [name, config] of Object.entries(userConfig.hosts ?? {})) {
+			if (config.kind !== undefined && config.kind !== "ssh") continue;
 			if (!entries.some(entry => entry.name === name)) {
 				entries.push({ name, host: config.host, user: config.username, port: config.port, scope: "user" });
 			}
@@ -142,6 +144,13 @@ async function handleRemoveCommand(rest: string, runtime: SlashCommandRuntime): 
 	if (!parsed.name) return usage("Usage: /ssh remove <name> [--scope project|user]", runtime);
 	try {
 		const filePath = getSSHConfigPath(parsed.scope, runtime.cwd);
+		const existing = (await readSSHConfigFile(filePath)).hosts?.[parsed.name];
+		if (existing?.kind === "serve") {
+			return usage(
+				`"${parsed.name}" is a serve endpoint, not an SSH account. Remove it with \`zetacode remote remove ${parsed.name}\`.`,
+				runtime,
+			);
+		}
 		await removeSSHHost(filePath, parsed.name);
 		resetCapabilities();
 		await runtime.output(`Removed SSH host "${parsed.name}" from ${parsed.scope} config.`);

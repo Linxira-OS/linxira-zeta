@@ -27,6 +27,8 @@ interface SSHConfigFile {
 			key?: string;
 			keyPath?: string;
 			description?: string;
+			/** Endpoint kind (ADR-0201); serve entries are not SSH accounts. */
+			kind?: string;
 		}
 	>;
 }
@@ -114,6 +116,14 @@ async function loadSshJsonFile(
 		}
 		if (!rawHost || typeof rawHost !== "object") {
 			warnings.push(`Invalid host entry in ${filePath}: ${name}`);
+			continue;
+		}
+		// Serve endpoints share ssh.json but are not SSH accounts; never offer
+		// one to `ssh_exec`, ssh://, or the /ssh UI as a connectable host.
+		if (rawHost.kind !== undefined && rawHost.kind !== "ssh") {
+			if (rawHost.kind !== "serve") {
+				warnings.push(`Ignoring SSH entry ${name} with unsupported kind: ${String(rawHost.kind)}`);
+			}
 			continue;
 		}
 		const host = normalizeHost(name, rawHost, source, ctx.home, warnings);
