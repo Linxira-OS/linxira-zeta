@@ -1,8 +1,8 @@
 # 0201. Remote endpoints: device pairing, endpoint identity, and 2FA policy
 
-- **Status:** Proposed
+- **Status:** Proposed — S1 endpoint `kind`/fingerprint registry is implemented on main (`8900ab7c150`); S2 pairing/2FA policy still needs owner acceptance
 - **Date:** 2026-12-25
-- **Deciders:** Design draft requested by the Zeta owner (2026-12-25); acceptance still pending
+- **Deciders:** Design draft requested by the Zeta owner (2026-12-25); S1 is additive and does not decide the S2 policy
 - **Links:** [0195](0195-remote-ssh-managed-tunnel-and-host-registry.md), [0125](0125-zetacode-host-owns-sessions.md), [0139](0139-standalone-first-serve-optional.md), [0174](0174-liveness-safe-attach-and-cross-host-resume.md), [0180](0180-next-version-surface-and-unify-unify.md), [remote-host design](../remote-host-design.md), [remote workspaces](../../docs/remote-workspaces.md)
 
 ## Context
@@ -100,6 +100,50 @@ host-key/TLS pinning as hardening steps, not as existing behavior.
    - S3: remote TSP/ACP agent blocks over the attach contract (ADR-0195 keeps
      them out of its slice).
    - S4: the destructive management surface and retention policy.
+
+### S1 contract (additive, no policy decision)
+
+- `ssh.json` is still the single host store. A new entry may carry
+  `kind: "serve"` and a TLS SPKI `fingerprint`; absent `kind` means today's SSH
+  account, so existing files and wire payloads do not change.
+- Canonical fingerprint form is `sha256:<64 lowercase hex>`; the CLI accepts
+  hex or base64 SPKI forms and normalizes them. A serve entry must not carry
+  SSH `username`, `port`, or `keyPath`; converting an existing SSH account to
+  serve (or the reverse) is refused rather than silently replacing credentials.
+- `remote add --kind serve --fingerprint …`, `remote list`, and the pages
+  `remote.hosts.list` projection expose the endpoint kind and fingerprint.
+  `remote tunnel` / `remote attach` fail closed for a serve entry in S1: there
+  is no direct-HTTPS attach transport yet, and falling back to an SSH tunnel
+  would hide the trust boundary.
+- SSH-only surfaces (`ssh_exec`, SSH discovery, `/ssh`, the SSH CLI) ignore
+  serve entries. No listener is opened and no private key is read or copied.
+- **S1 implementation evidence:** `remote/fingerprint.ts`, `remote/registry.ts`,
+  `commands/remote.ts`, the pages `remote.hosts.list` projection, SSH-surface
+  filtering, and focused tests (`remote-endpoints`, `remote-endpoint-filtering`,
+  pages) pass; `bun run check:ts` passes. S1 is additive and does not decide S2.
+
+### S2 decisions still owed by the owner
+
+The shipped pairing already mints one-time codes and revocable `zdt_` tokens,
+and the existing global TOTP gate covers remote writes. S2 adds endpoint/device
+scoping; these choices change the security contract and are not inferred from
+S1:
+
+1. **Device binding.** Keep token-based pairing as the base (the shipped
+   design) and add the endpoint fingerprint to the pairing display/record; or
+   require a phone-generated public key in the same step. The draft recommends
+   the token base and public-key binding as a later hardening step.
+2. **Default per-device/endpoint 2FA.** Keep the current global `required`
+   default and let a device opt in/out only with a local or step-up-approved
+   change; or make direct-HTTPS destructive writes require a fresh TOTP by
+   default while SSH stays at SSH-trust. The draft recommends the former until
+   a device inventory UI exists.
+3. **Management surface.** Whether the device inventory/step-up policy lives
+   in the existing Remote Access settings or needs the S4 destructive management
+   page. The draft recommends the existing settings surface first.
+
+Until those are accepted, S1 may be implemented and tested; S2 code must not
+silently choose a weaker or stronger default.
 
 ## Consequences
 
