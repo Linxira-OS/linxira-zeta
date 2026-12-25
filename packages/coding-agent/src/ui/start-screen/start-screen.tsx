@@ -12,6 +12,7 @@
  */
 import { type Accessor, type JSXNode, nativeRendering, tuiText, type UiNode } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { chatColumnAlign } from "../../config/chat-style";
 import { M } from "../../i18n";
 import { formatKeyHint } from "../keys/hints";
 import "../styles/start-screen";
@@ -104,7 +105,7 @@ function versionSpans(look: StartScreenLook): TspSpan[] {
 export function StartScreen(props: StartScreenProps): JSXNode {
 	const native = (): JSXNode => {
 		const look = props.look();
-		const align = look.chatStyle === "main" ? "start" : "center";
+		const align = chatColumnAlign(look.chatStyle);
 		return [
 			<row key="lockup" role="zeta.welcome.lockup" justify={align} align="center" gap="md">
 				<image key="logo" role="zeta.welcome.logo" blob={ZETA_LOGO_BLOB} alt="Zeta" w={28} />
