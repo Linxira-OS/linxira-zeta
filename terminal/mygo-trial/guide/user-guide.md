@@ -115,7 +115,5 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **Resource limits**: hard CPU/memory caps are available only for local Linux (user systemd) and Windows (Job Object) terminals. macOS, SSH and WSL are read-only: the panel shows the reason and disables Apply. A Linux terminal that was started without a scope must be restarted once after saving a limit; the panel provides the restart action. These caps are operational limits, not a security sandbox.
 - **Package updates** are disabled in the current beta packaging line. Use the package manager or a new build to update.
 - **Headless or remote sessions**: open files in the connected terminal or IDE; remote preview is not rendered natively.
-
 ## Help and feedback
-
 Open the user guide with `F1` (or from the workspace/Help menu). The **About Zeta Terminal** button in the guide shows version, build and platform information. Report Zeta Terminal issues to the Zeta maintainers at <https://github.com/Linxira-OS/linxira-zeta/issues>; do not report Zeta-specific issues to the upstream Wave Terminal project.

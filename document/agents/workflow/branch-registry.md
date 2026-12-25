@@ -47,16 +47,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `feat/editor-metrics` | `feat` | 状态行成为唯一运行指标面：turn footer 只留 Copy/Fork，删除 `display.showTokenUsage`/`showTurnTime`、`composer.tokenRate`、thinking 速率；首屏编辑栏直接复用所选形状，设置名改“编辑栏形状”；worktree `temp/editor-metrics` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `d93928b8718`） |
-| `feat/remote-endpoints` | `feat` | ADR-0201 S1：`ssh.json` 加 `kind:"serve"`/TLS SPKI fingerprint；显式 `remote add --kind serve`、CLI/pages 投影、SSH 面过滤与 tunnel fail-closed；worktree `temp/remote-endpoints` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `8900ab7c150`） |
-| `feat/attachment-revocation` | `feat` | ADR-0204 D2 附件身份与撤销：每次 RPC WS attach 在 ready 下发 `attachmentId`；handoff/takeover/wrapper disposal 以 4009 + `attachment revoked: session moved` 关闭旧附件，session 不销毁；worktree `temp/attachment-revocation` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `c0c6dce88ca`） |
-| `feat/mygo-agents` | `feat` | MyGo native 右侧栏 Agents dock：E1 复用 `zetacode pages open resume --print --json` + loopback-only `embed=rail`，E2a RailButton/dock/受限 WebView/i18n/palette；E2b（CSP/deep link/agent-open）仍待 owner；worktree `temp/mygo-agents` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `a4aa4a3522f`） |
-| `feat/terminal-splits` | `feat` | MyGo native 四向分屏补全：Split Up/Left 图标、chrome 按钮、i18n、pane 菜单；四向都走现有 splitFocusedBlock；`+`/材质/模糊/TSP 未改；worktree `temp/terminal-splits` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `c941bd972f4`） |
-| `feat/chat-styles` | `feat` | display.chatStyle 会话列（88/76/68）与 composer；hosted TUI chrome：删除假左开关、hosted 时抑制 TUI header、host-rail 命令、agent-panel 键位；worktree `temp/chat-styles` 暂留 | main agent（engineer 子代理 ChatStylesAllThree） | 2026-12-25 | 已并入 main `cfcfb100cd9` |
-| `feat/history-segments` | `feat` | 会话分段读取：`session://` 分段/拼接、`history://` 分段拼接、分段解析复用；worktree `temp/history-segments`，commit `1edb3bcda09`（based `f893e3bb8ce`） | main agent（engineer 子代理 HistorySegmentRead） | 2026-12-25 | 已并入 main `0c5756a2eab` |
-| `feat/terminal-layouts` | `feat` | ADR-0205：`window:layout`（tiled 默认 / sidebar / studio；floating、dock 预留）+ 真实左侧栏（Workspaces + Conversations，Sidebar/Studio 加终端行）+ 退役右侧 Agents dock + `host-rail`/`host-chrome` host query；worktree `temp/layout-native` 暂留 | main agent（NativeTerminalLayouts 子代理） | 2026-12-25 | 已并入 main（本轮） |
-| `feat/remote-auth-s2` | `feat` | ADR-0201 S2：配对 QR/展示与设备记录加入 serve 端点 TLS SPKI 指纹（不传私钥），`POST /api/v1/pair` 校验指纹不匹配；设备记录/公开投影/issue 输入加 `twoFactor: inherit\|required`（默认 inherit、无 off），写入门禁按调用设备生效，`PUT /api/remote/devices/:id/two-factor` 需 write + 本地/step-up；worktree `temp/remote-auth-s2` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main） |
-| `fix/team-exit-deterministic` | `fix` | Team/Vibe 退出确定性：pending exit/worker teardown 以 owner id + canonical conversation id 为锚，compaction 切段后仍可重试；failed exit 后仍冲刷 deferred segment；不重复写 `mode_change:none`；re-entry 重试且 tombstone 不丢；生命周期测试隔离全局 Vibe registry；worktree `temp/team-exit-deterministic` 暂留 | main agent（engineer 子代理 TeamExitDeterministic） | 2026-12-25 | 已并入 main `2a08e0525f7` |
 
 
 
@@ -195,6 +185,16 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `sync/omp-release/v19.0.0` | `579992ddd2e2b711968ea7546f5a6de8bb7638e3` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
 | `temp/release-dispatch` | `89963b49b81e918d053268b8d9c004b9187227f4` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
 | `zeta/work/kitty-images` | `d7bf3c3dba26336a0e6fde4dfcca38bdd56e6f68` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/attachment-revocation` | `d37e5d4d909dda0cf45c4798905cd4977f2df603` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/chat-styles` | `68c4f10b72b9faa3af9c2252807b33808472382c` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/editor-metrics` | `1d10721c436ed012060d8e1361334cd6ae755118` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/history-segments` | `1edb3bcda099b15c42f980a7ddd4189d6cfd24d7` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/mygo-agents` | `13a930b24cb308b1b044695c000b772f96327078` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/remote-auth-s2` | `d16ab90a3172908ea4d0f3c02b058612e514d355` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/remote-endpoints` | `a66196326ece2c463a1fd26cc5539ede4d570cba` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/terminal-layouts` | `31424c7a826d41f8b6c827b694a2282f14a48010` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `feat/terminal-splits` | `9324cadfdc882ec75440c9a3dcdc20740d0043c6` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `fix/team-exit-deterministic` | `91e66b07922eebee321c26357571179e9b62da85` | 2026-12-25 | 已合入 main（ancestor 校验） |
 
 ## 2026-11-21 审计快照
 

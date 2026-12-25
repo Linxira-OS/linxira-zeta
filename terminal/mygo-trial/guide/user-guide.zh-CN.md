@@ -115,7 +115,5 @@
 - **资源限制**：硬性 CPU/内存上限仅适用于本地 Linux（用户 systemd）和 Windows（Job Object）终端。macOS、SSH 与 WSL 只读，面板显示原因并禁用应用。启动时没有 scope 的 Linux 终端在保存限制后需要重启一次；面板提供重启操作。这些上限是运行限制，不是安全沙箱。
 - **安装包更新**：当前 beta 打包线关闭了内置更新器；请通过包管理器或重新安装新构建来更新。
 - **无头或远程会话**：请在已连接的终端或 IDE 中打开文件；远程预览暂不支持原生渲染。
-
 ## 帮助与反馈
-
 按 `F1`（或工作区/帮助菜单）打开本指南；指南中的 **关于 Zeta 终端** 按钮可查看版本、构建和平台信息。Zeta Terminal 的问题请反馈给 Zeta 维护者：<https://github.com/Linxira-OS/linxira-zeta/issues>；不要将 Zeta 特有功能的问题提交给上游 Wave Terminal 项目。

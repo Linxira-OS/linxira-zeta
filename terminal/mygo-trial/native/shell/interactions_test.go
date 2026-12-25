@@ -270,7 +270,7 @@ func TestShellTabDragReorders(t *testing.T) {
 	if !ok1 || !ok3 {
 		t.Fatalf("tabs missing: one=%v three=%v texts=%v", ok1, ok3, tt.Texts())
 	}
-	tt.Drag(three.Center(), ui.Point{X: one.X + 2, Y: one.Y + one.H/2})
+	tt.Drag(three.Center(), ui.Point{X: one.X + one.W/4, Y: one.Y + one.H/2})
 	tt.Frame()
 	got := app.Tabs.Peek()
 	want := []TabEntry{{ID: "tab-3", Name: "Three"}, {ID: "tab-1", Name: "One"}, {ID: "tab-2", Name: "Two"}}
