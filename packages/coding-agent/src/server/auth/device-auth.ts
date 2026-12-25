@@ -13,7 +13,9 @@
  */
 
 import { WebConfig } from "../../config/web-config";
-import { deviceRegistry, type DeviceRegistry, type DeviceRecord } from "./device-registry";
+import { credentialAllows, isGenuinelyLocalRequest, resolveCredential } from "../web-gateway/remote-access";
+import { twoFactorPolicyChangeDenial } from "./two-factor-auth";
+import { deviceRegistry, isDeviceTwoFactorPolicy, type DeviceRegistry, type DeviceRecord } from "./device-registry";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -80,6 +82,49 @@ export async function handleDeviceDelete(
 	const outcome = await registry.revoke(trimmed);
 	if (!outcome.found) return json({ error: "unknown_device" }, 404);
 	return json({ ok: true, revoked: outcome.revoked, current: caller.device?.id === trimmed });
+}
+
+/**
+ * `PUT /api/remote/devices/:id/two-factor` — body `{ policy }`, where policy is
+ * `"inherit"` or `"required"` (ADR-0201 S2).
+ *
+ * This is a security-policy change in either direction, so it needs `write`
+ * scope plus the machine itself or a fresh TOTP step-up. There is deliberately
+ * no `"off"`: a device can tighten the global gate, never weaken it. Setting
+ * `required` without an enrolled secret is allowed only from the machine; the
+ * gate then fails closed (`two_factor_required`) until a secret is enrolled.
+ */
+export async function handleDeviceTwoFactorPut(
+	req: Request,
+	id: string,
+	remoteAddr?: string,
+	registry: DeviceRegistry = deviceRegistry(),
+): Promise<Response> {
+	if (req.method !== "PUT") return json({ error: "Method not allowed" }, 405);
+	// The central gateway also classifies this route as `write`; repeat the check
+	// with the credential resolver so a pages session cookie is covered too, and
+	// a future caller cannot reach the handler without the scope.
+	if (!isGenuinelyLocalRequest(req, remoteAddr)) {
+		const credential = await resolveCredential(req);
+		if (credential === null || !credentialAllows(credential, "write")) {
+			return json({ error: "insufficient_scope" }, 403);
+		}
+	}
+	const denial = await twoFactorPolicyChangeDenial(req, remoteAddr);
+	if (denial) return denial;
+	let body: unknown;
+	try {
+		body = await req.json();
+	} catch {
+		return json({ error: "Expected { policy }" }, 400);
+	}
+	const policy = body !== null && typeof body === "object" ? (body as Record<string, unknown>).policy : undefined;
+	if (!isDeviceTwoFactorPolicy(policy)) return json({ error: "expected_policy_inherit_or_required" }, 400);
+	const trimmed = id.trim();
+	if (trimmed === "") return json({ error: "unknown_device" }, 404);
+	const outcome = await registry.setTwoFactorPolicy(trimmed, policy);
+	if (!outcome.found) return json({ error: "unknown_device" }, 404);
+	return json({ ok: true, updated: outcome.updated, device: outcome.device });
 }
 
 /**

@@ -10,10 +10,11 @@
 
 import { WebConfig } from "../../config/web-config";
 import { deviceRegistry } from "../auth/device-registry";
+import { resolveServeEndpointIdentity } from "../auth/endpoint-identity";
 import { twoFactorStepUpDenial } from "../auth/two-factor-auth";
 import { pagesHost } from "../pages-host/server";
 import { buildPairPayload, parsePairingPayload, renderPairingQrSvg, resolvePairingBaseUrl } from "../pairing";
-import { credentialAllows, type RemoteCredential } from "./remote-access";
+import { credentialAllows, hasProxyForwardingHeaders, type RemoteCredential } from "./remote-access";
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
 	return Response.json(data, { status, headers: { "cache-control": "no-store", ...headers } });
@@ -54,9 +55,17 @@ export async function handleRemotePairingGet(
 		config: config.getData(),
 		explicitUrl: explicit,
 	});
+	// The QR/response carries the endpoint's own SPKI pin when the listener
+	// terminates TLS itself. A plaintext or forwarded (proxy-terminated)
+	// endpoint has no attestable identity; pairing still works and the response
+	// says why so a panel never invents one.
+	const identity = resolveServeEndpointIdentity({
+		forwarded: hasProxyForwardingHeaders(req),
+		origin: url,
+	});
 	let payload: string;
 	try {
-		payload = buildPairPayload({ url, code });
+		payload = buildPairPayload({ url, code, endpointFingerprint: identity.fingerprint });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 400);
 	}
@@ -67,6 +76,8 @@ export async function handleRemotePairingGet(
 		expiresAt: expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
 		payload,
 		svg: renderPairingQrSvg(payload),
+		endpointFingerprint: identity.fingerprint,
+		endpointFingerprintReason: identity.reason,
 	});
 }
 

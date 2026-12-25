@@ -51,6 +51,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/remote-endpoints` | `feat` | ADR-0201 S1：`ssh.json` 加 `kind:"serve"`/TLS SPKI fingerprint；显式 `remote add --kind serve`、CLI/pages 投影、SSH 面过滤与 tunnel fail-closed；worktree `temp/remote-endpoints` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `8900ab7c150`） |
 | `feat/attachment-revocation` | `feat` | ADR-0204 D2 附件身份与撤销：每次 RPC WS attach 在 ready 下发 `attachmentId`；handoff/takeover/wrapper disposal 以 4009 + `attachment revoked: session moved` 关闭旧附件，session 不销毁；worktree `temp/attachment-revocation` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `c0c6dce88ca`） |
 | `feat/mygo-agents` | `feat` | MyGo native 右侧栏 Agents dock：E1 复用 `zetacode pages open resume --print --json` + loopback-only `embed=rail`，E2a RailButton/dock/受限 WebView/i18n/palette；E2b（CSP/deep link/agent-open）仍待 owner；worktree `temp/mygo-agents` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main `a4aa4a3522f`） |
+| `feat/remote-auth-s2` | `feat` | ADR-0201 S2：配对 QR/展示与设备记录加入 serve 端点 TLS SPKI 指纹（不传私钥），`POST /api/v1/pair` 校验指纹不匹配；设备记录/公开投影/issue 输入加 `twoFactor: inherit\|required`（默认 inherit、无 off），写入门禁按调用设备生效，`PUT /api/remote/devices/:id/two-factor` 需 write + 本地/step-up；worktree `temp/remote-auth-s2` 暂留 | main agent（engineer 子代理） | 2026-12-25 | 用户确认后（已并入 main） |
 
 
 

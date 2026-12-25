@@ -84,6 +84,12 @@ const WRITE_PROBES: ReadonlyArray<{
 	},
 	{ name: "server restart", path: "/api/server/restart", method: "POST", body: undefined },
 	{ name: "server drain", path: "/api/server/drain", method: "POST", body: { draining: true } },
+	{
+		name: "device 2FA policy",
+		path: "/api/remote/devices/dev_missing/two-factor",
+		method: "PUT",
+		body: { policy: "required" },
+	},
 ];
 
 beforeEach(async () => {

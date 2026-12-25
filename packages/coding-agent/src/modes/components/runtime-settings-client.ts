@@ -31,6 +31,10 @@ export interface RuntimeDevice {
 	label: string;
 	scopes: string[];
 	revoked: boolean;
+	/** Per-device 2FA policy (ADR-0201 S2); absent in old servers = inherit. */
+	twoFactor: "inherit" | "required";
+	/** TLS SPKI of the serve endpoint the device paired to, when recorded. */
+	endpointFingerprint?: string;
 }
 export interface ImRuntimeSnapshot {
 	instances: ChannelInstanceConfig[];
@@ -69,6 +73,18 @@ function strings(value: unknown): string[] {
 		throw new Error("Malformed gateway response");
 	return value;
 }
+function runtimeDevice(value: unknown): RuntimeDevice {
+	const row = record(value);
+	return {
+		id: string(row.id),
+		label: typeof row.name === "string" ? row.name : typeof row.label === "string" ? row.label : string(row.id),
+		scopes: strings(row.scopes),
+		revoked: row.revoked === true || typeof row.revokedAt === "string",
+		twoFactor: row.twoFactor === "required" ? "required" : "inherit",
+		...(typeof row.endpointFingerprint === "string" ? { endpointFingerprint: row.endpointFingerprint } : {}),
+	};
+}
+
 function conversation(value: unknown): RuntimeConversation {
 	const row = record(value);
 	const model = row.model === undefined ? undefined : record(row.model);
@@ -214,21 +230,41 @@ export class RuntimeSettingsClient {
 		const value = code.trim();
 		return /^\d{6}$/.test(value) ? { code: value } : { recoveryCode: value };
 	}
-	async pairing(): Promise<{ payload: string; code: string; expiresAt: string | null }> {
+	async pairing(): Promise<{
+		payload: string;
+		code: string;
+		expiresAt: string | null;
+		endpointFingerprint: string | null;
+		endpointFingerprintReason: string | null;
+	}> {
 		const row = await this.request("/api/remote/pairing");
 		return {
 			payload: string(row.payload),
 			code: string(row.code),
 			expiresAt: typeof row.expiresAt === "string" ? row.expiresAt : null,
+			endpointFingerprint: typeof row.endpointFingerprint === "string" ? row.endpointFingerprint : null,
+			endpointFingerprintReason:
+				typeof row.endpointFingerprintReason === "string" ? row.endpointFingerprintReason : null,
+		};
+	}
+	async deviceInventory(): Promise<{ devices: RuntimeDevice[]; currentDeviceId: string | null }> {
+		const row = await this.request("/api/remote/devices");
+		return {
+			devices: rows(row.devices).map(runtimeDevice),
+			currentDeviceId: typeof row.currentDeviceId === "string" ? row.currentDeviceId : null,
 		};
 	}
 	async devices(): Promise<RuntimeDevice[]> {
-		return rows((await this.request("/api/remote/devices")).devices).map(row => ({
-			id: string(row.id),
-			label: typeof row.name === "string" ? row.name : typeof row.label === "string" ? row.label : string(row.id),
-			scopes: strings(row.scopes),
-			revoked: row.revoked === true || typeof row.revokedAt === "string",
-		}));
+		return (await this.deviceInventory()).devices;
+	}
+	/**
+	 * Tighten or relax one device's 2FA policy. There is no `off`: the global
+	 * policy is the floor. The server requires `write` scope plus a local or
+	 * step-up-approved caller.
+	 */
+	async setDeviceTwoFactor(id: string, policy: "inherit" | "required"): Promise<RuntimeDevice> {
+		const row = await this.request(`/api/remote/devices/${encodeURIComponent(id)}/two-factor`, "PUT", { policy });
+		return runtimeDevice(row.device);
 	}
 
 	async im(): Promise<ImRuntimeSnapshot> {

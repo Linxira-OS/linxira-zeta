@@ -18,6 +18,7 @@ import type {
 	BindingDraft,
 	ImRuntimeSnapshot,
 	RuntimeConversation,
+	RuntimeDevice,
 } from "../../../modes/components/runtime-settings-client";
 import type { TwoFactorStatus } from "../../../server/auth/two-factor-store";
 import { M } from "../../../i18n";
@@ -63,6 +64,61 @@ function readOnly(value: string): TspPrefsControl {
 
 function emptyRow(id: string, label: string, hint: string): RuntimeRowSpec {
 	return { id, label, hint, control: readOnly(M.settingsRuntimeNone) };
+}
+
+/** The two per-device 2FA policies; there is deliberately no off/weakest option. */
+export const DEVICE_POLICY_CHOICES: readonly {
+	readonly value: "inherit" | "required";
+	readonly label: string;
+	readonly detail: string;
+}[] = [
+	{
+		value: "inherit",
+		label: "Inherit global 2FA",
+		detail: "Follow the machine-wide remote write policy",
+	},
+	{
+		value: "required",
+		label: "Required for this device",
+		detail: "Ask this device for a code even when the global policy is off",
+	},
+];
+
+/** Human label for a stored per-device policy. */
+export function devicePolicyLabel(policy: RuntimeDevice["twoFactor"]): string {
+	return policy === "required" ? "Required for this device" : "Inherit global 2FA";
+}
+
+/** Human label for a pairing response without a pin. */
+export function endpointFingerprintReasonLabel(reason: string | null | undefined): string {
+	switch (reason) {
+		case "no_tls":
+			return "No TLS on this listener";
+		case "proxy_unverified":
+			return "Proxy/tunnel origin; not pinned";
+		case "certificate_unreadable":
+			return "Certificate unavailable";
+		default:
+			return "Not available";
+	}
+}
+
+/**
+ * One device row before the page attaches its policy action. The hint always
+ * carries the recorded endpoint pin, so the inventory shows what the device
+ * paired to even when it is revoked.
+ */
+export function pairedDeviceRow(device: RuntimeDevice, currentDeviceId: string | null): RuntimeRowSpec {
+	const pin = device.endpointFingerprint ?? "not recorded";
+	const current = device.id === currentDeviceId ? " · this device" : "";
+	const scopes = device.scopes.length === 0 ? "none" : device.scopes.join("+");
+	return {
+		id: `device:${device.id}`,
+		label: `${device.label}${current}`,
+		hint: `scopes ${scopes} · endpoint ${pin}`,
+		...(device.revoked ? { warning: "Revoked; the token and sessions are dead" } : {}),
+		control: readOnly(device.revoked ? "Revoked" : devicePolicyLabel(device.twoFactor)),
+	};
 }
 
 /** The 2FA page's status rows, before the page attaches its actions. */

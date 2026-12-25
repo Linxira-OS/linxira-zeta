@@ -64,7 +64,12 @@ import {
 	resolveCredential,
 } from "./web-gateway/remote-access";
 import { sessionStore } from "./auth/session-store";
-import { handleDeviceDelete, handleDevicesGet, handleDevicesRevokeAllPost } from "./auth/device-auth";
+import {
+	handleDeviceDelete,
+	handleDevicesGet,
+	handleDevicesRevokeAllPost,
+	handleDeviceTwoFactorPut,
+} from "./auth/device-auth";
 import {
 	forgetAllVerifications,
 	forgetDeviceVerification,
@@ -379,6 +384,7 @@ const REMOTE_DEVICES_RE = /^\/api\/remote\/devices$/;
 const REMOTE_DEVICES_REVOKE_ALL_RE = /^\/api\/remote\/devices\/revoke-all$/;
 const REMOTE_DEVICE_ID_PART = "[A-Za-z0-9_-]{1,64}";
 const REMOTE_DEVICE_RE = new RegExp(`^/api/remote/devices/(${REMOTE_DEVICE_ID_PART})$`);
+const REMOTE_DEVICE_TWO_FACTOR_RE = new RegExp(`^/api/remote/devices/(${REMOTE_DEVICE_ID_PART})/two-factor$`);
 const DOCS_RE = /^\/api\/docs\/([A-Za-z0-9._/-]+)$/;
 const BLOB_RE = /^\/api\/blobs\/([^/]+)$/;
 const CHANNELS_INSTANCES_RE = /^\/api\/channels\/instances$/;
@@ -559,7 +565,7 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 
 	// 2FA step-up for device/token mutations. Reads and unrelated writes pass;
 	// a genuinely local caller is never challenged (see auth/two-factor-auth.ts).
-	const twoFactorDenial = await guardGatewayTwoFactor(req, remoteAddr, pathname);
+	const twoFactorDenial = await guardGatewayTwoFactor(req, remoteAddr, pathname, credential);
 	if (twoFactorDenial) return twoFactorDenial;
 
 	// Service identity, used by serve discovery/reuse (see `../serve-registry.ts`).
@@ -1373,6 +1379,12 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 			}
 			return response;
 		}
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	const policyDeviceId = capture(pathname, REMOTE_DEVICE_TWO_FACTOR_RE);
+	if (policyDeviceId) {
+		if (req.method === "PUT") return await handleDeviceTwoFactorPut(req, policyDeviceId[0], remoteAddr);
 		return json({ error: "Method not allowed" }, 405);
 	}
 

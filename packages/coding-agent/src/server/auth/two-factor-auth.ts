@@ -32,7 +32,9 @@ import {
 	isGenuinelyLocalRequest,
 	rateLimitedRemoteResponse,
 	resolveCredential,
+	type RemoteCredential,
 } from "../web-gateway/remote-access";
+import type { DeviceTwoFactorPolicy } from "./device-registry";
 import {
 	twoFactorIdentity,
 	twoFactorStore,
@@ -137,6 +139,23 @@ function unavailable(error: unknown): Response {
 }
 
 /**
+ * Resolve the per-device policy carried by the caller. `inherit` (the default)
+ * and the legacy machine token / local socket keep the global policy. The
+ * gateway passes the credential it already resolved so a write request does not
+ * read the device registry twice.
+ */
+async function callingDevicePolicy(
+	req: Request,
+	credential: RemoteCredential | null | undefined,
+): Promise<DeviceTwoFactorPolicy> {
+	const resolved = credential !== undefined ? credential : await resolveCredential(req);
+	if (resolved?.kind === "device" || resolved?.kind === "session") {
+		return resolved.device.twoFactor === "required" ? "required" : "inherit";
+	}
+	return "inherit";
+}
+
+/**
  * Enroll/confirm/disable/regenerate need the machine itself or a recent
  * step-up. First enrollment is therefore local-only: a stolen remote token
  * must not be able to install an attacker-controlled second factor.
@@ -162,11 +181,18 @@ export async function twoFactorWriteDenial(
 	req: Request,
 	remoteAddr?: string,
 	store: TwoFactorStore = twoFactorStore(),
+	credential?: RemoteCredential | null,
 ): Promise<Response | null> {
 	if (isGenuinelyLocalRequest(req, remoteAddr)) return null;
 	try {
 		const file = await store.read();
-		if (!file.required) return null;
+		const devicePolicy = await callingDevicePolicy(req, credential);
+		if (!file.required && devicePolicy !== "required") return null;
+		// A required device with no enrolled secret can never produce a code:
+		// refuse explicitly instead of silently passing.
+		if (file.secret === null || file.enrolledAt === null) {
+			return json({ error: "two_factor_required", reason: "not_enrolled", retryable: false }, 403);
+		}
 		const grant = await currentGrant(req, remoteAddr, file);
 		return grant !== undefined ? null : totpRequired(false);
 	} catch (error) {
@@ -179,17 +205,36 @@ export async function twoFactorStepUpDenial(
 	req: Request,
 	remoteAddr?: string,
 	store: TwoFactorStore = twoFactorStore(),
+	credential?: RemoteCredential | null,
 ): Promise<Response | null> {
 	if (isGenuinelyLocalRequest(req, remoteAddr)) return null;
 	try {
 		const file = await store.read();
-		if (!file.required) return null;
+		const devicePolicy = await callingDevicePolicy(req, credential);
+		if (!file.required && devicePolicy !== "required") return null;
+		if (file.secret === null || file.enrolledAt === null) {
+			return json({ error: "two_factor_required", reason: "not_enrolled", retryable: false }, 403);
+		}
 		const grant = await currentGrant(req, remoteAddr, file);
 		if (grant !== undefined && grant.verifiedAt + STEP_UP_TTL_MS > Date.now()) return null;
 		return totpRequired(true);
 	} catch (error) {
 		return unavailable(error);
 	}
+}
+
+/**
+ * Approval for changing one device's 2FA policy: the machine itself, or a
+ * remote caller with a fresh step-up. Enabling `required` without an enrolled
+ * secret is possible only locally, because a remote caller has no code to
+ * prove; the resulting gate then fails closed until enrollment.
+ */
+export async function twoFactorPolicyChangeDenial(
+	req: Request,
+	remoteAddr?: string,
+	store: TwoFactorStore = twoFactorStore(),
+): Promise<Response | null> {
+	return requireLocalOrStepUp(req, remoteAddr, store);
 }
 
 /**
@@ -204,18 +249,25 @@ export async function guardGatewayTwoFactor(
 	req: Request,
 	remoteAddr: string | undefined,
 	pathname: string,
+	credential?: RemoteCredential | null,
 ): Promise<Response | null> {
 	if (req.method === "GET" || req.method === "HEAD") return null;
 	// `self` covers POST /api/auth/2fa/verify, /api/v1/pair and
 	// /api/v1/session/revoke; 2FA management handlers enforce local/fresh
 	// step-up themselves, so only ordinary writes need the central write gate.
 	if (classifyOperation(pathname, req.method) === "self") return null;
-	if (pathname === "/api/remote/devices/revoke-all") return twoFactorStepUpDenial(req, remoteAddr);
-	if (/^\/api\/remote\/devices\/[A-Za-z0-9_-]{1,64}$/u.test(pathname)) return twoFactorStepUpDenial(req, remoteAddr);
-	if (pathname === "/api/remote/token/rotate" || pathname === "/api/remote/token/revoke") {
-		return twoFactorStepUpDenial(req, remoteAddr);
+	if (pathname === "/api/remote/devices/revoke-all")
+		return twoFactorStepUpDenial(req, remoteAddr, undefined, credential);
+	if (/^\/api\/remote\/devices\/[A-Za-z0-9_-]{1,64}$/u.test(pathname)) {
+		return twoFactorStepUpDenial(req, remoteAddr, undefined, credential);
 	}
-	return twoFactorWriteDenial(req, remoteAddr);
+	if (/^\/api\/remote\/devices\/[A-Za-z0-9_-]{1,64}\/two-factor$/u.test(pathname)) {
+		return twoFactorStepUpDenial(req, remoteAddr, undefined, credential);
+	}
+	if (pathname === "/api/remote/token/rotate" || pathname === "/api/remote/token/revoke") {
+		return twoFactorStepUpDenial(req, remoteAddr, undefined, credential);
+	}
+	return twoFactorWriteDenial(req, remoteAddr, undefined, credential);
 }
 
 /**
@@ -229,8 +281,9 @@ export async function guardPagesTwoFactor(
 	req: Request,
 	remoteAddr: string | undefined,
 	pathname: string,
+	credential?: RemoteCredential | null,
 ): Promise<Response | null> {
-	if (pathname === "/api/v1/command") return twoFactorWriteDenial(req, remoteAddr);
+	if (pathname === "/api/v1/command") return twoFactorWriteDenial(req, remoteAddr, undefined, credential);
 	return null;
 }
 
