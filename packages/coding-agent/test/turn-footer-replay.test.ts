@@ -70,7 +70,7 @@ beforeAll(async () => {
 afterAll(() => resetSettingsForTest());
 
 describe("rebuilt transcript turn footers", () => {
-	it("gives every turn's answer its footer, with that turn's totals", () => {
+	it("gives every turn's answer its icon-only footer", () => {
 		const ctx = createInteractiveModeContext();
 		const helpers = new UiHelpers(ctx);
 		ctx.addMessageToChat = (message, options) => helpers.addMessageToChat(message, options);
@@ -104,7 +104,8 @@ describe("rebuilt transcript turn footers", () => {
 			],
 		} as unknown as SessionContext);
 
-		// Each footer sits in the block of the answer that ended its turn, carrying the whole turn's totals.
+		// Each footer sits in the block of the answer that ended its turn; turn
+		// totals live on the status line now, so the footer carries only the actions.
 		const footers = ctx.shell.transcript.blocks().flatMap(block =>
 			withRole(block.node, "zeta.turn.usage").map(footer => ({
 				title: (footer.props() as { title?: unknown }).title,
@@ -112,14 +113,8 @@ describe("rebuilt transcript turn footers", () => {
 			})),
 		);
 		expect(footers).toEqual([
-			{
-				title: expect.stringContaining("3,030 tokens"),
-				answer: expect.stringContaining("One file: a.txt."),
-			},
-			{
-				title: expect.stringContaining("505 tokens"),
-				answer: expect.stringContaining("Anytime."),
-			},
+			{ title: undefined, answer: expect.stringContaining("One file: a.txt.") },
+			{ title: undefined, answer: expect.stringContaining("Anytime.") },
 		]);
 		expect(renderTranscript(ctx).join("\n")).toContain("Anytime.");
 	});
