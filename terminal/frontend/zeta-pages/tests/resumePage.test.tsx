@@ -14,7 +14,13 @@ import type {
 	SessionHistoryReadModel,
 } from "@linxiraos/pages-contract";
 import { setLocale } from "../../i18n";
-import { ResumePageView, ResumeTranscriptPanel } from "../ResumePage";
+import {
+	AGENT_OPEN_MESSAGE,
+	agentOpenMessage,
+	railTargetOrigin,
+	ResumePageView,
+	ResumeTranscriptPanel,
+} from "../ResumePage";
 import {
 	filterResumeEntries,
 	groupResumeEntries,
@@ -278,6 +284,30 @@ describe("conversation.open transcript mapping", () => {
 });
 
 describe("ResumePageView rendering", () => {
+	test("rail variant renders the list only and leaves the row click to the host", () => {
+		setLocale("en");
+		const markup = renderView({ variant: "rail", onOpenAgent: noop });
+		expect(markup).toContain('class="resume-page is-rail"');
+		expect(markup).not.toContain("Resume sessions");
+		expect(markup).not.toContain("resume-detail");
+		expect(markup).toContain("Fix the resume page");
+		expect(markup).toContain("1 of 1");
+	});
+
+	test("agent open message carries only stable ids", () => {
+		expect(agentOpenMessage(entry())).toEqual({
+			type: AGENT_OPEN_MESSAGE,
+			sessionId: "s-a",
+			historyId: "h-a",
+		});
+	});
+
+	test("agent rail target origin falls back to the page origin unless the host opts into *", () => {
+		expect(railTargetOrigin("*", "https://self.example")).toBe("*");
+		expect(railTargetOrigin(" https://mygo.example/app ", "https://self.example")).toBe("https://mygo.example");
+		expect(railTargetOrigin("not a url", "https://self.example")).toBe("https://self.example");
+		expect(railTargetOrigin(undefined, "https://self.example")).toBe("https://self.example");
+	});
 	test("renders real rows grouped by workspace with count and relative time", () => {
 		setLocale("en");
 		const markup = renderView({

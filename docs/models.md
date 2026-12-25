@@ -542,7 +542,10 @@ schedule included. References are matched by model id and prefer larger context/
 then complete cache pricing and first-party OpenAI rows. A same-provider, same-id custom entry
 instead preserves the existing model's pricing when `cost` is omitted. Generic proxy and
 OpenAI-model-list discovery keeps pricing local-unknown (zero) rather than borrowing upstream
-prices; rich provider discovery such as LiteLLM can supply its own prices.
+prices; rich provider discovery such as LiteLLM can supply its own prices. Stats marks a
+zero-priced request with no rate card as **unpriced** — excluded from cost estimates instead of
+counted as free — so a custom-provider model shows `N/A` until its `models.yml` entry sets
+`cost` or its id resolves to a bundled reference row.
 
 ## Runtime discovery integration
 

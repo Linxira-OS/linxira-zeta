@@ -1,5 +1,6 @@
 import { combine, effect, register, type Setting } from "../config/registry";
 import type { Settings } from "../config/settings";
+import { CHAT_STYLES } from "../config/chat-style";
 import { MOTION_MODES, MOTION_PRESETS } from "../config/motion-presets";
 import { MAGIC_KEYWORDS, type MagicKeywordId } from "./magic-keywords";
 import { TREE_FILTER_MODES } from "./view-model/overlays/tree-selector";
@@ -1584,7 +1585,7 @@ export const cfgTuiSidebar = register({
 		group: "Display",
 		label: "Sidebar",
 		description:
-			"Show the right-hand sidebar when the terminal is wide enough for it (context gauge, todos, subagents, MCP health, and cached git branch/status/recent commits); hidden on narrow widths",
+			"Show the right-hand sidebar when the terminal is wide enough for it (todos, subagents, MCP health, and cached git branch/status/recent commits); hidden on narrow widths",
 	},
 });
 
@@ -1601,6 +1602,26 @@ export const cfgTuiSidebarWidgets = register({
 		group: "Display",
 		label: "Sidebar Widgets",
 		description: "Show third-party sidebar widgets registered by extensions",
+	},
+});
+
+/** How the agent conversation is laid out. */
+export const cfgDisplayChatStyle = register({
+	id: "display.chatStyle",
+	type: "enum",
+	values: CHAT_STYLES,
+	default: "reader",
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Chat Style",
+		description:
+			"First screen composition: reader centers a narrow column; main column left-aligns a full-width column; console centers a narrower terminal-native card",
+		options: [
+			{ value: "reader", label: "Reader", description: "Centered reading column" },
+			{ value: "main", label: "Main Column", description: "Full-width main column, left-aligned" },
+			{ value: "console", label: "Console", description: "Terminal-native layout" },
+		],
 	},
 });
 

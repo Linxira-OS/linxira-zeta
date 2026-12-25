@@ -79,6 +79,20 @@ manual refresh button. Tracking (`#/tracking`) is documented in
 experiment metrics served by `/api/stats/spotlight` (see
 [settings.md](./settings.md#spotlight-experiment)).
 
+### Cost estimates and unpriced usage
+
+Costs and Providers price usage from the catalog and prefer server-reported
+amounts. A request whose model has no rate card is **unpriced**, not free: a
+custom-provider model whose `models.yml` entry omits `cost` and whose id matches
+no bundled reference row, or subscription usage such as `xai-oauth`. Unpriced
+requests are excluded from the estimate (an estimate of `N/A` means every
+request in the range is unpriced) and counted on the Costs page.
+
+To price a custom model, set `cost` (`input`/`output`/`cacheRead`/`cacheWrite`)
+in its `models.yml` entry, or use an id that resolves to a bundled model's
+reference row; see
+[models.md](./models.md#usage-costs-and-time-based-pricing).
+
 ## Frustration page
 
 The Frustration page reports two independent views:

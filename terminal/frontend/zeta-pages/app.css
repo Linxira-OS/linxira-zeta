@@ -163,3 +163,12 @@
 		padding: var(--sp-12);
 	}
 }
+
+/* The Agents rail embed: the host draws the shell, so the page fills it. */
+.zeta-pages-root.is-embed {
+	height: 100dvh;
+}
+
+.zp-main.is-embed {
+	padding: 0;
+}

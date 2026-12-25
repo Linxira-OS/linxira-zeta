@@ -5,6 +5,7 @@ package shell
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -80,22 +81,69 @@ func (a *App) openNotificationSettings() {
 	}
 }
 
-// renderAddBlockButton is the + that follows the last tab. It opens a rich
-// add panel on hover or click; unlike a fixed right-edge action it moves with
-// the tab strip.
+// defaultAddMenuHoverDelay is how long the pointer must rest on the + before
+// its block menu opens; app:addmenuhoverdelay overrides it (milliseconds).
+const defaultAddMenuHoverDelay = 800 * time.Millisecond
+
+/** `app:addmenuhoverdelay` in milliseconds, clamped to a usable hover window. */
+func (a *App) addMenuHoverDelay() time.Duration {
+	if a == nil {
+		return defaultAddMenuHoverDelay
+	}
+	a.configMu.RLock()
+	raw := a.configSettings["app:addmenuhoverdelay"]
+	a.configMu.RUnlock()
+	ms, ok := termNumberValue(raw)
+	if !ok {
+		return defaultAddMenuHoverDelay
+	}
+	switch {
+	case ms <= 0:
+		return 0
+	case ms >= 5000:
+		return 5 * time.Second
+	default:
+		return time.Duration(ms) * time.Millisecond
+	}
+}
+
+/** Stop a pending hover-open; safe to call when none is running. */
+func (a *App) cancelAddMenuHover() {
+	if a == nil || a.addMenuHoverTimer == nil {
+		return
+	}
+	a.addMenuHoverTimer.Stop()
+	a.addMenuHoverTimer = nil
+}
+
+// renderAddBlockButton is the + that follows the last tab. A click opens a new
+// big tab (Cmd+T's action); resting the pointer on it for
+// app:addmenuhoverdelay opens the block menu, where non-terminal blocks join
+// the current page. Terminals join through the split buttons (or the pane tab
+// strip), so this button never splits the current page on its own.
 func (a *App) renderAddBlockButton() {
 	var anchor ui.Element
 	anchor = ui.ButtonBase().Role(ui.RoleButton).Style(addBlockButtonStyle).
-		Label(a.t(i18n.ChromeAddBlock)).Tooltip(a.t(i18n.ChromeAddBlock)).
+		Label(a.t(i18n.ChromeNewTab)).Tooltip(a.t(i18n.ChromeNewTab)).
 		OnHover(func(in bool) {
-			if in && a.addMenuOpen != nil {
-				a.addMenuOpen.Set(true)
+			a.cancelAddMenuHover()
+			if !in {
+				return
 			}
+			a.addMenuHoverTimer = time.AfterFunc(a.addMenuHoverDelay(), func() {
+				a.post(func() {
+					if a.addMenuOpen != nil {
+						a.addMenuOpen.Set(true)
+					}
+				})
+			})
 		}).
 		OnClick(func() {
+			a.cancelAddMenuHover()
 			if a.addMenuOpen != nil {
-				a.addMenuOpen.Set(true)
+				a.addMenuOpen.Set(false)
 			}
+			a.createTab()
 		}).
 		Children(func() {
 			ui.Icon(widgets.Icons.Plus).Style(s.Width(theme.IconSM), s.Height(theme.IconSM))
@@ -107,7 +155,6 @@ func (a *App) renderAddBlockButton() {
 				s.FontSize(theme.FontXS), s.FontWeight(s.Semibold), muted,
 				s.Padding(0, theme.SpaceXS, theme.SpaceXS, theme.SpaceXS),
 			)
-			a.addBlockItem(widgets.Icons.Terminal, i18n.BlockTerminal, func() { a.createBlockOfView("term") })
 			a.addBlockItem(widgets.Icons.Globe, i18n.RemoteSSHTitle, a.openRemoteSSHSelector)
 			a.addBlockItem(widgets.Icons.File, i18n.RailFiles, a.openFilesPreview)
 			a.addBlockItem(widgets.Icons.Globe, i18n.BlockBrowser, func() { a.createBlockOfView("web") })

@@ -675,7 +675,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"tui.sidebar": {
 		label: "侧边栏",
 		description:
-			"终端宽度足够时显示右侧边栏（上下文仪表、任务、子代理、MCP 健康状态，以及缓存的 git 分支/状态/最近提交）；宽度不足时自动隐藏",
+			"终端宽度足够时显示右侧边栏（任务、子代理、MCP 健康状态，以及缓存的 git 分支/状态/最近提交）；宽度不足时自动隐藏",
 	},
 	"tui.sidebarWidgets": {
 		label: "侧边栏小组件",
@@ -2728,6 +2728,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "工具活动",
 		description: "模型发起的工具调用在转录中的显示方式",
 	},
+	"display.chatStyle": {
+		label: "聊天样式",
+		description: "阅读器：居中的阅读栏；主栏：全宽并左对齐首屏；控制台：沿用终端原生布局",
+	},
 	"display.tspToolCards": {
 		label: "Zeta Terminal 工具卡片",
 		description: "将连续的工具调用收进可展开的摘要，或逐条显示工具卡片。",
@@ -2810,6 +2814,9 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	},
 	"disassembler.backend::ida": { label: "IDA Pro 分析", description: "通过 idalib 分析；未检测到安装时禁用分析" },
 	"disassembler.backend::none": { label: "关闭分析", description: "只读取可执行文件元数据" },
+	"display.chatStyle::reader": { label: "阅读器", description: "居中的阅读栏" },
+	"display.chatStyle::main": { label: "主栏", description: "全宽主栏,左对齐首屏" },
+	"display.chatStyle::console": { label: "控制台", description: "终端原生布局" },
 	"todo.midRunNudges::off": { label: "关闭", description: "运行中不提醒" },
 	"resume.recentCount::1": { label: "1" },
 	"resume.recentCount::2": { label: "2" },

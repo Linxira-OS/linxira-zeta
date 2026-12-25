@@ -31,6 +31,7 @@ export interface Messages {
 	welcomeTipLabel: string; // "Tip: " label before the tip body
 	welcomeNewTag: string; // rainbow tag replacing the "[NEW]" tip marker
 	welcomeUpdateAvailable: string; // offered update suffix on the version line
+	startupWhatsNew: string; // heading of the first-screen update-notice card
 	welcomeNerdFontJoke: string; // unicode-symbol joke tip
 
 	// /language command

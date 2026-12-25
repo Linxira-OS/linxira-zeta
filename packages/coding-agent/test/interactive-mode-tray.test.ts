@@ -895,6 +895,9 @@ describe("InteractiveMode tray", () => {
 		mode.settings.writeValue(cfgTuiSidebar, false, "global");
 		await traySynced();
 		expect(side()).toHaveLength(0);
+		// The rail mounts only when a panel has something to show; the context
+		// gauge lives above the composer now, so seed a todo for this assertion.
+		session.setTodoPhases([{ name: "Work", tasks: [{ content: "task", status: "in_progress" }] }]);
 		mode.settings.writeValue(cfgTuiSidebar, true, "global");
 		await traySynced();
 		expect(side().length).toBeGreaterThan(0);

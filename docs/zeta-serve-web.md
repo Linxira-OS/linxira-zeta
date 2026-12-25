@@ -59,6 +59,25 @@ page, and `/api/models/control` backs the model page and never returns
 credentials. The pages use the normal `/api/*` cookies, CSRF and event socket;
 they are not the retired Work Studio renderer.
 
+### Embeddable Agents rail (`?embed=rail`)
+
+`/pages/resume?embed=rail` (and `/resume?embed=rail`) renders the Resume session
+list alone for an embedding shell's **Agents** rail or a mobile drawer: search,
+active/archived, show-hidden, count, refresh and rows. It does not render the
+page header or the transcript panel, and never calls `conversation.open`, so an
+embed cannot resume, steer or delete a session.
+
+- `hostOrigin`: the embedding shell's absolute `http(s)` origin. Without it (or
+  with an invalid value) the rail posts to its own origin; pass
+  `hostOrigin=*` only when the shell explicitly accepts any parent.
+- A row click posts `{ type: "zeta.pages.agent-open", sessionId, historyId }`
+  to `hostOrigin`; the shell opens or focuses that agent. The message carries
+  ids only.
+- Opening the embed URL directly falls back to the full `/resume` page.
+- Contract: ADR-0200. One left rail with `Terminal` and `Agents` sections;
+  terminal tabs stay horizontal; the agent keeps width authority
+  (`display.chatStyle`), and the shell only supplies the available width.
+
 ## Fallback pages bundle and host (same origin)
 
 `zetacode serve` serves the scoped Team/Rooms/IM/Models/Board bundle from

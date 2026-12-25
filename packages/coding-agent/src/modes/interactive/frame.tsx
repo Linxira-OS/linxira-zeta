@@ -25,6 +25,8 @@ import { DEFAULT_SPINNER_INTERVAL_MS, staticEnvironment } from "@linxiraos/pi-tu
 import type { ScreenMode, SelectionMotion, TranscriptScroll } from "@linxiraos/pi-tui/term/backend";
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { formatNumber } from "@linxiraos/pi-utils";
+import type { ChatStyle } from "../../config/chat-style";
 import { setSymbolPreset } from "../../ui/theme/service";
 import type { BackendTabsState } from "../../backend/client";
 import type { BackendTabsController } from "../../backend/attach-tabs";
@@ -91,6 +93,15 @@ import {
 	type StartScreenLook,
 } from "../view-model/start-screen";
 import type { SegmentContext } from "../view-model/status-line/types";
+
+/** Ten-cell context fill plus the percent, the first screen's above-composer gauge. */
+function contextGaugeLabel(percent: number): string {
+	const cells = 10;
+	const clamped = Math.max(0, Math.min(100, percent));
+	const filled = Math.max(0, Math.min(cells, Math.round((clamped / 100) * cells)));
+	const icon = currentTheme().symbols.icon("context");
+	return `${icon ? `${icon} ` : ""}${"▰".repeat(filled)}${"▱".repeat(cells - filled)} ${Math.round(percent)}%`;
+}
 
 /**
  * A sidebar build only reads the context gauge and plan mode from the status
@@ -191,6 +202,8 @@ export class AppFrame {
 	readonly #statusLine: Signal<StatusLineView | undefined> = signal(undefined);
 	readonly #sidebar = signal<SidebarComponent | undefined>(undefined);
 	readonly #sidebarEnabled = signal(false);
+	/** `display.chatStyle`: how the first screen lays out. */
+	readonly #chatStyle = signal<ChatStyle>("reader");
 	/** Bumped when a non-reactive sidebar source (observer registry, MCP sets) changes. */
 	readonly #sidebarRevision = signal(0);
 	/** The rail's configured width in columns (`tui.sidebar`'s companion; a divider drag updates it). */
@@ -389,6 +402,11 @@ export class AppFrame {
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
 		if (enabled) this.#sidebarCollapsed.set(false);
+	}
+
+	/** `display.chatStyle`: reader (centered), main column (left-aligned) or console; the transcript column is not bound yet. */
+	setChatStyle(style: ChatStyle): void {
+		this.#chatStyle.set(style);
 	}
 
 	/** The rail's width in columns, 24–60 (the divider drag calls the same clamp through `#sidebarAction`). */
@@ -722,14 +740,18 @@ export class AppFrame {
 		return renderBlock(preview(shape.statusAttachment), width, { env: staticEnvironment(currentTheme()) }).rows[0];
 	}
 
-	/** The live first-screen look: version/update, workspace, status, model/mode and hints. */
+	/** The live first-screen look: version/update, update notice, workspace, status, model/mode and hints. */
 	#startScreenLook(): StartScreenLook {
 		const facts = this.#statusLine()?.facts();
 		const meta = startScreenMeta(facts);
 		const git = startScreenGit(facts);
+		const changelog = this.startScreen.changelog();
+		const contextPercent = facts?.context.percent;
+		const contextWindow = facts?.context.window;
 		return {
 			version: this.welcome.version(),
 			update: this.welcome.update(),
+			chatStyle: this.#chatStyle(),
 			introStart: this.welcome.introStart(),
 			cwd: this.startScreen.cwd(),
 			repoName: this.startScreen.repoName(),
@@ -737,6 +759,15 @@ export class AppFrame {
 			rows: this.shell.size().rows,
 			hints: startScreenHints(),
 			status: this.startScreen.status(),
+			...(contextPercent !== null && contextPercent !== undefined
+				? {
+						context: {
+							label: contextGaugeLabel(contextPercent),
+							...(contextWindow ? { window: formatNumber(contextWindow) } : {}),
+						},
+					}
+				: {}),
+			...(changelog ? { changelog } : {}),
 			...meta,
 			...(git ? { git } : {}),
 			...(facts?.remotePath ? { remotePath: true } : {}),

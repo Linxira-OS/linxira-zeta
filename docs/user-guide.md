@@ -143,6 +143,13 @@ so the path, version line and controls respond to clicks and hover highlights.
 - Clicking the version button checks for an update; when a newer release is
   available it runs the existing update installer in the current session and
   reports the result visibly.
+- When the launch has new release notes, a **What's New** card sits between the
+  version line and the composer with the released version, the change counts
+  and a `/changelog` hint. `startup.changelogMode: expanded` also keeps the full
+  notes in the transcript header; `hidden` suppresses both surfaces.
+- The context-window gauge (`◫ ▰▱… 2%`, with the window size on the right) sits
+  directly above the composer; the sidebar no longer repeats it. The regular
+  composer's status band keeps the same reading once a session starts.
 - While the start screen is up the transcript's fullscreen scrollbar and the
   sidebar stay hidden, so the screen owns the whole terminal; the first real
   turn brings them back as the settings configure them.

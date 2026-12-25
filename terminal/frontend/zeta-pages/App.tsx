@@ -26,7 +26,7 @@ import {
 	pageRouteFromPath,
 	type PageRoute,
 } from "./pageRoutes";
-import { ResumePage } from "./ResumePage";
+import { openAgentFromRail, ResumePage } from "./ResumePage";
 import { RoomsPage } from "./RoomsPage";
 import { SettingsPage } from "./SettingsPage";
 import { SessionTabStrip } from "./TabStrip";
@@ -177,6 +177,12 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 
 	const teamDemoActive =
 		route === "team" && typeof window !== "undefined" && teamDemoRequested(window.location.search);
+	// `?embed=rail` is the Agents section of an embedding shell (MyGo rail or a
+	// mobile drawer): list-only, no page chrome, row clicks go to the host.
+	const embedRail =
+		route === "resume" &&
+		typeof window !== "undefined" &&
+		new URLSearchParams(window.location.search).get("embed") === "rail";
 
 	const body = useMemo(() => {
 		// The sample Team graph is fully local: keep it viewable when no Host is
@@ -238,7 +244,15 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			);
 		}
 		if (route === "home") return <TeamHomePage client={client} />;
-		if (route === "resume") return <ResumePage key="resume" client={client} />;
+		if (route === "resume")
+			return (
+				<ResumePage
+					key="resume"
+					client={client}
+					variant={embedRail ? "rail" : "page"}
+					onOpenAgent={embedRail ? openAgentFromRail : undefined}
+				/>
+			);
 		if (route === "models") return <ModelsPage client={client} />;
 		if (route === "plugins") return <PluginsPage client={client} />;
 		if (route === "board") return <BoardPage client={client} />;
@@ -247,7 +261,16 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;
-	}, [client, error, pairBusy, pairDraft, phase, route, t, teamDemoActive]);
+	}, [client, embedRail, error, pairBusy, pairDraft, phase, route, t, teamDemoActive]);
+
+	// Embed mode drops the page header/nav: the host owns the section chrome.
+	if (embedRail) {
+		return (
+			<div className="zeta-pages-root is-embed">
+				<main className="zp-main page-body is-embed">{body}</main>
+			</div>
+		);
+	}
 
 	return (
 		<div className="zeta-pages-root">

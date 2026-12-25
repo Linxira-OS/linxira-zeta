@@ -17,9 +17,9 @@ export const providers = {
 		"providers.totals": "Provider totals",
 		"providers.totals-description": "Cost is an API-equivalent estimate. Select a row for its token mix.",
 		"providers.totals-description-unpriced-one":
-			"Cost is an API-equivalent estimate and excludes {count} unpriced subscription request. Select a row for its token mix.",
+			"Cost is an API-equivalent estimate and excludes {count} request with no rate card. Select a row for its token mix.",
 		"providers.totals-description-unpriced-n":
-			"Cost is an API-equivalent estimate and excludes {count} unpriced subscription requests. Select a row for its token mix.",
+			"Cost is an API-equivalent estimate and excludes {count} requests with no rate card. Select a row for its token mix.",
 		"providers.no-requests-in-range": "No requests in this range",
 		"providers.models-title": "Distinct models used through this provider",
 		"providers.share-title": "Fraction of all tokens in range",
@@ -29,7 +29,7 @@ export const providers = {
 		// ── burn chart ──────────────────────────────────────────────────────
 		"providers.burn": "Burn by provider",
 		"providers.burn-estimate-description":
-			"API-equivalent estimate per {bucket}; excludes unpriced subscription requests",
+			"API-equivalent estimate per {bucket}; excludes requests with no rate card",
 		"providers.burn-description": "Per {bucket}, top {count} providers stacked",
 		"providers.bucket-5m": "5 minutes",
 		"providers.bucket-hour": "hour",
@@ -99,9 +99,9 @@ export const providers = {
 		"providers.totals": "服务商汇总",
 		"providers.totals-description": "费用为 API 等效估算。选择一行可查看其 Token 构成。",
 		"providers.totals-description-unpriced-one":
-			"费用为 API 等效估算，且未包含 {count} 个未定价的订阅请求。选择一行可查看其 Token 构成。",
+			"费用为 API 等效估算，且未包含 {count} 个没有价目表的请求。选择一行可查看其 Token 构成。",
 		"providers.totals-description-unpriced-n":
-			"费用为 API 等效估算，且未包含 {count} 个未定价的订阅请求。选择一行可查看其 Token 构成。",
+			"费用为 API 等效估算，且未包含 {count} 个没有价目表的请求。选择一行可查看其 Token 构成。",
 		"providers.no-requests-in-range": "该时间范围内没有请求",
 		"providers.models-title": "通过该服务商使用的不同模型",
 		"providers.share-title": "该时间范围内全部 Token 中的占比",
@@ -110,7 +110,7 @@ export const providers = {
 		"providers.premium-title": "溢价请求（订阅倍率单位）",
 		// ── burn chart ──────────────────────────────────────────────────────
 		"providers.burn": "按服务商的消耗",
-		"providers.burn-estimate-description": "每{bucket}的 API 等效估算；不含未定价的订阅请求",
+		"providers.burn-estimate-description": "每{bucket}的 API 等效估算；不含没有价目表的请求",
 		"providers.burn-description": "每{bucket}，堆叠显示前 {count} 个服务商",
 		"providers.bucket-5m": "5 分钟",
 		"providers.bucket-hour": "小时",

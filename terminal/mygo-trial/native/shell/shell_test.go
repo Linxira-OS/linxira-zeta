@@ -596,6 +596,17 @@ func waitForShellTestUI(t *testing.T, tt *ui.Tester, what string, cond func() bo
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// openAddMenu rests the pointer on the + tab control until
+// app:addmenuhoverdelay elapses and the block panel opens. A click on + now
+// creates a tab, so tests that need the panel hover instead.
+func openAddMenu(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Hover("New tab"); err != nil {
+		t.Fatalf("hover new-tab control: %v", err)
+	}
+	waitForShellTestUI(t, tt, "add menu", func() bool { return tt.HasText("New block") })
+}
+
 func TestSettingsDialogShowsHumanLabelsAndSaves(t *testing.T) {
 	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		switch cmd {
@@ -1082,10 +1093,7 @@ func TestNewBlockActionsRespectDefaultNewBlock(t *testing.T) {
 
 	// New-block actions live in the add panel after the tabs; Help still
 	// creates the native help block.
-	if err := tt.Click("Add a tab or pane"); err != nil {
-		t.Fatalf("open add panel: %v", err)
-	}
-	tt.Frame()
+	openAddMenu(t, tt)
 	tt.Hover("New block")
 	tt.Frame()
 	if err := tt.Click("Help"); err != nil {

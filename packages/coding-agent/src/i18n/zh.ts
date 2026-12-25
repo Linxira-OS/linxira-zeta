@@ -11,6 +11,7 @@ export const zh = {
 	welcomeTipLabel: "提示：",
 	welcomeNewTag: "新！",
 	welcomeUpdateAvailable: "有可用更新",
+	startupWhatsNew: "更新内容",
 	welcomeNerdFontJoke: "请使用 nerdfont 😭。",
 	languageCurrentFmt: "当前语言：%s",
 	languageHint: "用法：/language [en|zh]",

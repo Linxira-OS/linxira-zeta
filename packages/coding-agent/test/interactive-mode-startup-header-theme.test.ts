@@ -58,7 +58,12 @@ describe("InteractiveMode startup header after the terminal reports a light back
 
 		resetSettingsForTest();
 		tempDir = TempDir.createSync("@pi-interactive-mode-startup-header-theme-");
-		await Settings.init({ inMemory: true, cwd: tempDir.path() });
+		await Settings.init({
+			inMemory: true,
+			cwd: tempDir.path(),
+			// The What's New heading lives in the transcript header only in expanded mode.
+			overrides: { "startup.changelogMode": "expanded" },
+		});
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		const modelRegistry = new ModelRegistry(authStorage);
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");

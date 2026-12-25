@@ -7,7 +7,7 @@ export const costs = {
 		// ── page header / empty state ───────────────────────────────────────
 		"costs.title": "Costs",
 		"costs.description":
-			"What {window} of usage would cost at public API rates. Subscription usage without a public price is counted as unpriced, not free.",
+			"What {window} of usage would cost at public API rates. Usage with no rate card (a custom-provider model without a configured cost, or subscription usage) is counted as unpriced, not free.",
 		"costs.no-usage-in-range": "No usage in this range",
 		"costs.empty-hint": "Pick a wider range in the top bar.",
 		// ── daily estimate card ─────────────────────────────────────────────
@@ -22,8 +22,10 @@ export const costs = {
 		// ── component breakdown card ────────────────────────────────────────
 		"costs.where-it-went": "Where it went",
 		"costs.estimate-by-component": "Estimate by billing component",
-		"costs.unpriced-note-one": "{count} unpriced subscription request is not included.",
-		"costs.unpriced-note-n": "{count} unpriced subscription requests are not included.",
+		"costs.unpriced-note-one":
+			"{count} request with no rate card is not included; custom models can set cost in models.yml.",
+		"costs.unpriced-note-n":
+			"{count} requests with no rate card are not included; custom models can set cost in models.yml.",
 		// ── by model card + table ───────────────────────────────────────────
 		"costs.by-model-description": "Estimate per model with its input, output and cache split",
 		"costs.estimate": "Estimate",
@@ -33,7 +35,7 @@ export const costs = {
 		"costs.per-request": "Per request",
 		"costs.per-request-title": "Estimate ÷ priced requests",
 		"costs.unpriced": "Unpriced",
-		"costs.unpriced-column-title": "Requests with no public-equivalent price",
+		"costs.unpriced-column-title": "Requests with no rate card",
 		// ── summary stats ───────────────────────────────────────────────────
 		"costs.api-equivalent-estimate": "API-equivalent estimate",
 		"costs.api-estimate-title": "What this usage would cost at public API rates",
@@ -48,7 +50,8 @@ export const costs = {
 		"costs.per-priced-request": "Per priced request",
 		"costs.per-priced-request-title": "Estimate ÷ requests that have a public price",
 		"costs.priced-n": "{count} priced",
-		"costs.unpriced-title": "Subscription usage with no public-equivalent price; excluded from the estimate",
+		"costs.unpriced-title":
+			"No rate card (custom-provider model without cost, or subscription usage); excluded from the estimate",
 		"costs.unpriced-hint": "excluded from the estimate",
 		"costs.all-priced": "all usage priced",
 	},
@@ -56,7 +59,7 @@ export const costs = {
 		// ── page header / empty state ───────────────────────────────────────
 		"costs.title": "费用",
 		"costs.description":
-			"按公开 API 费率计算，{window}的用量需要多少费用。没有公开价格的订阅用量计为未定价，而不是免费。",
+			"按公开 API 费率计算，{window}的用量需要多少费用。没有价目表的用量（自定义模型未配置 cost，或订阅用量）计为未定价，而不是免费。",
 		"costs.no-usage-in-range": "此时间范围内没有用量",
 		"costs.empty-hint": "请在顶栏选择更宽的时间范围。",
 		// ── daily estimate card ─────────────────────────────────────────────
@@ -71,8 +74,8 @@ export const costs = {
 		// ── component breakdown card ────────────────────────────────────────
 		"costs.where-it-went": "费用去向",
 		"costs.estimate-by-component": "按计费组件估算",
-		"costs.unpriced-note-one": "{count} 个未定价的订阅请求未计入。",
-		"costs.unpriced-note-n": "{count} 个未定价的订阅请求未计入。",
+		"costs.unpriced-note-one": "{count} 个没有价目表的请求未计入；自定义模型可在 models.yml 设置 cost。",
+		"costs.unpriced-note-n": "{count} 个没有价目表的请求未计入；自定义模型可在 models.yml 设置 cost。",
 		// ── by model card + table ───────────────────────────────────────────
 		"costs.by-model-description": "按模型估算，并附输入、输出与缓存的拆分",
 		"costs.estimate": "估算",
@@ -82,7 +85,7 @@ export const costs = {
 		"costs.per-request": "单次请求",
 		"costs.per-request-title": "估算值 ÷ 已定价请求数",
 		"costs.unpriced": "未定价",
-		"costs.unpriced-column-title": "没有公开等效价格的请求",
+		"costs.unpriced-column-title": "没有价目表的请求",
 		// ── summary stats ───────────────────────────────────────────────────
 		"costs.api-equivalent-estimate": "API 等效估算",
 		"costs.api-estimate-title": "此用量按公开 API 费率计算需要多少费用",
@@ -97,7 +100,7 @@ export const costs = {
 		"costs.per-priced-request": "单个已定价请求",
 		"costs.per-priced-request-title": "估算值 ÷ 有公开价格的请求数",
 		"costs.priced-n": "已定价 {count} 个",
-		"costs.unpriced-title": "没有公开等效价格的订阅用量；不计入估算",
+		"costs.unpriced-title": "没有价目表的用量（自定义模型未配置 cost，或订阅用量）；不计入估算",
 		"costs.unpriced-hint": "不计入估算",
 		"costs.all-priced": "全部用量均已定价",
 	},

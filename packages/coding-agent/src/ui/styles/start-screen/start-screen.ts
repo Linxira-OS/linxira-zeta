@@ -20,6 +20,7 @@ import {
 	type StartScreenStatus,
 } from "../../../modes/view-model/start-screen";
 import { keyLabel } from "../../keys/hints";
+import { M } from "../../../i18n";
 import { updatePercent, updateTone } from "../../welcome/welcome";
 import { INTRO_MS, introLogo, LOGO_WIDTH, WORDMARK, WORDMARK_WIDTH } from "../../welcome/logo";
 
@@ -39,8 +40,15 @@ function centeredLine(line: string, width: number): string {
 	return spaces(Math.max(0, Math.floor((width - visibleWidth(fitted)) / 2))) + fitted;
 }
 
-function logoRows(look: StartScreenLook, cx: PaintContext, width: number): string[] {
-	const room = width - 2;
+/** Lines left-aligned in the first-screen column (the main-column style). */
+function leftLines(lines: readonly string[], left: number, span: number): string[] {
+	const inner = Math.max(1, span - left);
+	return lines.map(line => spaces(left) + truncate(line, inner, ""));
+}
+
+function logoRows(look: StartScreenLook, cx: PaintContext, width: number, left: number): string[] {
+	const startAligned = look.chatStyle === "main";
+	const room = (startAligned ? width - left : width) - 2;
 	if (room < LOGO_WIDTH) return [];
 	const { theme } = cx;
 	const elapsed = look.introStart === null ? INTRO_MS : cx.reduceMotion ? INTRO_MS : cx.now(true) - look.introStart;
@@ -51,9 +59,9 @@ function logoRows(look: StartScreenLook, cx: PaintContext, width: number): strin
 			{ length: Math.max(logo.length, beside.length) },
 			(_, index) => `${logo[index] ?? spaces(LOGO_WIDTH)}${spaces(LOCKUP_GAP)}${beside[index] ?? ""}`,
 		);
-		return centeredLines(art, width);
+		return startAligned ? leftLines(art, left, width) : centeredLines(art, width);
 	}
-	return centeredLines(logo, width);
+	return startAligned ? leftLines(logo, left, width) : centeredLines(logo, width);
 }
 
 interface MetaChip {
@@ -103,6 +111,20 @@ function statusLine(theme: PaintContext["theme"], status: StartScreenStatus): st
 	if (!text) return "";
 	const tone = status.tone && status.tone !== "muted" ? status.tone : "muted";
 	return theme.style(tone, text);
+}
+
+/**
+ * The launch's update notice as a framed card over the empty first screen:
+ * `What's New · vX.Y.Z` over the preformatted summary lines. Boxed so it reads
+ * as its own surface between the wordmark and the composer, like the first
+ * screen's composer card; it sheds before the hints when rows are scarce.
+ */
+function changelogCard(theme: PaintContext["theme"], look: StartScreenLook, width: number): string[] {
+	const changelog = look.changelog;
+	if (!changelog) return [];
+	const inner = Math.max(1, width - 4);
+	const title = `${theme.style("accent", M.startupWhatsNew)}${changelog.version ? theme.style("dim", ` · v${changelog.version}`) : ""}`;
+	return frameCard(theme, [title, ...changelog.lines.map(line => theme.style("muted", line))], width, inner);
 }
 
 function versionLine(theme: PaintContext["theme"], look: StartScreenLook, width: number): string {
@@ -193,13 +215,17 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	if (!look || width < 8) return EMPTY_BLOCK;
 	const composer = node.children()[0];
 	const viewport = Math.max(0, Math.trunc(cx.height ?? look.rows));
-	const cardWidth = width >= 48 ? Math.min(width - 4, 76) : Math.max(1, width - 2);
+	const startAligned = look.chatStyle === "main";
+	const column = look.chatStyle === "reader" ? 88 : look.chatStyle === "console" ? 68 : 76;
+	const cardWidth = width >= 48 ? Math.min(width - 4, column) : Math.max(1, width - 2);
 	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
+	const columnLine = (line: string): string =>
+		startAligned ? leftLines([line], left, cardWidth + left)[0]! : centeredLine(line, width);
 
-	const logo = logoRows(look, cx, width);
-	const versionText = versionLine(theme, look, width);
+	const logo = logoRows(look, cx, width, left);
+	const versionText = versionLine(theme, look, cardWidth);
 	const versionWidth = visibleWidth(versionText);
-	const versionIndent = Math.max(0, Math.floor((width - versionWidth) / 2));
+	const versionIndent = startAligned ? left : Math.max(0, Math.floor((width - versionWidth) / 2));
 	const versionHovered = cx.hovered(node)?.act === START_VERSION_ACTION;
 	const versionPainted = versionHovered ? theme.bgFill("selectedBg", versionText) : versionText;
 	const versionRow = spaces(versionIndent) + versionPainted;
@@ -227,23 +253,35 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const hintsRows: string[] = [];
 	if (look.hints.length > 0) {
 		const hints = hintsLine(theme, look.hints);
-		if (hints) hintsRows.push("", centeredLine(hints, width));
+		if (hints) hintsRows.push("", columnLine(hints));
 	}
 	const statusRows: string[] = [];
 	if (look.status) {
 		const status = statusLine(theme, look.status);
-		if (status) for (const line of wrap(status, width)) statusRows.push(centeredLine(line, width));
+		if (status) for (const line of wrap(status, width)) statusRows.push(columnLine(line));
 	}
 
+	const changelogRows = changelogCard(theme, look, cardWidth).map(row => spaces(left) + row);
+	const contextRows: string[] = [];
+	if (look.context) {
+		const label = theme.style("muted", look.context.label);
+		const windowLabel = look.context.window ? theme.style("dim", look.context.window) : "";
+		const gap = Math.max(1, cardWidth - visibleWidth(label) - visibleWidth(windowLabel));
+		contextRows.push(spaces(left) + label + spaces(gap) + windowLabel);
+	}
 	const footer = buildFooter(node, cx, look);
 	const available = Math.max(0, viewport - (footer ? 1 : 0));
 	let includeLogo = logo.length > 0;
 	let includeVersion = true;
+	let includeChangelog = changelogRows.length > 0;
+	let includeContext = contextRows.length > 0;
 	let includeHints = hintsRows.length > 0;
 	let includeStatus = statusRows.length > 0;
 	const assemble = (): string[] => [
 		...(includeLogo ? logo : []),
 		...(includeVersion ? [versionRow, ""] : []),
+		...(includeChangelog ? [...changelogRows, ""] : []),
+		...(includeContext ? contextRows : []),
 		...cardRows,
 		...(includeHints ? hintsRows : []),
 		...(includeStatus ? statusRows : []),
@@ -251,6 +289,10 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	let body = assemble();
 	if (body.length > available) {
 		includeLogo = false;
+		body = assemble();
+	}
+	if (body.length > available) {
+		includeChangelog = false;
 		body = assemble();
 	}
 	if (body.length > available) {
@@ -265,7 +307,15 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 		includeVersion = false;
 		body = assemble();
 	}
-	let cardTop = (includeLogo ? logo.length : 0) + (includeVersion ? 2 : 0);
+	if (body.length > available) {
+		includeContext = false;
+		body = assemble();
+	}
+	let cardTop =
+		(includeLogo ? logo.length : 0) +
+		(includeVersion ? 2 : 0) +
+		(includeChangelog ? changelogRows.length + 1 : 0) +
+		(includeContext ? contextRows.length : 0);
 	if (body.length > available) {
 		body = body.slice(0, available);
 		cardTop = 0;
@@ -273,7 +323,7 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 
 	const rows: string[] = [];
 	let topPad = 0;
-	if (footer && viewport > 0 && body.length <= available) {
+	if (footer && viewport > 0 && body.length <= available && !startAligned) {
 		topPad = Math.max(0, Math.floor((available - body.length) / 2));
 	}
 	for (let index = 0; index < topPad; index++) rows.push("");

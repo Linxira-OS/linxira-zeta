@@ -76,6 +76,11 @@ var settingsKnownSpecs = []settingSpec{
 		},
 	},
 	{
+		Key: "app:addmenuhoverdelay", Section: "general",
+		Label: i18n.SettingsAddMenuDelay, Description: i18n.SettingsAddMenuDelayDesc,
+		Kind: settingKindNumber, Default: "800", IsNumber: true,
+	},
+	{
 		Key: "window:reducedmotion", Section: "general",
 		Label: i18n.SettingsReduceMotion, Description: i18n.SettingsReduceMotionDesc,
 		Kind: settingKindBool, Default: "false",

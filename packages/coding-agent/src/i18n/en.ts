@@ -11,6 +11,7 @@ export const en = {
 	welcomeTipLabel: "Tip: ",
 	welcomeNewTag: "NEW!",
 	welcomeUpdateAvailable: "update available",
+	startupWhatsNew: "What's New",
 	welcomeNerdFontJoke: "Please use nerdfont 😭.",
 	languageCurrentFmt: "Current language: %s",
 	languageHint: "Usage: /language [en|zh]",

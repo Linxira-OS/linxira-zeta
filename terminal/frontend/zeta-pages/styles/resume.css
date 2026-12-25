@@ -420,3 +420,50 @@
     max-height: none;
   }
 }
+
+/* ---------- Embeddable Agents rail (`?embed=rail`) ---------- */
+
+/*
+ * The embedding shell owns the section label and the navigation, so the rail
+ * renders the list only: no page title, no transcript, no detail column. The
+ * same rows, filters and read-only history as `/resume`; only the chrome and
+ * the click target differ (the host opens/focuses the agent).
+ */
+.resume-page.is-rail {
+  max-width: none;
+  min-height: 100%;
+  padding: var(--sp-8);
+  gap: var(--sp-8);
+}
+
+.resume-page.is-rail .resume-head {
+  display: none;
+}
+
+.resume-page.is-rail .resume-filters {
+  gap: var(--sp-8);
+}
+
+.resume-page.is-rail .resume-search {
+  flex-basis: 100%;
+}
+
+.resume-page.is-rail .resume-toggles {
+  justify-content: space-between;
+}
+
+.resume-rail-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+.resume-page.is-rail .resume-body {
+  display: block;
+}
+
+.resume-page.is-rail .resume-list-pane {
+  gap: var(--sp-8);
+}

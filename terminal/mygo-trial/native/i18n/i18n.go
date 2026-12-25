@@ -265,6 +265,8 @@ const (
 	SettingsDefaultNewBlockTerminal    Key = "settings.defaultNewBlockTerminal"
 	SettingsDefaultNewBlockBrowser     Key = "settings.defaultNewBlockBrowser"
 	SettingsDefaultNewBlockPreview     Key = "settings.defaultNewBlockPreview"
+	SettingsAddMenuDelay               Key = "settings.addMenuDelay"
+	SettingsAddMenuDelayDesc           Key = "settings.addMenuDelayDesc"
 	SettingsShellPath                  Key = "settings.shellPath"
 	SettingsShellPathDesc              Key = "settings.shellPathDesc"
 	SettingsScrollback                 Key = "settings.scrollback"
@@ -685,6 +687,8 @@ var catalog = map[string]map[Key]string{
 		SettingsDefaultNewBlockTerminal:    "Terminal",
 		SettingsDefaultNewBlockBrowser:     "Browser",
 		SettingsDefaultNewBlockPreview:     "Preview",
+		SettingsAddMenuDelay:               "New-tab menu hover delay",
+		SettingsAddMenuDelayDesc:           "Milliseconds the pointer rests on + before the add menu opens (0 opens it immediately).",
 		SettingsShellPath:                  "Default shell",
 		SettingsShellPathDesc:              "Program started in new terminal tabs. Leave empty to detect Nushell, then PowerShell 7+ on Windows.",
 		SettingsScrollback:                 "Scrollback lines",
@@ -1095,6 +1099,8 @@ var catalog = map[string]map[Key]string{
 		SettingsDefaultNewBlockTerminal:    "终端",
 		SettingsDefaultNewBlockBrowser:     "浏览器",
 		SettingsDefaultNewBlockPreview:     "预览",
+		SettingsAddMenuDelay:               "新建菜单悬停延迟",
+		SettingsAddMenuDelayDesc:           "指针在 + 上停留多少毫秒后展开新建菜单（0 表示立即展开）。",
 		SettingsShellPath:                  "默认 Shell",
 		SettingsShellPathDesc:              "新建终端标签页时启动的程序；留空则自动检测 Nushell，在 Windows 上随后检测 PowerShell 7+。",
 		SettingsScrollback:                 "回滚行数",

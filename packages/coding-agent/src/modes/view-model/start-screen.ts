@@ -11,6 +11,7 @@ import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { type Accessor, signal, tuiText } from "@linxiraos/pi-tui";
 import { getProjectDir } from "@linxiraos/pi-utils";
+import type { ChatStyle } from "../../config/chat-style";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
 import type { StatusFacts } from "../../ui/status/facts";
@@ -27,6 +28,14 @@ export type StartScreenTone = "muted" | "accent" | "success" | "warning" | "erro
 export interface StartScreenStatus {
 	readonly text: string;
 	readonly tone?: StartScreenTone;
+}
+
+/** The start screen's compact update notice (`What's New`), from the startup changelog selection. */
+export interface StartScreenChangelog {
+	/** Released version the notes describe; the version line already shows it, so the card repeats it in the title. */
+	readonly version?: string;
+	/** Preformatted summary lines (`formatStartupChangelogSummary`), newest first. */
+	readonly lines: readonly string[];
 }
 
 export interface StartScreenHint {
@@ -52,6 +61,8 @@ export interface StartScreenGit {
 export type StartScreenLook = {
 	readonly version: string;
 	readonly update: VersionUpdate | null;
+	/** How the first screen lays out (`display.chatStyle`). */
+	readonly chatStyle: ChatStyle;
 	/** Terminal-clock ms the logo intro started; null at rest. */
 	readonly introStart: number | null;
 	readonly cwd: string;
@@ -63,6 +74,13 @@ export type StartScreenLook = {
 	readonly rows: number;
 	readonly hints: readonly StartScreenHint[];
 	readonly status: StartScreenStatus | null;
+	/** The launch's compact update notice, when one is shown. */
+	readonly changelog?: StartScreenChangelog;
+	/** Context-window occupancy drawn above the composer (`◫ ▰▱… 2%`, right-aligned window). */
+	readonly context?: {
+		readonly label: string;
+		readonly window?: string;
+	};
 	/** Whether the terminal look should wrap the composer in its own card. */
 	readonly framed: boolean;
 	readonly model?: string;
@@ -87,6 +105,8 @@ export class StartScreenModel {
 	readonly home = signal(os.homedir());
 	readonly repoName = signal(repoNameFor(getProjectDir()));
 	readonly status = signal<StartScreenStatus | null>(null);
+	/** The launch's compact update notice; absent while nothing new is shown. */
+	readonly changelog = signal<StartScreenChangelog | null>(null);
 	/** Whether the first screen currently owns the dock (reactive). */
 	readonly active: Accessor<boolean>;
 	/** Clicking the working directory at the bottom-left. */
@@ -107,6 +127,11 @@ export class StartScreenModel {
 
 	setStatus(status: StartScreenStatus | null): void {
 		this.status.set(status);
+	}
+
+	/** Show or clear the launch's update notice card. */
+	setChangelog(changelog: StartScreenChangelog | null): void {
+		this.changelog.set(changelog);
 	}
 
 	clearStatus(): void {

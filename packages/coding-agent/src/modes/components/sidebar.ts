@@ -115,16 +115,6 @@ function hasFoldedWork(view: TodoWindow): boolean {
 	return view.stages.some(stage => stage.tasks === undefined || stage.tasks.summary !== "");
 }
 
-/** The context widget's compact gauge line, or null while the context is unknown. */
-function contextGaugeLine(ctx: SegmentContext): string | null {
-	const pct = ctx.contextPercent;
-	if (pct === null || !ctx.contextWindow) return null;
-	const gaugeCells = 10;
-	const filled = Math.max(0, Math.min(gaugeCells, Math.round((pct / 100) * gaugeCells)));
-	const gauge = `${"▰".repeat(filled)}${"▱".repeat(gaugeCells - filled)}`;
-	return `${currentTheme().symbols.icon("context")} ${gauge} ${Math.round(pct)}%`;
-}
-
 /**
  * The todo panel's frame data: the header (carrying its fold caret) and the
  * dock HUD's stage window as tree nodes. Both renderers build the window from
@@ -229,18 +219,9 @@ interface SidebarTodoFold {
 	toggle(): void;
 }
 
-/** The five built-in widgets, as nodes. */
+/** The built-in widgets, as nodes. */
 function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): SidebarWidget[] {
 	return [
-		{
-			id: "context",
-			title: M.sidebarContext,
-			order: 0,
-			build: ctx => {
-				const line = contextGaugeLine(ctx);
-				return line === null ? null : row(line, "muted", "zeta.sidebar.context");
-			},
-		},
 		{
 			id: "todos",
 			title: M.sidebarTodos,

@@ -119,6 +119,7 @@ type App struct {
 	chordMode          *ui.Signal[string]
 	cmdPalette         *command.State
 	addMenuOpen        *ui.Signal[bool]
+	addMenuHoverTimer  *time.Timer
 	termSearchOpen     *ui.Signal[bool]
 	termSearchQuery    *ui.Signal[string]
 	termSearchTarget   *ui.Signal[string]

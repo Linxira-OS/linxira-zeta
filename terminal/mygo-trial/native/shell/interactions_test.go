@@ -103,7 +103,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	}
 	for _, label := range []string{
 		"Minimize window", "Maximize window", "Close window",
-		"Add a tab or pane", "File tree", "Split Down", "Split Right",
+		"New tab", "File tree", "Split Down", "Split Right",
 		"Search terminal", "Command palette", "App settings", "Notification settings",
 	} {
 		if _, ok := tt.Find(label); !ok {
@@ -114,16 +114,15 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	if !ok {
 		t.Fatalf("top tab missing: %v", tt.Texts())
 	}
-	addRect, ok := tt.Find("Add a tab or pane")
+	addRect, ok := tt.Find("New tab")
 	if !ok {
-		t.Fatalf("add tab control missing: %v", tt.Texts())
+		t.Fatalf("new-tab control missing: %v", tt.Texts())
 	}
 	if addRect.X < tabRect.X+tabRect.W {
 		t.Errorf("add control must follow the tab strip: tab=%+v add=%+v", tabRect, addRect)
 	}
-	tt.Hover("Add a tab or pane")
-	tt.Frame()
-	if !tt.HasText("New block") || !tt.HasText("Browser") || !tt.HasText("New Notes") || !tt.HasText("New Notebook") || !tt.HasText("Kanban") || !tt.HasText("Canvas") || !tt.HasText("Database") {
+	openAddMenu(t, tt)
+	if !tt.HasText("Browser") || !tt.HasText("New Notes") || !tt.HasText("New Notebook") || !tt.HasText("Kanban") || !tt.HasText("Canvas") || !tt.HasText("Database") {
 		t.Fatalf("hovering add did not open its panel: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -569,12 +568,8 @@ func TestWorkspaceMenuBackendActions(t *testing.T) {
 		t.Fatalf("delete did not switch to a fallback workspace: %v", callsOf("SwitchWorkspace"))
 	}
 
-	// The top chrome + follows the tabs and creates a tab through the add
-	// panel.
-	if err := tt.Click("Add a tab or pane"); err != nil {
-		t.Fatalf("open add panel: %v", err)
-	}
-	tt.Frame()
+	// The top chrome + follows the tabs and creates a big tab directly; the
+	// add panel (non-terminal blocks) opens only after resting the pointer.
 	if err := tt.Click("New tab"); err != nil {
 		t.Fatalf("click new tab: %v", err)
 	}
@@ -725,13 +720,7 @@ func TestRightRailWidgetActions(t *testing.T) {
 
 	// New-block actions live in the add panel after the tabs; Help still
 	// creates the native help block.
-	if err := tt.Click("Add a tab or pane"); err != nil {
-		t.Fatalf("open add panel: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("New block") {
-		t.Fatalf("more menu missing New block: %v", tt.Texts())
-	}
+	openAddMenu(t, tt)
 	tt.Hover("New block")
 	tt.Frame()
 	if err := tt.Click("Help"); err != nil {

@@ -4,13 +4,15 @@
  * the rail and the transcript, and the corner toggles that close and reopen
  * it — standalone (`zeta`) and attached (`zetacode`, whose header is a tab bar).
  */
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { signal, type UiNode } from "@linxiraos/pi-tui";
+import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { BackendTabsState } from "../../src/backend/client";
 import type { BackendTabsController } from "../../src/backend/attach-tabs";
 import { resetSettingsForTest, Settings } from "../../src/config/settings";
 import { SidebarComponent } from "../../src/modes/components/sidebar";
+import { initTheme } from "../../src/ui/theme/service";
 import {
 	SIDEBAR_MAX_WIDTH,
 	SIDEBAR_MIN_WIDTH,
@@ -103,6 +105,19 @@ function tabsController(): { controller: BackendTabsController; emit: (next: Bac
 		},
 	};
 }
+
+/** Truecolor so cell backgrounds are RGB regardless of a previous test file. */
+const DARK_TRUECOLOR = {
+	truecolor: true,
+	colors: 16_777_216,
+	dark: true,
+	emoji: CONSERVATIVE_EMOJI,
+	styledUnderlines: false,
+} as const;
+
+beforeEach(() => {
+	initTheme({ dark: "dark", light: "light", capabilities: DARK_TRUECOLOR });
+});
 
 afterEach(async () => {
 	if (term) {
@@ -255,7 +270,7 @@ describe("sidebar chrome", () => {
 		expect(headerRoles).toContain("zeta.session.tabs");
 		// The corner row is its own header row above the tab strip, never the same row.
 		const screen = term.screen();
-		expect(screen[0]).toContain("◫");
+		expect(screen[0]).toContain("×");
 		expect(screen[1]).toContain("▸ zeta");
 		expect(screen[0]).not.toContain("▸ zeta");
 		// Hiding the rail leaves the tab bar exactly where it was.

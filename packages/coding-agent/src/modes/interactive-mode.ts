@@ -357,6 +357,7 @@ import {
 	cfgTerminalShowImages,
 	cfgTuiHyperlinks,
 	cfgTuiMaxFps,
+	cfgDisplayChatStyle,
 	cfgTuiImeSafeCursor,
 	cfgTuiMaxInlineImages,
 	cfgTuiAutoGraph,
@@ -512,6 +513,7 @@ const cfgLiveUiSettings = combine({
 	"tui.exitTranscript": cfgTuiExitTranscript,
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
 	"tui.sidebar": cfgTuiSidebar,
+	"display.chatStyle": cfgDisplayChatStyle,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
 	"spelling.typoDetection": cfgSpellingTypoDetection,
 	"spelling.autocomplete": cfgSpellingAutocomplete,
@@ -2070,6 +2072,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			}),
 		);
 		this.#frame.setSidebarEnabled(cfgTuiSidebar.get(this.settings));
+		this.#frame.setChatStyle(cfgDisplayChatStyle.get(this.settings));
 		// The status line is the rail's Git watcher: a new branch/status key
 		// refreshes the cached snapshot; an unchanged one does no IO.
 		this.#effect(() => {
@@ -4024,6 +4027,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		let resetDisplay = false;
 
 		if (any("tui.sidebar")) this.#frame.setSidebarEnabled(next["tui.sidebar"]);
+		if (any("display.chatStyle")) this.#frame.setChatStyle(next["display.chatStyle"]);
 		// `git.enabled` also gates the sidebar's Git panel: clear or refetch it.
 		if (any("git.enabled")) void this.#sidebarGit.refresh();
 		if (any("showHardwareCursor"))
@@ -8640,29 +8644,27 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	/**
-	 * Add this launch's release notes below the welcome header. Startup calls it
-	 * after the first session-bound frame; quiet startup and hidden mode show nothing.
+	 * Show this launch's release notes on the empty first screen as a compact
+	 * `What's New` card between the wordmark and the composer. Startup calls it
+	 * after the first session-bound frame; quiet startup and hidden mode show
+	 * nothing. Expanded mode also keeps the full notes in the transcript header,
+	 * which only surfaces when the conversation is scrolled to its start.
 	 */
 	showStartupChangelog(selection: StartupChangelogSelection): void {
 		const mode = cfgStartupChangelogMode.get(settings);
 		if (cfgStartupQuiet.get(settings) || mode === "hidden") return;
-		const notes =
-			mode === "summary"
-				? (): JSXNode =>
-						jsx(AnsiText, {
-							text: formatStartupChangelogSummary(selection).replace(/\/changelog(?: full)?/g, command =>
-								bold(command),
-							),
-							padX: 1,
-						})
-				: (): JSXNode => jsx("md", { text: selection.markdown?.trim() ?? "" });
+		this.#frame.startScreen.setChangelog({
+			...(selection.latestVersion ? { version: selection.latestVersion } : {}),
+			lines: formatStartupChangelogSummary(selection).split("\n"),
+		});
+		if (mode !== "expanded") return;
 		this.#headerAfter = () =>
 			jsx("col", {
 				role: "zeta.changelog",
 				children: [
 					jsx("rule", {}),
-					jsx(AnsiText, { text: `${bold(currentTheme().fg("accent", "What's New"))}\n`, padX: 1 }),
-					notes(),
+					jsx(AnsiText, { text: `${bold(currentTheme().fg("accent", M.startupWhatsNew))}\n`, padX: 1 }),
+					jsx("md", { text: selection.markdown?.trim() ?? "" }),
 					jsx(AnsiText, { text: " " }),
 					jsx("rule", {}),
 				],

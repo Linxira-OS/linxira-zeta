@@ -11,6 +11,7 @@
  */
 import { type Accessor, type JSXNode, nativeRendering, tuiText, type UiNode } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { M } from "../../i18n";
 import { formatKeyHint } from "../keys/hints";
 import "../styles/start-screen";
 import {
@@ -102,8 +103,9 @@ function versionSpans(look: StartScreenLook): TspSpan[] {
 export function StartScreen(props: StartScreenProps): JSXNode {
 	const native = (): JSXNode => {
 		const look = props.look();
+		const align = look.chatStyle === "main" ? "start" : "center";
 		return [
-			<row key="lockup" role="zeta.welcome.lockup" justify="center" align="center" gap="md">
+			<row key="lockup" role="zeta.welcome.lockup" justify={align} align="center" gap="md">
 				<image key="logo" role="zeta.welcome.logo" blob={ZETA_LOGO_BLOB} alt="Zeta" w={28} />
 				<col key="mark" role="zeta.welcome.mark">
 					<text
@@ -114,7 +116,7 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					/>
 				</col>
 			</row>,
-			<row key="version-row" role="zeta.start.version-row" justify="center" align="center">
+			<row key="version-row" role="zeta.start.version-row" justify={align} align="center">
 				<text
 					key="version"
 					role="zeta.start.version"
@@ -128,7 +130,46 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					}
 				/>
 			</row>,
-			<col key="card" role="zeta.start.card" align="center">
+			look.changelog ? (
+				<col key="changelog" role="zeta.start.changelog" align={align}>
+					<text
+						key="changelog.title"
+						role="zeta.start.changelog.title"
+						spans={[
+							{ t: M.startupWhatsNew, s: "accent" },
+							...(look.changelog.version ? [{ t: ` · v${look.changelog.version}`, s: "dim" }] : []),
+						]}
+						wrap="none"
+					/>
+					{look.changelog.lines.map((line, index) => (
+						<text
+							key={`changelog.line.${index}`}
+							role="zeta.start.changelog.line"
+							spans={[{ t: line, s: "muted" }]}
+							wrap="none"
+						/>
+					))}
+				</col>
+			) : null,
+			look.context ? (
+				<row key="context" role="zeta.start.context" justify="between" align="center">
+					<text
+						key="context-label"
+						role="zeta.start.context.label"
+						spans={[{ t: look.context.label, s: "muted" }]}
+						wrap="none"
+					/>
+					{look.context.window ? (
+						<text
+							key="context-window"
+							role="zeta.start.context.window"
+							spans={[{ t: look.context.window, s: "dim" }]}
+							wrap="none"
+						/>
+					) : null}
+				</row>
+			) : null,
+			<col key="card" role="zeta.start.card" align={align}>
 				{props.composer}
 				{metaNode(look)}
 			</col>,
