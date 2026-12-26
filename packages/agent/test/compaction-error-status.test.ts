@@ -49,7 +49,7 @@ function makeAssistantStop(content: AssistantMessage["content"]): AssistantMessa
 	};
 }
 
-function makeAssistantError(errorStatus: number | undefined, errorMessage: string): AssistantMessage {
+function makeAssistantError(errorStatus: number | undefined, errorMessage: string, errorId?: number): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [],
@@ -68,6 +68,7 @@ function makeAssistantError(errorStatus: number | undefined, errorMessage: strin
 		stopReason: "error",
 		errorMessage,
 		...(errorStatus !== undefined ? { errorStatus } : {}),
+		...(errorId !== undefined ? { errorId } : {}),
 	};
 }
 
@@ -231,6 +232,28 @@ describe("compaction error-status propagation", () => {
 		expect(e.status).toBeUndefined();
 		expect(e.message).toContain("auth_unavailable");
 	});
+
+	test("preserves the provider's errorId classification when no HTTP status exists", async () => {
+		// The status field cannot express every classification: a provider may
+		// answer with a generic body and carry `ContextOverflow` only on the
+		// structured id. Losing it here would hide the recovery class from every
+		// caller that classifies the thrown error.
+		const errorId = AIError.create(AIError.Flag.ContextOverflow);
+		vi.spyOn(ai, "completeSimple").mockResolvedValue(
+			makeAssistantError(undefined, "provider rejected the request", errorId),
+		);
+
+		const error = await generateHandoff(handoffMessages, getAnthropicModel(), "key", {
+			systemPrompt: ["sp"],
+			tools: [],
+		}).catch(err => err);
+
+		expect(error).toBeInstanceOf(Error);
+		const e = error as Error & { status?: number; errorId?: number };
+		expect(e.status).toBeUndefined();
+		expect(e.errorId).toBe(errorId);
+		expect(AIError.is(AIError.classify(error), AIError.Flag.ContextOverflow)).toBe(true);
+	});
 });
 
 describe("incomplete local summaries", () => {
@@ -258,6 +281,46 @@ describe("incomplete local summaries", () => {
 		}).catch((caught: unknown) => caught);
 
 		expectIncompleteSummaryError(error, "Turn prefix summarization failed");
+	});
+});
+
+describe("context-overflow classification", () => {
+	test("shrinks the summary window when the provider classifies the rejection as context overflow", async () => {
+		// A window rejection can arrive as a bare 413 whose body carries no
+		// overflow wording; only `errorId` separates it from a payload rejection
+		// that no smaller window can clear. Losing the id here aborts the fold
+		// instead of halving the window and retrying.
+		let calls = 0;
+		const completeImpl = async (): Promise<AssistantMessage> => {
+			calls++;
+			if (calls === 1) {
+				return makeAssistantError(
+					413,
+					"request rejected by the provider",
+					AIError.create(AIError.Flag.ContextOverflow),
+				);
+			}
+			return makeAssistantStop([{ type: "text", text: `summary ${calls}` }]);
+		};
+		const messages = Array.from({ length: 12 }, (_, i) => [
+			makeUserMessage(`${HISTORY_TEXT} ${i} ${"work ".repeat(2_000)}`),
+			makeAssistantStop([{ type: "text", text: `history reply ${i}` }]),
+		]).flat();
+
+		const summary = await generateSummary(
+			messages,
+			{ ...getAnthropicModel(), contextWindow: 40_000 },
+			16_384,
+			"key",
+			undefined,
+			undefined,
+			undefined,
+			{ completeImpl, oneshotRetry: false },
+		);
+
+		// The rejected plan was retried smaller instead of surfacing the 413.
+		expect(calls).toBeGreaterThan(1);
+		expect(summary).toBe(`summary ${calls}`);
 	});
 });
 
