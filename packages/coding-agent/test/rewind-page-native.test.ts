@@ -107,7 +107,9 @@ function hasRole(ui: Ui, node: NativeNode, role: string): boolean {
 function mainContent(ui: Ui, page: NativeSurface): NativeNode[] {
 	const wrapper = page.main[0]!;
 	const all = wrapper.c.map(id => ui.get(id)).filter(n => n.p.hidden !== true);
-	const panel = all.find(n => ["zeta.context", "zeta.rewind.body", "zeta.trajectory.body"].includes(String(n.p.role ?? ""))) ?? all.at(-1);
+	const panel =
+		all.find(n => ["zeta.context", "zeta.rewind.body", "zeta.trajectory.body"].includes(String(n.p.role ?? ""))) ??
+		all.at(-1);
 	if (!panel) return [];
 	const nodes = panel.c.map(id => ui.get(id));
 	if (nodes.length === 1 && nodes[0]!.p.role === "zeta.rewind.body") {

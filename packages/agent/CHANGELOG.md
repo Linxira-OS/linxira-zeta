@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-- No user-visible changes.
-
 ## [1.5.43] - 2026-12-26
 
 - No user-visible changes.
@@ -194,6 +192,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.43] - 2026-12-26
+
+- No user-visible changes.
 
 ## [1.5.42] - 2026-12-26
 

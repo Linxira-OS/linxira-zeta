@@ -81,7 +81,9 @@ describe("git.clone with options.sha", () => {
 
 	test("cleans up the target directory when SHA does not exist", async () => {
 		const target = path.join(tmpRoot, "clone-missing");
-		await expect(vcs.clone(upstreamUrl, target, { sha: "0".repeat(40) })).rejects.toThrow(/failed to (fetch|checkout) SHA/);
+		await expect(vcs.clone(upstreamUrl, target, { sha: "0".repeat(40) })).rejects.toThrow(
+			/failed to (fetch|checkout) SHA/,
+		);
 		await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 

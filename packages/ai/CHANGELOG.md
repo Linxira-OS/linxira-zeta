@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-- No user-visible changes.
-
 ## [1.5.43] - 2026-12-26
 
 - No user-visible changes.
@@ -107,6 +105,10 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.43] - 2026-12-26
+
+- No user-visible changes.
 
 ## [1.5.42] - 2026-12-26
 
