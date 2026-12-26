@@ -152,8 +152,6 @@ function sameComposerState(a: ComposerState, b: ComposerState): boolean {
 
 /** Status facts the app slots into the native composer (Tern draws them in the bar). */
 export interface ComposerSlots {
-	/** The context meter above the field. */
-	readonly context?: JSXNode;
 	/** Attachment chips above the field. */
 	readonly chips?: JSXNode;
 	readonly model?: JSXNode;
@@ -163,8 +161,6 @@ export interface ComposerSlots {
 	readonly extras?: JSXNode;
 	readonly usage?: JSXNode;
 	readonly dictation?: JSXNode;
-	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache). */
-	readonly info?: JSXNode;
 }
 
 /** A styled range over the draft (an extension's decoration). */
@@ -2831,7 +2827,6 @@ export class Composer {
 					else logger.debug("Unhandled composer action", { action: act, key: event.key });
 				}}
 			>
-				{() => this.#slots().context}
 				{viewingHeader}
 				{addressPart}
 				{() => this.#slots().chips}
@@ -2847,7 +2842,6 @@ export class Composer {
 					{() => this.#slots().dictation}
 					{submitControl}
 				</row>
-				{() => this.#slots().info}
 				{popup}
 			</col>
 		);

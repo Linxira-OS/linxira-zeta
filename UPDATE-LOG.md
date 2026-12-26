@@ -2,6 +2,11 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.42
+
+- 输入框背景：status band / Claude Code / Pi / borderless / top-rule 形状的 prompt 行统一铺主题 `selectedBg` 灰底，`field`/`rail` 同步；输入位置不再和终端背景混在一起。
+- 删除首屏独立的 context gauge（`1% / 1M`）与输入框上方的 composer 上下文条；首屏改用和正常会话同一个可配置 status band，不再有硬编码的 token 读数或布局跳变。下方重复遥测行（回合耗时、会话 token、缓存命中率）也一并删除；状态栏保留可配置的 context / cost / elapsed 段。
+
 ### Zeta 1.5.41
 
 - Team/Vibe 退出确定性：失败过的 worker teardown 不再因为后续 compaction 切段而丢失；pending exit 与 worker 以 owner id + canonical conversation id 为锚，失败退出后仍冲刷 deferred segment，重进 Team 重试并保留 tombstone；`/team off` 只写一条 `mode_change: none`。

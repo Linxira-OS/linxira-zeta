@@ -1,7 +1,7 @@
 /**
  * The status line's facts in the native composer, against the `composer/surface`
- * corpus (default preset over the capture's session): the context meter, the
- * extras bar, the usage text and the model chip's label, wherever a stage shows them.
+ * corpus (default preset over the capture's session): the extras bar, the
+ * usage text and the model chip's label, wherever a stage shows them.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -159,7 +159,6 @@ describe.skipIf(files.length === 0)(`${SCREEN} status facts`, () => {
 					const native = stageNative(corpusCase, index) as NativeNode | null;
 					if (!native) return;
 					const expected: [string, NativeNode | undefined, unknown][] = [
-						["context", find(native, n => n.k === "meter" && n.key === "context"), describeNode(slots.context)],
 						["extras", find(native, n => n.k === "status" && n.key === "extras"), describeNode(slots.extras)],
 						["usage", find(native, n => n.k === "text" && n.key === "usage"), describeNode(slots.usage)],
 					];

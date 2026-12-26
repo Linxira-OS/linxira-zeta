@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Changed
+
+- The composer's prompt field paints the theme's `selectedBg` in the status-band, Claude Code, Pi, borderless, and top-rule shapes; the filled `field` and `rail` shapes use the same gray. The rounded box keeps its framed surface. The input no longer blends into an arbitrary terminal background.
+
+### Removed
+
+- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
+
 ## [1.5.41] - 2026-12-25
 
 ### Added

@@ -47,6 +47,16 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `fix/omp-marketplace-sha` | fix | OMP exact-commit marketplace pinning；worktree `temp/omp-marketplace-sha` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/omp-relay-origin` | fix | Browser relay registered-extension admission；worktree `temp/omp-relay-origin` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/omp-lsp-rename-stale` | fix | LSP rename stale-line guard；worktree `temp/omp-lsp-rename-stale` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/omp-models-config-partial` | fix | models.yml per-provider validation；worktree `temp/omp-models-config-partial` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/omp-compaction-errorid` | fix | Compaction summarization errorId；worktree `temp/omp-compaction-errorid` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/deepseek-search-limit` | fix | DeepSeek search query limit 128→10000；worktree `temp/deepseek-search-limit` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/tui-sidebar-hosted` | fix | Hosted TUI sidebar close/reopen；worktree `temp/tui-sidebar-hosted` | parent | 2026-12-26 | 合入 main 后删 |
+| `fix/chat-column-ci` | fix | Chat column CI fix；worktree `temp/chat-column-fix` | parent | 2026-12-25 | 合入 main 后删 |
+| `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
+| `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
 
 
 

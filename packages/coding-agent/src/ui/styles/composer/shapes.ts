@@ -282,6 +282,7 @@ const band: ComposerShape = {
 	statusAttachment: "top-band",
 	bottomBar: "none",
 	sideBorders: false,
+	filled: true,
 	gutterFor: (_theme, box) => `${box.bottomLeft}${box.horizontal} `,
 	multilineGutterFor: (_theme, box) => `${box.topLeft}${box.horizontal} `,
 	gutterContinuationFor: (_theme, box) => `${box.vertical}  `,
@@ -292,7 +293,7 @@ const band: ComposerShape = {
 		if (!status?.content) return "";
 		return status.width > cx.width ? truncate(status.content, cx.width) : status.content;
 	},
-	row: cx => [(cx.gutter ? cx.border(cx.gutter) : "") + cx.text + cx.pad],
+	row: cx => [cx.surface((cx.gutter ? cx.border(cx.gutter) : "") + cx.text + cx.pad)],
 };
 
 const promptGutter = (theme: Theme): string => `${theme.symbols.symbol("nav.cursor") || "❯"} `;
@@ -305,11 +306,12 @@ const claude: ComposerShape = {
 	statusAttachment: "top-rule-chip",
 	bottomBar: "left",
 	sideBorders: false,
+	filled: true,
 	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: paddingX => paddingX,
 	top: topRule,
-	row: cx => [cx.gutter + cx.text + cx.pad],
+	row: cx => [cx.surface(cx.gutter + cx.text + cx.pad)],
 	bottom: fullRule,
 };
 
@@ -320,10 +322,11 @@ const pi: ComposerShape = {
 	description: "Framed horizontal rules with status line at bottom",
 	bottomBar: "full",
 	sideBorders: false,
+	filled: true,
 	paddingX: 1,
 	sideWidth: paddingX => paddingX,
 	top: fullRule,
-	row: cx => [" ".repeat(cx.paddingX) + cx.gutter + cx.text + cx.pad],
+	row: cx => [cx.surface(" ".repeat(cx.paddingX) + cx.gutter + cx.text + cx.pad)],
 	bottom: fullRule,
 };
 
@@ -334,10 +337,11 @@ const borderless: ComposerShape = {
 	description: "Clean prompt glyph with status line at bottom, no box borders",
 	bottomBar: "full",
 	sideBorders: false,
+	filled: true,
 	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: () => 0,
-	row: cx => [cx.gutter + cx.text + cx.pad],
+	row: cx => [cx.surface(cx.gutter + cx.text + cx.pad)],
 };
 
 /** One rule above (status docked on it), a `❯` prompt. */
@@ -349,11 +353,12 @@ const rule: ComposerShape = {
 	bottomBar: "left",
 	bottomBarGap: true,
 	sideBorders: false,
+	filled: true,
 	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: paddingX => paddingX,
 	top: topRule,
-	row: cx => [cx.gutter + cx.text + cx.pad],
+	row: cx => [cx.surface(cx.gutter + cx.text + cx.pad)],
 };
 
 /** A filled field between accent caps. */

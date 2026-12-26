@@ -5,7 +5,7 @@
  * without a chart draw nothing; neither does a chart without room for
  * {@link CHART_MIN_ROWS} rows.
  *
- * Terminal look: `src/ui/styles/figures/figure.ts` (`omp.figure.chart`).
+ * Terminal look: `src/ui/styles/figures/figure.ts` (`zetacode.figure.chart`).
  */
 import { computed, effect, type JSXNode, type Reactive, read, untrack } from "@linxiraos/pi-tui";
 import { lexMarkdown, type Tokens } from "@linxiraos/pi-tui/text/markdown/lexer";
@@ -78,16 +78,17 @@ export function ChartFigure(
 	const term: ChartTerm = { inline: props.inline === true };
 	return () => {
 		const svg = source();
-		if (pending()) return props.inline ? <text key={props.nodeKey} role="omp.figure.chart.pending" /> : undefined;
+		if (pending())
+			return props.inline ? <text key={props.nodeKey} role="zetacode.figure.chart.pending" /> : undefined;
 		const state = raster.state();
 		if (typeof svg === "string" && state.status === "ready") {
 			return untrack(() => (
-				<RasterImage raster={state.raster} role="omp.figure.chart" nodeKey={props.nodeKey} term={term} />
+				<RasterImage raster={state.raster} role="zetacode.figure.chart" nodeKey={props.nodeKey} term={term} />
 			));
 		}
 		// The surrounding prose is still split even if this chart cannot draw.
 		return props.inline && read(props.source) !== undefined ? (
-			<col key={props.nodeKey} role="omp.figure.chart" />
+			<col key={props.nodeKey} role="zetacode.figure.chart" />
 		) : undefined;
 	};
 }

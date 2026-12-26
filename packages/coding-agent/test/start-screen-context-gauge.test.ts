@@ -23,12 +23,11 @@ const DARK_TRUECOLOR = {
 } as const;
 
 /**
- * The context gauge lives above the composer (first screen and status band);
- * the sidebar must not repeat it. Before this change the empty first screen had
- * no gauge at all (the rail is hidden there) and the regular screen showed it
- * twice (rail + composer band).
+ * The first screen shares the live composer's configurable status band; there
+ * is no separate hardwired 1%/1M gauge, and the sidebar does not repeat the
+ * context reading.
  */
-describe("context gauge placement", () => {
+describe("start-screen status band", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let session: AgentSession;
@@ -72,25 +71,22 @@ describe("context gauge placement", () => {
 		void mode.getUserInput();
 	}
 
-	it("draws the gauge directly above the first-screen composer", async () => {
+	it("uses the configurable status band on the first screen and draws no separate gauge", async () => {
 		await start();
-		await term.waitFor(screen => screen.some(row => row.includes("▱")));
+		await term.waitFor(
+			screen => screen.some(row => row.includes("0.0%")) && screen.some(row => row.includes("200K")),
+		);
 		const screen = term.screen();
-		const gaugeRow = screen.findIndex(row => row.includes("▱") && row.includes("0%"));
-		expect(gaugeRow).toBeGreaterThanOrEqual(0);
-		expect(screen[gaugeRow]).toContain("200K");
-		// The band's gauge is the composer's top line; the input band follows it.
-		// The placeholder is localized, so assert the composer's corner instead.
-		expect(screen[gaugeRow + 2]).toContain("╰─");
+		expect(screen.join("\n")).not.toContain("▱");
 	});
 
-	it("keeps the status-band reading after a turn and no second gauge in the sidebar", async () => {
+	it("keeps the same band after a turn and adds no second gauge", async () => {
 		await start();
 		mode.present(() => jsx("text", { text: "HELLO TURN" }));
 		await term.waitFor(screen => screen.some(row => row.includes("HELLO TURN")));
 		await term.settle();
 		const screen = term.screen();
-		// The composer's own band still reads the occupancy; the old rail gauge (▰/▱ cells) is gone.
+		// The composer's own band reads the occupancy; no separate cell gauge exists.
 		expect(screen.some(row => row.includes("0.0%"))).toBe(true);
 		expect(screen.some(row => row.includes("200K"))).toBe(true);
 		expect(screen.join("\n")).not.toContain("▱");

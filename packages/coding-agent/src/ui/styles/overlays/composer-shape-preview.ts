@@ -30,22 +30,6 @@ export interface PreviewStatus {
 /** Narrowest preview. */
 const MIN_WIDTH = 24;
 
-/** The SGR pair `styled` wraps around a marker. */
-function sgrPair(styled: string): [string, string] {
-	const at = styled.indexOf("\u0000");
-	return [styled.slice(0, at), styled.slice(at + 1)];
-}
-
-/** The composer surface (its background and text color) over `text`, kept across the text's resets. */
-function surface(theme: Theme, text: string): string {
-	const [bg] = sgrPair(theme.bg("userMessageBg", "\u0000"));
-	const [fg] = sgrPair(theme.fgResolved("userMessageText", "\u0000"));
-	const body = text.replace(/\x1b\[(0|39|49)?m/g, reset =>
-		reset === "\x1b[39m" ? `${reset}${fg}` : reset === "\x1b[49m" ? `${reset}${bg}` : `${reset}${bg}${fg}`,
-	);
-	return `${bg}${fg}${body}\x1b[39m\x1b[49m`;
-}
-
 /**
  * The preview's chrome rows for shape `id` at `width` cells (at least 24),
  * without the `Preview:` heading; usable outside a paint (setup's preview).
@@ -63,7 +47,7 @@ export function composerShapePreviewRows(theme: Theme, id: string, width: number
 		theme,
 		border: text => theme.fg("borderAccent", text),
 		accent: text => theme.fg("accent", text),
-		surface: text => surface(theme, text),
+		surface: text => theme.bgFill("selectedBg", text),
 		box: theme.symbols.box,
 		...(content ? { status: content } : {}),
 	};

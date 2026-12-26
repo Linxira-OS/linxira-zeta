@@ -48,11 +48,6 @@ export type ComposerTerm = {
 	readonly imeSafeCursor?: boolean;
 };
 
-/** Background and text color over `text`, reopened after the resets inside it. */
-function surface(cx: PaintContext, text: string): string {
-	return cx.theme.bgFill("userMessageBg", text);
-}
-
 /** Dim a row, reopening faint after every reset that ends it. */
 function faint(row: string): string {
 	return `\x1b[2m${row.replace(/\x1b\[(?:0|22)?m/g, reset => `${reset}\x1b[2m`)}\x1b[22m`;
@@ -99,7 +94,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 			return term.borderFaint ? `\x1b[2m${drawn}\x1b[22m` : drawn;
 		},
 		accent: text => theme.fg("accent", text),
-		surface: text => surface(cx, text),
+		surface: text => cx.theme.bgFill("selectedBg", text),
 		box,
 		...(status ? { status } : {}),
 	};
@@ -160,11 +155,6 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	}
 	const bottom = shape.bottom?.(chrome);
 	if (bottom !== undefined) rows.push(bottom);
-
-	// The telemetry info row sits under the shape, outside its chrome: text
-	// only, never a hit target and never the field's caret.
-	const info = node.children().find(child => child.key() === "info");
-	if (info) rows.push(...cx.paint(info, cx.width).rows);
 
 	// The popup covers the transcript above the composer rather than taking room from it.
 	const popup = node.children().find(child => {

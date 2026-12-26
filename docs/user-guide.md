@@ -281,9 +281,6 @@ Interactive TUI displays:
   repository (or with Git integration disabled), and the sidebar needs at least
   100 terminal columns; narrower terminals hide it automatically and
   scrolled-back history never contains sidebar text.
-- **Composer info row**: a dim telemetry line under the input shows the current
-  turn's elapsed time, session tokens, prompt-cache hit rate, and (when enabled)
-  live generation tok/s.
 - **Transcript actions**: click a tool card header to expand or collapse it; a
   finished assistant answer ends in one footer row with a **Copy** icon at its
   left, the turn's tokens/cost/time in the middle, and a **Fork** icon at its

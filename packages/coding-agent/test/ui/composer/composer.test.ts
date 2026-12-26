@@ -316,6 +316,18 @@ describe("extension hooks", () => {
 		expect(rows.find(row => row.includes("one"))?.startsWith("╭─")).toBe(true);
 		expect(rows.find(row => row.includes("two"))?.startsWith("│")).toBe(true);
 	});
+	test("filled composer shapes paint the selected background", () => {
+		const theme = loadThemeSync("dark");
+		const styled = theme.bgFill("selectedBg", "one");
+		const bg = styled.slice(0, styled.indexOf("one"));
+		for (const shape of ["band", "claude", "pi", "borderless", "rule", "field", "rail"]) {
+			const { composer } = make({ shape, text: "one" });
+			const row = paintNode(corpusEnvironment("dark"), composer.node, 40).rows.find(candidate =>
+				candidate.includes("one"),
+			);
+			expect(row ?? "").toContain(bg);
+		}
+	});
 });
 
 describe("undo", () => {

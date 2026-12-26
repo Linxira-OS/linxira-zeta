@@ -1,15 +1,14 @@
 /**
  * The active branch's compaction count rides the context window: `context_pct`
  * formats `25.0%/1M ×2`, the canonical `context_total` keeps `1M ×2` when no
- * percentage segment is configured, and the terminal gauge and native composer
- * meter put the mark after the window label.
+ * percentage segment is configured, and the terminal gauge puts the mark after
+ * the window label.
  */
 import { describe, expect, test } from "bun:test";
-import { createRoot, isUiNode, signal } from "@linxiraos/pi-tui";
+import { createRoot } from "@linxiraos/pi-tui";
 import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import type { TspSpan } from "@linxiraos/pi-wire";
-import { composerFacts } from "../../../src/ui/status/composer-facts";
 import type { StatusContext, StatusFacts, StatusLineSettings } from "../../../src/ui/status/facts";
 import { compactionMark, formatContextUsage } from "../../../src/ui/status/format";
 import { effectiveStatusSettings, segmentView } from "../../../src/ui/status/segments";
@@ -82,46 +81,6 @@ describe("context_total segment", () => {
 		};
 		expect(segmentText("context_pct", facts, settings)).toBe("25.0%/1M ×2");
 		expect(segmentText("context_total", facts, settings)).toBe("1M");
-	});
-});
-
-describe("native composer meter", () => {
-	function meter(context: StatusContext): Record<string, unknown> {
-		return createRoot(dispose => {
-			try {
-				const slots = composerFacts({
-					settings: () => ({ preset: "custom", leftSegments: ["context_total"], rightSegments: [] }),
-					facts: signal(statusFacts({ context })),
-					click: action => ({ click: action }),
-				});
-				if (!isUiNode(slots.context)) throw new Error("Expected the composer context meter");
-				return slots.context.props() as Record<string, unknown>;
-			} finally {
-				dispose();
-			}
-		});
-	}
-
-	test("sends a dim ×N after the window total and names the count on hover", () => {
-		const props = meter(context({ compactions: 2 }));
-		expect(props.label).toBe("25%");
-		expect(props.total).toEqual([{ t: "1M" }, { t: " ×2", s: "dim" }]);
-		expect(props.title).toBe("Context 25% used\n250K of 1M tokens\nCompacted 2 times");
-	});
-
-	test("sends the plain percentage and window and no hover line at zero", () => {
-		const props = meter(context());
-		expect(props.label).toBe("25%");
-		expect(props.total).toBe("1M");
-		expect(String(props.title)).not.toContain("Compacted");
-	});
-
-	test("puts the mark on the window when the percentage is unknown", () => {
-		const props = meter(context({ percent: null, compactions: 2 }));
-		expect(props.label).toBeUndefined();
-		expect(props.total).toEqual([{ t: "1M" }, { t: " ×2", s: "dim" }]);
-		expect(props.title).toBe("Context usage unknown\n250K of 1M tokens\nCompacted 2 times");
-		expect(meter(context({ percent: null })).total).toBe("1M");
 	});
 });
 
