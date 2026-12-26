@@ -9,7 +9,7 @@ the P1 React renderer in a system WebView. See
 [ADR-0160](../../document/adr/0160-terminal-native-go-ui.md). MyGo upstream
 gaps are tracked in [document/mygo-upstream-gaps.md](../../document/mygo-upstream-gaps.md).
 
-Current MyGo upstream pin: `v1.0.0-beta.15` (Go module
+Current MyGo upstream pin: `v1.0.0-beta.16` (Go module
 `github.com/egoist/mygo` in `go.mod`/`go.sum`). Before a
 `zeta-terminal-vX.Y.Z` tag, run `bun scripts/check-mygo-pin.ts --online` from
 the repository root (REQ-245): for a newer compatible release, bump
@@ -158,7 +158,7 @@ missing. Pass `--skip-installer` to stage and write only the zip for a
 non-publishing packaged smoke on a host without NSIS; no installer is produced
 and no installer is claimed. Pure packages never invoke NSIS.
 
-Packages bundle the pinned MyGo `v1.0.0-beta.15` `libghostty-vt` native library
+Packages bundle the pinned MyGo `v1.0.0-beta.16` `libghostty-vt` native library
 beside the host executable (`ghostty-vt.dll` on Windows, `libghostty-vt.so` on
 Linux; x64 and arm64) so terminal blocks load it locally and never download it
 at runtime. The mapping and SHA-256 hashes come from MyGo's
