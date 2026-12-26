@@ -369,7 +369,10 @@ subscribeStateInvalidation(() => {
 	}
 });
 /** Per-start-key coalescing promise, mirroring web-ui's `globalThis.__piStartLocks`. */
-const startLocks = new Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>>();
+const startLocks = new Map<
+	string,
+	Promise<{ session: AgentSessionWrapper; realSessionId: string; started: boolean }>
+>();
 /**
  * Pending extension UI dialogs, keyed by request id → owning session id.
  *
@@ -1959,14 +1962,15 @@ export async function startRpcSession(
 	agentProfile?: AgentProfileOptions,
 	startupModel?: { provider: string; modelId: string },
 	options: { enableDevPlugins?: boolean } = {},
-): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
+): Promise<{ session: AgentSessionWrapper; realSessionId: string; started: boolean }> {
 	const startKey = await canonicalizeSessionStartKey(key, sessionFile);
 	const liveAtStart = sessions.get(startKey);
 	if (liveAtStart?.isAlive()) {
-		return { session: liveAtStart, realSessionId: liveAtStart.realSessionId || startKey };
+		return { session: liveAtStart, realSessionId: liveAtStart.realSessionId || startKey, started: false };
 	}
 	const existingLock = startLocks.get(startKey);
-	if (existingLock) return existingLock;
+	// A caller that joined another start never owns the resulting wrapper.
+	if (existingLock) return { ...(await existingLock), started: false };
 
 	const start = (async () => {
 		if (
@@ -2005,7 +2009,7 @@ export async function startRpcSession(
 			const existing = sessions.get(realSessionId);
 			if (existing?.isAlive()) {
 				await manager.close();
-				return { session: existing, realSessionId: existing.realSessionId || realSessionId };
+				return { session: existing, realSessionId: existing.realSessionId || realSessionId, started: false };
 			}
 
 			// Hold this process's ownership lease from before AgentSession creation
@@ -2054,7 +2058,7 @@ export async function startRpcSession(
 			if (raced?.isAlive()) {
 				await session.dispose().catch(() => undefined);
 				manager.releaseOwnershipClaim();
-				return { session: raced, realSessionId: raced.realSessionId || realSessionId };
+				return { session: raced, realSessionId: raced.realSessionId || realSessionId, started: false };
 			}
 			if (
 				startupModel !== undefined &&
@@ -2090,7 +2094,7 @@ export async function startRpcSession(
 				}
 			}
 			wrapper.updateRunningState();
-			return { session: wrapper, realSessionId };
+			return { session: wrapper, realSessionId, started: true };
 		} catch (error) {
 			if (!wrapperRegistered) {
 				try {

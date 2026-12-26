@@ -205,6 +205,7 @@ import {
 	handleSkillsUpdate,
 } from "./web-gateway/skills";
 import { handleDeleteTab, handleListTabs, handleOpenTab, handlePatchTabs } from "./web-gateway/tabs";
+import { handleSessionAsk } from "./web-gateway/session-ask";
 import {
 	handleLiveSessionsGet,
 	handleLocalHandoffCancel,
@@ -659,6 +660,15 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (terminateTarget) {
 		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 		return handleSessionTerminate(terminateTarget[0]!);
+	}
+
+	if (pathname === "/api/sessions/ask") {
+		// Closed/past sessions are asked through the serve that owns the shared
+		// transcript store. The asker-side tool obtains the per-message decision;
+		// this route only executes an already-approved local request.
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleSessionAsk(req);
 	}
 
 	if (SESSION_LIST_RE.test(pathname)) {

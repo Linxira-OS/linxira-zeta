@@ -49,6 +49,10 @@ The **Remember across sessions** toggle above these answers decides where a gran
 - Grant answers appear only on prompts the mode raised. Prompts forced by a tool policy, an `override` (bash critical commands), a `tools.approval.<tool>: prompt` rule, or a pending provider safety check keep plain Approve/Deny and record nothing.
 - `/forget-approvals` clears the database and every conversation's session grants for the active agent directory. Deleting rows (`DELETE FROM grants`) or the file works too; every check reads the database fresh, so no restart is needed.
 
+### Cross-session asks
+
+`ask_session` is its own per-message gate, independent of `tools.approvalMode` and `always-ask-cached` grants. Its tool declaration is `allow` at the `exec` tier so `yolo` cannot forward a message silently, and `execute` asks **Deny / Allow once / Always allow** with the origin session/workspace, the destination repository or session, and the shared text. **Always allow** writes an `exec` grant keyed by that repository (or exact session id) to `approval-cache.db`; later asks from any session skip the prompt only for that key. A session with no interactive UI is refused. `tools.restrictedFolders` still adds its own approval first, and `tools.approval.ask_session: deny` remains authoritative. See [`ask_session`](tools/ask-session.md).
+
 ## Restricted folders
 
 `tools.restrictedFolders` lists folders where every action needs an explicit approval, whatever the approval mode (`yolo` and `--auto-approve` included) and whatever was remembered:
