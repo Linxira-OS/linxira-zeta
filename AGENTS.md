@@ -12,6 +12,14 @@
   `zetacode serve`/host，多标签页与运行状态共享后端）。
 - 这是用户口语的固定指代，不改变 §2 的产品名与架构定义；遇到这两个说法按上述模式理解。
 
+## 0.1 运行模式（两条轴）
+
+- **会话执行模式**（`ModeId`）：默认 Coding（无 mode）/ **Plan**（`/plan`；`/plan-ultra` 是 Ultra Plan）/ **Goal**（计划批准后自动进入，或 `/goal`）/ **Vibe**（`/vibe`，director）/ **Team**（`/team`，项目 main + Vibe workers）。
+- **工作区角色**（不是 `ModeId`）：Coding Agent（项目 cwd）/ **Personal Harness**（`~/.zeta/workspace`，`AGENTS.md` + `PERSONA.md` + memory，IM/chat box/role-play 表面）/ Team（项目 main）。
+- Plan 批准后进入 Goal；Ultra Plan 是 Plan 的深度工作流，不是独立模式。
+- Personal Harness 的 chat/role-play/IM 都是该工作区的表面，不新增模式、不新增存储。
+- 细节：`docs/agent-modes.md`、`docs/plan-approval.md`、`docs/vibe-mode.md`。
+
 ## 1. 方向与上游
 
 Zeta 的运行时源自 OMP 的 19.3.0 分叉；终端呈现层是 Wave Terminal 下游，并以
