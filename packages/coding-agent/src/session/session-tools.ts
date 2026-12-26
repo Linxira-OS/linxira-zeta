@@ -2229,19 +2229,34 @@ export class SessionTools {
 	 * before-model-call hook (mid-turn) and turn preparation (a reply that
 	 * ended the previous turn). Idempotent; a failed rebuild keeps the core
 	 * phase so the next request retries instead of pairing a full prompt with
-	 * a core roster.
+	 * a core roster. Deferred MCP discovery can call this before the first
+	 * reply: once MCP tools or server instructions arrive, the first request
+	 * must carry the full prompt so later requests keep the same provider
+	 * prompt cache prefix.
 	 */
-	#escalateProgressivePrompt(signal?: AbortSignal): Promise<void> {
+	#escalateProgressivePrompt(signal?: AbortSignal, allowBeforeFirstReply = false): Promise<void> {
 		const inFlight = this.#progressiveEscalation;
 		if (inFlight) return inFlight;
 		const progressive = this.#progressivePrompt;
-		if (this.#promptPhase !== "core" || !progressive || this.#latestReply() === undefined) {
+		if (
+			this.#promptPhase !== "core" ||
+			!progressive ||
+			(!allowBeforeFirstReply && this.#latestReply() === undefined)
+		) {
 			return Promise.resolve();
 		}
 		const escalation = (async () => {
+			let fullToolNames = [...progressive.fullToolNames];
+			if (allowBeforeFirstReply) {
+				// Deferred MCP tools arrived after the progressive roster snapshot;
+				// keep them active when restoring the full selection.
+				fullToolNames = [
+					...new Set([...fullToolNames, ...this.getEnabledToolNames().filter(name => isMCPToolName(name))]),
+				];
+			}
 			this.#promptPhase = "full";
 			try {
-				await this.applyActiveToolsByName([...progressive.fullToolNames], true, signal);
+				await this.applyActiveToolsByName(fullToolNames, true, signal);
 			} catch (error) {
 				this.#promptPhase = "core";
 				throw error;
@@ -3647,6 +3662,20 @@ export class SessionTools {
 		} catch (error) {
 			restorePreviousMcpTools();
 			throw error;
+		}
+		if (
+			!this.#host.isDisposed() &&
+			this.#promptPhase === "core" &&
+			this.#progressivePrompt &&
+			(reconciledTools.some(tool => isMCPToolName(tool.name)) || (this.#getMcpServerInstructions?.()?.size ?? 0) > 0)
+		) {
+			try {
+				await this.#escalateProgressivePrompt(undefined, true);
+			} catch (error) {
+				logger.debug("Progressive prompt escalation after MCP discovery failed; the core prompt stays", {
+					error: String(error),
+				});
+			}
 		}
 	}
 

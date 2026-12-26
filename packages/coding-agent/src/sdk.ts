@@ -5423,13 +5423,18 @@ async function createAgentSessionScoped(
 		// core prompt and only the core tools on its first request. A resumed
 		// transcript or a prefix-bound model renders the full prompt from the
 		// first request: the provider may bind signed thinking to that prefix,
-		// and a resumed transcript was already sent the full prompt.
+		// and a resumed transcript was already sent the full prompt. Dialogs-only
+		// hosts (`executionHost: "hosted"`, such as RPC UI) and explicit rosters
+		// (`toolNames`) keep the full prompt so protocol/UI tools such as `ask`
+		// stay available from the first request.
 		const progressiveCoreNames: ReadonlySet<string> = new Set<string>(
 			cfgPromptProgressive.get(settings) &&
 				options.hasUI === true &&
 				agentKind === "main" &&
 				!hasExistingSession &&
 				!restrictToolNames &&
+				options.toolNames === undefined &&
+				executionHost !== "hosted" &&
 				initialMcpManagerToolNames.size === 0 &&
 				model?.thinking?.prefixBinding !== true
 				? DEFAULT_SYSTEM_PROMPT_TOOL_NAMES.filter(name => initialToolNames.includes(name))
