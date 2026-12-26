@@ -2363,7 +2363,7 @@ describe("ModelRegistry", () => {
 			expect(nonexistent.getError()).toBeUndefined();
 		});
 
-		test("invalid models config exposes schema errors instead of silently dropping providers", () => {
+		test("invalid provider is skipped with a warning while other providers load", () => {
 			writeRawModelsJson({
 				myprovider: {
 					baseUrl: "http://localhost:8000/v1",
@@ -2382,15 +2382,57 @@ describe("ModelRegistry", () => {
 						},
 					],
 				},
+				goodprovider: {
+					baseUrl: "http://localhost:9000/v1",
+					api: "openai-completions",
+					auth: "none",
+					models: [{ id: "good-model", api: "openai-completions" }],
+				},
 			});
 
 			const invalid = new ModelRegistry(authStorage, modelsJsonPath);
-			const error = invalid.getError();
 
-			expect(error?.message).toContain("Failed to load config file models, Schema error");
-			expect(error?.message).toContain("providers.myprovider.compat.thinkingFormat");
-			expect(error?.message).toContain("deepseek");
+			expect(invalid.getError()).toBeUndefined();
 			expect(invalid.find("myprovider", "my-model")).toBeUndefined();
+			expect(invalid.find("goodprovider", "good-model")).toBeDefined();
+			const warnings = invalid.drainConfigWarnings().filter(warning => warning.includes('Provider "myprovider"'));
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain("providers.myprovider.compat.thinkingFormat");
+		});
+
+		test("one invalid provider no longer discards every valid provider", () => {
+			// The broken provider passes the file schema and fails provider-level
+			// validation (models without baseUrl). The old whole-file drop removed
+			// both valid providers from the registry and surfaced an error instead.
+			writeRawModelsJson({
+				alpha: {
+					baseUrl: "http://localhost:8001/v1",
+					api: "openai-completions",
+					auth: "none",
+					models: [{ id: "alpha-model", api: "openai-completions" }],
+				},
+				broken: {
+					api: "openai-completions",
+					auth: "none",
+					models: [{ id: "broken-model", api: "openai-completions" }],
+				},
+				beta: {
+					baseUrl: "http://localhost:8002/v1",
+					api: "openai-completions",
+					auth: "none",
+					models: [{ id: "beta-model", api: "openai-completions" }],
+				},
+			});
+
+			const registry = new ModelRegistry(authStorage, modelsJsonPath);
+
+			expect(registry.getError()).toBeUndefined();
+			expect(registry.find("alpha", "alpha-model")).toBeDefined();
+			expect(registry.find("beta", "beta-model")).toBeDefined();
+			expect(registry.find("broken", "broken-model")).toBeUndefined();
+			const warnings = registry.drainConfigWarnings().filter(warning => warning.includes('Provider "broken"'));
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain("baseUrl");
 		});
 
 		test("model override can change cost fields partially without dropping long-context pricing", () => {
