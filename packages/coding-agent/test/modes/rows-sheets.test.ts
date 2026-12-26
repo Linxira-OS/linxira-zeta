@@ -53,7 +53,9 @@ describe("sheets in terminal rows", () => {
 			await term.waitFor(screen => screen.some(row => row.includes("Parity overlay")));
 
 			const screen = term.screen().map(row => row.trimEnd());
-			expect(screen.slice(0, 5)).toEqual(["", "", "", "", ""]);
+			// Centered on the empty screen: the shared close row above the view's two rows.
+			expect(screen.slice(0, 4)).toEqual(["", "", "", ""]);
+			expect(screen[4]).toContain("✕");
 			expect(screen.slice(5)).toEqual(["Parity overlay", "Escape closes it"]);
 		}));
 

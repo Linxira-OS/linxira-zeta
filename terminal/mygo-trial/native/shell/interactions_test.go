@@ -264,7 +264,8 @@ func TestShellTabDragReorders(t *testing.T) {
 	app.Snapshot.Set(snap)
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "One"}, {ID: "tab-2", Name: "Two"}, {ID: "tab-3", Name: "Three"}})
 	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
-	tt := ui.NewTester(app.View, 1000, 600)
+	// Wide enough that the three tabs never overflow under the + button on Linux font metrics.
+	tt := ui.NewTester(app.View, 1400, 600)
 	one, ok1 := tt.Find("One")
 	three, ok3 := tt.Find("Three")
 	if !ok1 || !ok3 {

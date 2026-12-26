@@ -5430,7 +5430,7 @@ async function createAgentSessionScoped(
 				agentKind === "main" &&
 				!hasExistingSession &&
 				!restrictToolNames &&
-				initialMcpManagerToolNames.length === 0 &&
+				initialMcpManagerToolNames.size === 0 &&
 				model?.thinking?.prefixBinding !== true
 				? DEFAULT_SYSTEM_PROMPT_TOOL_NAMES.filter(name => initialToolNames.includes(name))
 				: [],

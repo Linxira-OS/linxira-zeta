@@ -172,10 +172,16 @@ describe("the Agent Hub's transcript viewer in Tern", () => {
 			["edit-turn", "Reply with a greeting.", PROMPT_AT],
 		]);
 
-		// The reply footer is the action pair only; metrics live on the status line.
+		// The reply footer is Copy, the turn metrics text, Retry, Rewind and Fork.
 		const usageRow = ui.node("row", "turn-usage");
 		expect(usageRow.p.title).toBeUndefined();
-		expect(usageRow.c.map(id => ui.get(id).p.role)).toEqual(["zeta.turn.copy", "zeta.turn.fork"]);
+		expect(usageRow.c.map(id => ui.get(id).p.role)).toEqual([
+			"zeta.turn.copy",
+			undefined,
+			"zeta.turn.retry",
+			"zeta.turn.rewind",
+			"zeta.turn.fork",
+		]);
 		const copy = ui.get(usageRow.c[0]!);
 		expect(copy.p.role).toBe("zeta.turn.copy");
 		ui.send({ ev: "action", sf: ui.sf, id: copy.id, act: "copy-answer" });
