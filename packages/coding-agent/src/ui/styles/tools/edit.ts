@@ -28,7 +28,7 @@ import { defineToolLook, toolProps } from "./look";
 const COLLAPSED_HUNKS = 8;
 /** Diff rows a collapsed result keeps. */
 const COLLAPSED_LINES = 40;
-/** Rows of a streamed preview's tail while collapsed. */
+/** Rows of a streamed preview's head while collapsed. */
 const STREAM_ROWS = 12;
 /** Replacement-text lines a call previews, and the cells each keeps. */
 const TEXT_LINES = 6;
@@ -219,27 +219,26 @@ function streamLineRows(line: string, inner: number): number {
 }
 
 /** A streamed diff's newest lines within `budget` rows (at least one line), and whether earlier ones were cut. */
-function streamTail(diff: string, inner: number, budget: number): { text: string; hidden: boolean } {
+function streamHead(diff: string, inner: number, budget: number): { text: string; hidden: boolean } {
 	const lines = diff.replace(/\n+$/, "").split("\n");
 	if (lines.length === 1 && lines[0] === "") return { text: "", hidden: false };
-	let start = lines.length;
+	let end = 0;
 	let rows = 0;
-	while (start > 0) {
-		const needed = streamLineRows(lines[start - 1]!, inner);
+	while (end < lines.length) {
+		const needed = streamLineRows(lines[end]!, inner);
 		if (rows > 0 && rows + needed > Math.max(1, budget)) break;
 		rows += needed;
-		start--;
+		end++;
 	}
-	return { text: lines.slice(start).join("\n"), hidden: start > 0 };
+	return { text: lines.slice(0, end).join("\n"), hidden: end < lines.length };
 }
 
 function streamRows(theme: Theme, diff: string, path: string, expanded: boolean, inner: number): string[] {
 	if (!diff) return [];
 	const budget = expanded ? PREVIEW_WINDOW_ROWS : Math.min(STREAM_ROWS, PREVIEW_WINDOW_ROWS);
-	const tail = streamTail(diff, inner, budget);
-	const rows = ["", ""];
-	if (tail.hidden) rows.push(theme.fg("dim", "… (content above)"));
-	rows.push(...renderDiff(tail.text, { theme, path }));
+	const head = streamHead(diff, inner, budget);
+	const rows = ["", "", ...renderDiff(head.text, { theme, path })];
+	if (head.hidden) rows.push(theme.fg("dim", "… (content below)"));
 	return rows;
 }
 

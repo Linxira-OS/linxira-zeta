@@ -88,6 +88,8 @@ export class TranscriptReplica {
 			// The blocks carry the session's controls, as its own do; here they act on nothing.
 			onAssistantAction: () => {},
 			messages: { ...host.messages, expanded: this.expanded, onUserAction: () => {} },
+			// A replica lays its blocks out itself: a folded range has no header page to open here.
+			turnFolds: false,
 		});
 		// Blocks the replay mounts for an entry before the entry's own.
 		let head: TranscriptBlock[] = [];

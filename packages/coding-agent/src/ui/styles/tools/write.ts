@@ -76,13 +76,13 @@ function sourceRows(cx: PaintContext, source: UiNode, term: WriteTerm, expanded:
 	const rows: string[] = [];
 	if (term.call) {
 		if (total === 1 && lines[0] === "") return [];
-		const start = expanded ? 0 : Math.max(0, total - STREAM_ROWS);
-		// Highlight from the top so the shown tail keeps the file's lexical state.
-		const highlighted = codeLines(theme, text, lang ?? "text", term.streaming === true).slice(start);
-		if (start > 0) rows.push(theme.fg("dim", `… (${start} earlier line${start === 1 ? "" : "s"})`));
-		highlighted.forEach((line, i) =>
-			rows.push(...wrapGutterRow(theme, start + i + 1, gutter, replaceTabs(line), inner)),
-		);
+		const shownCount = expanded ? total : Math.min(total, STREAM_ROWS);
+		// Highlight from the top so the shown head keeps the file's lexical state.
+		const highlighted = codeLines(theme, text, lang ?? "text", term.streaming === true).slice(0, shownCount);
+		highlighted.forEach((line, i) => rows.push(...wrapGutterRow(theme, i + 1, gutter, replaceTabs(line), inner)));
+		const hidden = total - shownCount;
+		if (!expanded && hidden > 0)
+			rows.push(theme.fg("dim", `… ${hidden} more line${hidden === 1 ? "" : "s"} ${expandHint(theme)}`));
 		return rows;
 	}
 	const shown = expanded ? total : Math.min(total, PREVIEW_ROWS);

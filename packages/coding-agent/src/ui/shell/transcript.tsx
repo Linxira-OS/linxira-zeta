@@ -137,6 +137,10 @@ export class Transcript {
 	readonly #target = signal(this.#shown);
 	readonly #byNode = new WeakMap<UiNode, TranscriptBlock>();
 	readonly #holds = new WeakMap<UiNode, BlockHolds>();
+	/** Blocks folded out of the drawn transcript: kept mounted and listed, their rows hidden. */
+	readonly #stowed = new Set<TranscriptBlock>();
+	/** Bumped when {@link #stowed} changes, so {@link nodes} and {@link nativeNodes} recompute. */
+	readonly #stowRevision = signal(0);
 	/** Native wrappers of compact runs, keyed by the run's first member. */
 	#wrappers = new Map<UiNode, CompactRun>();
 	#host: TranscriptHost | undefined;
@@ -150,8 +154,14 @@ export class Transcript {
 	/** Blocks in order (reactive); while {@link stage}d, the staged ones. */
 	readonly blocks: Accessor<readonly TranscriptBlock[]> = () => this.#target().entries();
 
-	/** The blocks' nodes, as the terminal draws them (reactive). */
-	readonly nodes: Accessor<readonly UiNode[]> = this.#shown.nodes;
+	/** The blocks' nodes, as the terminal draws them (reactive; folded blocks are left out). */
+	readonly nodes: Accessor<readonly UiNode[]> = () => {
+		this.#stowRevision();
+		return this.#shown
+			.entries()
+			.filter(block => !this.#stowed.has(block))
+			.map(block => block.node);
+	};
 
 	get #blocks(): ViewList<TranscriptBlock> {
 		return this.#target.peek();
@@ -185,7 +195,11 @@ export class Transcript {
 		const previous = shown.filter(block => !block.head);
 		const retired = !options?.preserve && previous.some(block => this.#host?.retired(block.node) ?? false);
 		this.#shown.push(...head, ...built, ...(options?.preserve ? previous : []));
-		if (!options?.preserve) for (const block of previous) block.dispose();
+		if (!options?.preserve)
+			for (const block of previous) {
+				this.#forget(block);
+				block.dispose();
+			}
 		if (options?.history || retired) this.#host?.replayHistory();
 	}
 
@@ -194,6 +208,7 @@ export class Transcript {
 		const staged = this.#target.peek();
 		if (staged === this.#shown) return;
 		this.#target.set(this.#shown);
+		for (const block of staged.peek()) this.#forget(block);
 		staged.clear();
 	}
 
@@ -230,6 +245,7 @@ export class Transcript {
 	retain(keep: ReadonlySet<TranscriptBlock>): void {
 		// Asked before the removed blocks are disposed.
 		const retired = this.#blocks.peek().some(block => !keep.has(block) && this.retired(block));
+		for (const block of this.#blocks.peek()) if (!keep.has(block)) this.#forget(block);
 		this.#blocks.retain(block => keep.has(block));
 		if (retired) this.#host?.replayHistory({ preserveDock: true });
 	}
@@ -244,6 +260,36 @@ export class Transcript {
 	/** The block owning `node`, if any. */
 	blockOf(node: UiNode): TranscriptBlock | undefined {
 		return this.#byNode.get(node);
+	}
+
+	/**
+	 * Fold `block` out of the drawn transcript (or back in): it keeps its place in
+	 * {@link blocks} and stays mounted, but its rows are not drawn until shown again.
+	 * Scrollback must be replayed for rows already retired (the caller owns the batch).
+	 */
+	setStowed(block: TranscriptBlock, stowed: boolean): void {
+		if (this.#stowed.has(block) === stowed) return;
+		if (stowed) this.#stowed.add(block);
+		else this.#stowed.delete(block);
+		this.#stowRevision.set(this.#stowRevision.peek() + 1);
+	}
+
+	/** Whether `block` is folded out of the drawn transcript. */
+	stowed(block: TranscriptBlock): boolean {
+		return this.#stowed.has(block);
+	}
+
+	/** Show every folded block again (a rebuild starts over). */
+	clearStowed(): void {
+		if (this.#stowed.size === 0) return;
+		this.#stowed.clear();
+		this.#stowRevision.set(this.#stowRevision.peek() + 1);
+	}
+
+	/** Forget a disposed block's fold state. */
+	#forget(block: TranscriptBlock): void {
+		if (!this.#stowed.delete(block)) return;
+		this.#stowRevision.set(this.#stowRevision.peek() + 1);
 	}
 
 	/** Mark `block` final, once no {@link holdSettle} of its content is pending. */
@@ -280,6 +326,7 @@ export class Transcript {
 		const retired = this.retired(block);
 		// A shown block may go while a rebuild is staged (a notice, a displaced card).
 		const removed = this.#blocks.remove(block) || (this.staged && this.#shown.remove(block));
+		if (removed) this.#forget(block);
 		if (removed && retired) this.#host?.replayHistory();
 	}
 
@@ -296,7 +343,7 @@ export class Transcript {
 			.slice(index)
 			.some(entry => this.retired(entry));
 		if (retired && options?.replay === false) return false;
-		this.#blocks.truncate(index);
+		for (const removed of this.#blocks.truncate(index)) this.#forget(removed);
 		if (retired) this.#host?.replayHistory();
 		return true;
 	}
@@ -315,6 +362,7 @@ export class Transcript {
 	/** Remove every block; `history` also clears terminal scrollback (session switch, `/clear`). */
 	clear(options?: { history?: boolean }): void {
 		this.abort();
+		for (const block of this.#blocks.peek()) this.#forget(block);
 		this.#blocks.clear();
 		for (const run of this.#wrappers.values()) run.dispose();
 		this.#wrappers.clear();
@@ -336,6 +384,7 @@ export class Transcript {
 	 * last member.
 	 */
 	readonly nativeNodes: Accessor<readonly UiNode[]> = () => {
+		this.#stowRevision();
 		const out: UiNode[] = [];
 		const runs = new Map<UiNode, CompactRun>();
 		let run: TranscriptBlock[] = [];
@@ -345,6 +394,7 @@ export class Transcript {
 			run = [];
 		};
 		for (const block of this.#shown.entries()) {
+			if (this.#stowed.has(block)) continue;
 			if (block.compact()) run.push(block);
 			else {
 				flush();

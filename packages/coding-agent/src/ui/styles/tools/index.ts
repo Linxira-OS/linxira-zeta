@@ -2,6 +2,7 @@
 import "./block";
 import "./default";
 import "./legacy";
+import "./turn";
 import "./bash";
 import "./tool-command";
 import "./ask";

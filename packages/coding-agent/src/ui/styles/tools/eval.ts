@@ -243,8 +243,8 @@ function statusRows(theme: Theme, events: readonly EvalStatusEvent[], expanded: 
 	return rows;
 }
 
-/** Wrap rows at `width` and keep the last `limit` visual rows; the skipped count. */
-function visualTail(lines: readonly string[], limit: number, width: number): { rows: string[]; skipped: number } {
+/** Wrap rows at `width` and keep the first `limit` visual rows; the skipped count. */
+function visualHead(lines: readonly string[], limit: number, width: number): { rows: string[]; skipped: number } {
 	const rows: string[] = [];
 	for (const line of lines) {
 		const wrapped = wrap(line, Math.max(1, width));
@@ -252,12 +252,12 @@ function visualTail(lines: readonly string[], limit: number, width: number): { r
 	}
 	if (rows.length <= limit) return { rows, skipped: 0 };
 	return {
-		rows: rows.slice(rows.length - limit),
+		rows: rows.slice(0, limit),
 		skipped: rows.length - limit,
 	};
 }
 
-/** A cell's output rows (text in the output or error color, views as trees / Markdown), tail-capped while collapsed. */
+/** A cell's output rows (text in the output or error color, views as trees / Markdown), head-capped while collapsed. */
 function cellOutputRows(
 	theme: Theme,
 	cell: EvalTermCell,
@@ -290,8 +290,8 @@ function cellOutputRows(
 		}
 	} else for (const line of output.split("\n")) lines.push(style(line));
 	if (expanded) return { rows: lines, hidden: 0 };
-	const tail = visualTail(lines, previewLines, inner);
-	return { rows: tail.rows, hidden: tail.skipped };
+	const head = visualHead(lines, previewLines, inner);
+	return { rows: head.rows, hidden: head.skipped };
 }
 
 /** The spinner (or the still running glyph) in the accent color. */
@@ -443,7 +443,6 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 						total: cells.length,
 						...(cell.title !== undefined ? { title: cell.title } : {}),
 						status: cx.spinnerInterval === 0 ? "pending" : "running",
-						codeTail: true,
 						codeMaxLines: PREVIEW_WINDOW_ROWS,
 						expanded,
 					},
@@ -480,7 +479,6 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 						...(cell.status ? { status: cell.status } : {}),
 						...(cell.durationMs !== undefined ? { duration: cell.durationMs } : {}),
 						...(lines.length > 0 ? { output: lines.join("\n"), outputMaxLines: lines.length } : {}),
-						codeTail: true,
 						codeMaxLines: PREVIEW_WINDOW_ROWS,
 						expanded,
 					},
@@ -507,21 +505,19 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 		};
 	}
 	const styled = output.split("\n").map(line => theme.fg("toolOutput", line));
-	const tail = visualTail(["", ...styled], previewLines, width);
-	const rows: string[] = [];
-	if (tail.skipped > 0) {
+	const head = visualHead(styled, previewLines, width);
+	const rows: string[] = [...head.rows];
+	if (head.skipped > 0) {
 		rows.push(
-			"",
 			truncate(
 				theme.fg(
 					"dim",
-					`… (${tail.skipped} earlier lines, showing ${tail.rows.length} of ${tail.skipped + tail.rows.length}) (${expandKeyLabel(theme)} to expand)`,
+					`… (${head.skipped} more lines, showing ${head.rows.length} of ${head.skipped + head.rows.length}) (${expandKeyLabel(theme)} to expand)`,
 				),
 				width,
 			),
 		);
 	}
-	rows.push(...tail.rows);
 	for (const line of [...statusBlock, ...notes]) rows.push(truncate(line, width));
 	return { rows };
 }

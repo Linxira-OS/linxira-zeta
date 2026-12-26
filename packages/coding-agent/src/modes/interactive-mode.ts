@@ -4530,6 +4530,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		batch(() => {
 			this.transcriptBlocks = new WeakMap();
+			this.#presenter.resetTurnFolds();
 			this.#frame.welcomeBlock = undefined;
 			transcript.retain(live);
 			this.#headerBlocks = [];

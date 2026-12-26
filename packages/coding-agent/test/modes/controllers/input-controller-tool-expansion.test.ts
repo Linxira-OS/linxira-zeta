@@ -6,18 +6,34 @@ import { cfgDisplayToolActivity } from "@linxiraos/zeta/modes/settings";
 import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 
 describe("InputController tool output expansion", () => {
-	it("flips the reactive expansion flag", () => {
+	it("flips the reactive expansion flag and rebuilds committed history", () => {
 		const showStatus = vi.fn();
+		const replayHistory = vi.fn();
 		const ctx = {
 			toolOutputExpanded: false,
 			toolActivity: "detailed",
+			shell: { host: { replayHistory } },
 			showStatus,
 		} as unknown as InteractiveModeContext;
 
 		new InputController(ctx).toggleToolOutputExpansion();
 
 		expect(ctx.toolOutputExpanded).toBe(true);
+		expect(replayHistory).toHaveBeenCalledTimes(1);
 		expect(showStatus).toHaveBeenCalledWith("Tool output expansion: enabled");
+	});
+
+	it("does not rebuild history when the flag already has the value", () => {
+		const replayHistory = vi.fn();
+		const ctx = {
+			toolOutputExpanded: true,
+			toolActivity: "detailed",
+			shell: { host: { replayHistory } },
+			showStatus: vi.fn(),
+		} as unknown as InteractiveModeContext;
+
+		new InputController(ctx).setToolsExpanded(true);
+		expect(replayHistory).not.toHaveBeenCalled();
 	});
 
 	it("does not expand hidden tool activity and explains why", () => {

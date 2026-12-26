@@ -4179,9 +4179,12 @@ export class InputController {
 	}
 
 	setToolsExpanded(expanded: boolean): void {
-		// Every live block (and the `!`/`$` runs queued while the agent streams) follows the flag;
-		// blocks already committed to terminal history keep their committed presentation.
+		if (this.ctx.toolOutputExpanded === expanded) return;
+		// Every live block (and the `!`/`$` runs queued while the agent streams) follows the flag.
 		this.ctx.toolOutputExpanded = expanded;
+		// Rebuild terminal history so cards already retired into scrollback expand too: Ctrl+O is
+		// the one full-expansion gesture, and committed rows are otherwise immutable (#10177).
+		this.ctx.shell?.host?.replayHistory();
 	}
 
 	toggleThinkingBlockVisibility(): void {
