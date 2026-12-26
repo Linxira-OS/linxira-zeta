@@ -8,6 +8,7 @@ import {
 	PresentTool,
 	PRESENT_CSP,
 	PRESENT_MAX_HTML_CHARS,
+	presentCardTsp,
 	presentFilename,
 	validatePresentHtml,
 } from "@linxiraos/zeta/tools/present";
@@ -209,5 +210,18 @@ describe("present artifact writing", () => {
 		expect(written).toContain(PRESENT_CSP);
 		expect(written).toContain("<h1>Report</h1>");
 		expect(result.content[0]?.type === "text" ? result.content[0].text : "").toContain("local://status-report.html");
+		expect(card!.reportPath).toBe("/api/sessions/session-1/artifacts/status-report.html?format=report");
+
+		// A host that knows its gateway origin gets the sandboxed report pane;
+		// without one the card stays a Markdown summary.
+		const tsp = presentCardTsp(card!, "http://127.0.0.1:4399");
+		expect(tsp.children).toMatchObject([
+			{
+				kind: "web",
+				props: { url: "http://127.0.0.1:4399/api/sessions/session-1/artifacts/status-report.html?format=report" },
+			},
+			{ kind: "md" },
+		]);
+		expect((presentCardTsp(card!).children as unknown[]).length).toBe(1);
 	});
 });

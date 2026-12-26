@@ -26,6 +26,15 @@ import { withSessionArtifactMutation } from "./artifact-mutations";
 const MAX_ARTIFACT_BYTES = 28 * 1024 * 1024;
 
 /**
+ * CSP for the `?format=report` document view: the same policy the DOCX preview
+ * uses. Inline styles and `data:` images are the report contract; scripts,
+ * remote resources, forms, and any frame parent other than the host are
+ * blocked.
+ */
+export const ARTIFACT_REPORT_CSP =
+	"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/**
  * What a `local://` artifact is, from its name alone: Zeta writes these files
  * itself, so the suffix and the producer's own stem are the only signals (no
  * sidecar metadata exists). Order matters — the stem checks come first because
@@ -190,8 +199,37 @@ async function deleteArtifact(sessionId: string, encodedName: string): Promise<R
 	return new Response(null, { status: 204 });
 }
 
-/** `GET /api/sessions/:id/artifacts/:name` */
-export async function handleReadArtifact(sessionId: string, encodedName: string): Promise<Response> {
+/**
+ * Response headers for one artifact read. `format === "report"` serves an HTML
+ * artifact as a document with {@link ARTIFACT_REPORT_CSP}; `null` means the
+ * artifact is not a report view (non-HTML), which the caller answers with 415.
+ * Every other format keeps the raw-bytes download.
+ */
+export function artifactReadHeaders(name: string, format?: string | null, byteLength?: number): Headers | null {
+	if (format === "report") {
+		if (!name.toLowerCase().endsWith(".html")) return null;
+		return new Headers({
+			"content-type": "text/html; charset=utf-8",
+			"cache-control": "no-store",
+			"content-security-policy": ARTIFACT_REPORT_CSP,
+			"referrer-policy": "no-referrer",
+			"x-content-type-options": "nosniff",
+			...(byteLength === undefined ? {} : { "content-length": String(byteLength) }),
+		});
+	}
+	return new Headers({
+		"content-type": "application/octet-stream",
+		"cache-control": "no-store",
+		...(byteLength === undefined ? {} : { "content-length": String(byteLength) }),
+	});
+}
+
+/** `GET /api/sessions/:id/artifacts/:name[?format=report]` */
+export async function handleReadArtifact(
+	sessionId: string,
+	encodedName: string,
+	format?: string | null,
+): Promise<Response> {
 	const name = decodeName(encodedName);
 	if (name === null) return json({ error: "bad_name" }, 400);
 	const options = await localOptions(sessionId);
@@ -210,13 +248,9 @@ export async function handleReadArtifact(sessionId: string, encodedName: string)
 	if (stat.size > MAX_ARTIFACT_BYTES) return json({ error: "too_large" }, 413);
 
 	const data = await fs.readFile(located);
-	return new Response(data, {
-		headers: {
-			"content-type": "application/octet-stream",
-			"content-length": String(data.byteLength),
-			"cache-control": "no-store",
-		},
-	});
+	const headers = artifactReadHeaders(name, format, data.byteLength);
+	if (headers === null) return json({ error: "not_html" }, 415);
+	return new Response(data, { headers });
 }
 
 /** `PUT /api/sessions/:id/artifacts/:name` */

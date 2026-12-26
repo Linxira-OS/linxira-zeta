@@ -51,3 +51,15 @@ The file is written at the session's `local://` root (`<artifacts>/local/<filena
 - [`html-report` skill](../../skills/official/html-report/SKILL.md)
 - [ADR-0170](../../document/adr/0170-rich-markdown-multimodal-and-present.md)
 - [TUI rich Markdown degradation](../../packages/tui/src/text/markdown/rich.ts)
+
+## Report view
+
+The gateway serves the written artifact as a document at
+`GET /api/sessions/<session>/artifacts/<name>.html?format=report` (the card's
+`reportPath`). It returns `text/html; charset=utf-8` with the strict report CSP
+(`default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none';
+form-action 'none'; frame-ancestors 'self'`), `nosniff`, and `no-referrer`; a
+non-HTML artifact is refused with `415`, and the default route still downloads
+raw bytes. `presentCardTsp(card, gatewayBaseUrl)` turns the `reportPath` into a
+sandboxed TSP `web` pane when the host supplies its origin; without one the card
+stays a Markdown summary. The Terminal pane action itself is not wired yet.

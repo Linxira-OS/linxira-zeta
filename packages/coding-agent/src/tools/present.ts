@@ -44,6 +44,8 @@ export interface PresentCard {
 	readonly size: number;
 	readonly sandboxed: true;
 	readonly csp: string;
+	/** Gateway document route for this artifact (`?format=report`), when the session has an id. */
+	readonly reportPath?: string;
 }
 
 export interface PresentToolDetails {
@@ -188,6 +190,10 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 		await fs.rename(temp, target);
 		const size = Buffer.byteLength(safeHtml, "utf8");
 		const url = `local://${filename}`;
+		const sessionId = this.session.getSessionId?.();
+		const reportPath = sessionId
+			? `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(filename)}?format=report`
+			: undefined;
 		const card: PresentCard = {
 			title: params.title,
 			...(params.summary ? { summary: params.summary } : {}),
@@ -197,6 +203,7 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 			size,
 			sandboxed: true,
 			csp: PRESENT_CSP,
+			...(reportPath ? { reportPath } : {}),
 		};
 		const summaryLine = params.summary ? `\n${params.summary}` : "";
 		const text = `**${params.title}**${summaryLine}\nArtifact: [${url}](${url}) · ${mode} · ${size} bytes · sandboxed self-contained HTML`;
@@ -207,8 +214,15 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 	}
 }
 
-/** Compact TSP card markup used by surfaces that render present results as cards. */
-export function presentCardTsp(card: PresentCard): Record<string, unknown> {
+/**
+ * Compact TSP card markup used by surfaces that render present results as
+ * cards. A host that knows its gateway origin (`gatewayBaseUrl`) also gets the
+ * report as a sandboxed `web` node, which the TSP renderer serves in an iframe;
+ * without it the card stays a Markdown summary and link.
+ */
+export function presentCardTsp(card: PresentCard, gatewayBaseUrl?: string): Record<string, unknown> {
+	const reportUrl =
+		card.reportPath && gatewayBaseUrl ? new URL(card.reportPath, gatewayBaseUrl).toString() : undefined;
 	return {
 		kind: "card",
 		props: {
@@ -217,6 +231,9 @@ export function presentCardTsp(card: PresentCard): Record<string, unknown> {
 			variant: "bare",
 		},
 		children: [
+			...(reportUrl
+				? [{ kind: "web", props: { url: reportUrl, title: `${card.mode} report · ${card.title}`, h: 480 } }]
+				: []),
 			{
 				kind: "md",
 				props: {
