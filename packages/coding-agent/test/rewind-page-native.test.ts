@@ -106,7 +106,8 @@ function hasRole(ui: Ui, node: NativeNode, role: string): boolean {
 /** The active tab's top-level blocks in the native Inspect main wrapper. */
 function mainContent(ui: Ui, page: NativeSurface): NativeNode[] {
 	const wrapper = page.main[0]!;
-	const panel = wrapper.c.map(id => ui.get(id)).find(n => n.p.role !== "zeta.inspect.tabs" && n.p.hidden !== true);
+	const all = wrapper.c.map(id => ui.get(id)).filter(n => n.p.hidden !== true);
+	const panel = all.find(n => ["zeta.context", "zeta.rewind.body", "zeta.trajectory.body"].includes(String(n.p.role ?? ""))) ?? all.at(-1);
 	if (!panel) return [];
 	const nodes = panel.c.map(id => ui.get(id));
 	if (nodes.length === 1 && nodes[0]!.p.role === "zeta.rewind.body") {
@@ -200,14 +201,14 @@ describe("native rewind page and session reset", () => {
 		let tabs = find(ui, page.main, "tabs")!;
 		expect(tabs.p).toMatchObject({ role: "zeta.inspect.tabs", active: "context" });
 		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.context");
-		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+		expect(dockContent(ui, page).map(sig)).toEqual(["buttons:zeta.ui.actions"]);
 
 		ui.type("\t");
 		page = ui.surface("screen")!;
 		tabs = find(ui, page.main, "tabs")!;
 		expect(tabs.p.active).toBe("trajectory");
 		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.trajectory");
-		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+		expect(dockContent(ui, page).map(sig)).toEqual(["buttons:zeta.ui.actions"]);
 
 		ui.send({ ev: "select", sf: ui.sf, id: tabs.id, item: "rewind" });
 		page = ui.surface("screen")!;
@@ -221,7 +222,7 @@ describe("native rewind page and session reset", () => {
 		page = ui.surface("screen")!;
 		expect(find(ui, page.main, "tabs")!.p.active).toBe("context");
 		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.context");
-		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+		expect(dockContent(ui, page).map(sig)).toEqual(["buttons:zeta.ui.actions"]);
 
 		ui.send({ ev: "select", sf: ui.sf, id: find(ui, page.main, "tabs")!.id, item: "rewind" });
 		page = ui.surface("screen")!;

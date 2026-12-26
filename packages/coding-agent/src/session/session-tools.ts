@@ -1897,7 +1897,7 @@ export class SessionTools {
 		const progressiveCore = this.#promptPhase === "core" ? this.#progressivePrompt?.coreToolNames : undefined;
 		if (progressiveCore) {
 			const core = new Set(progressiveCore);
-			toolNames = toolNames.filter(name => core.has(name));
+			toolNames = toolNames.filter(name => core.has(name) || name.startsWith("mcp__"));
 		}
 		let builtInWriteAvailable = this.#builtInToolNames.has("write");
 		const fullWriteSelected =

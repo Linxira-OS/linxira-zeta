@@ -5494,7 +5494,7 @@ async function createAgentSessionScoped(
 					]
 				: undefined;
 		if (progressiveFullToolNames) {
-			initialToolNames = initialToolNames.filter(name => progressiveCoreNames.has(name));
+			initialToolNames = initialToolNames.filter(name => progressiveCoreNames.has(name) || name.startsWith("mcp__"));
 		}
 
 		setSessionActiveToolNames(initialToolNames);

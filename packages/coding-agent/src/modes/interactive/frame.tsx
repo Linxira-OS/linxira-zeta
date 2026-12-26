@@ -683,7 +683,7 @@ export class AppFrame {
 			extras: facts.extras,
 			usage: facts.usage,
 			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
-			info: live ? <ComposerInfo facts={statusLine.facts} /> : undefined,
+			info: statusLine !== undefined ? <ComposerInfo facts={statusLine.facts} /> : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;
