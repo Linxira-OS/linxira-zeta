@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Compaction failures keep their `errorId` in the persisted error status, so the failure remains traceable after the failed turn.
+
 ## [1.5.41] - 2026-12-25
 
 - No user-visible changes in this release.
