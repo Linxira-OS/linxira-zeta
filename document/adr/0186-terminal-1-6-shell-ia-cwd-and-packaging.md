@@ -124,3 +124,12 @@ The owner directed the Terminal 1.6.0 batch on 2026-12-22:
 - [MyGo host README](../../terminal/mygo-trial/README.md)
 - [ADR-0185](0185-terminal-native-shell-chrome-windows-tray-settings-performance.md)
 - [ADR-0163](0163-terminal-release-deferred-until-zeta-code-2-0.md)
+
+## Amendment (2026-12-26, owner decision): thin Terminal, on-demand binaries
+
+The full-family bundle plan above is superseded for the Terminal package line:
+- No Windows/Linux full-family bundles (Terminal + `zetacode` + `zetaide`) and no pure Terminal-only package split.
+- The Terminal ships one small host binary and **manages its own components**: it can fetch the matching `zetacode`/`zetaide` binaries from GitHub Releases or install them from npm. Both release-version management and npm management are built in.
+- ACP agent components are also fetched per agent from npm (e.g. `claude-agent-acp`, `codex-acp`, `pi-acp`), never pre-bundled.
+- The linked package repo only carries Terminal-side metadata/logic; the Terminal binary is smaller and the download/install is explicit, version-checked, and leaves no half-installed state on failure.
+- Everything else in this ADR (rail, System Info/Resource Manager, Files cwd-follow, publication gates) stands.
