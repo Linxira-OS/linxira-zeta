@@ -1,6 +1,6 @@
 ## [Unreleased]
 
-## [1.5.43] - 2026-12-26
+## [Unreleased] - 2026-12-26
 
 ### Added
 
