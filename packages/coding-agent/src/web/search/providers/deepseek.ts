@@ -26,8 +26,8 @@ import {
 const DEEPSEEK_SEARCH_URL = "https://api.deepseek.com/v1/tools/search";
 const DEFAULT_NUM_RESULTS = 10;
 const MAX_NUM_RESULTS = 50;
-/** The API rejects queries longer than 128 Unicode characters. */
-const MAX_QUERY_CHARACTERS = 128;
+/** The API accepts 1–10000 Unicode characters per query; only the upper bound needs a local guard. */
+const MAX_QUERY_CHARACTERS = 10_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_ERROR_BYTES = 8 * 1024;
 
