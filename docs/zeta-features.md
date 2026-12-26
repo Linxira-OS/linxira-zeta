@@ -133,9 +133,11 @@ TUI, terminal, IM, ACP and export. Multimodal attachments use artifact/blob
 references and TSP's image/media/attachment nodes; the annotator returns an
 annotated image as content. The `present` tool is default-off
 (`present.enabled=false`) and writes one offline self-contained HTML report
-artifact with a strict CSP/sandbox preview; when off, the `html-report` skill
-writes `local://<name>.html`. See [rich-markdown.md](./rich-markdown.md) and
-[`present`](./tools/present.md).
+artifact with a strict CSP/sandbox preview; reports pick one of six shapes
+(`audit`, `status`, `roadmap`, `comparison`, `review`, `handoff`) that fixes
+their mandatory sections, with `present.mode` as the fallback. When off, the
+`html-report` skill writes `local://<name>.html`. See
+[rich-markdown.md](./rich-markdown.md) and [`present`](./tools/present.md).
 
 ## ACP server
 

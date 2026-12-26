@@ -1771,3 +1771,38 @@ export const cfgPresentEnabled = register({
 			"Expose the `present` tool to write a self-contained HTML report artifact and return a compact card. Off keeps reports on the html-report skill's local:// path",
 	},
 });
+
+/**
+ * `present.mode`: the report shape a `present` call gets when it omits `mode`.
+ * The six names mirror the html-report skill's report archetypes; the prompt
+ * and skill document each mode's mandatory sections.
+ */
+export const cfgPresentMode = register({
+	id: "present.mode",
+	type: "enum",
+	values: ["audit", "status", "roadmap", "comparison", "review", "handoff"] as const,
+	default: "audit",
+	ui: {
+		tab: "tools",
+		group: "Output",
+		label: "Present Default Mode",
+		description:
+			"Fallback report shape when a `present` call omits `mode`; it selects the mandatory sections and the card's mode label",
+		options: [
+			{
+				value: "audit",
+				label: "Audit",
+				description: "Evidence-backed findings with severity, heatmap and appendices",
+			},
+			{ value: "status", label: "Status", description: "Completion and health across workstreams or metrics" },
+			{ value: "roadmap", label: "Roadmap", description: "Milestones, sequencing, dependencies and release gates" },
+			{ value: "comparison", label: "Comparison", description: "Option matrix, tradeoffs and a recommendation" },
+			{ value: "review", label: "Review", description: "Risks, decisions needed and owners" },
+			{
+				value: "handoff",
+				label: "Hand-off",
+				description: "State, artifacts and next steps that survive the transcript",
+			},
+		],
+	},
+});

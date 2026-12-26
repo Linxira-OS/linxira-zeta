@@ -875,7 +875,10 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 
 	const artifact = capture(pathname, SESSION_ARTIFACT_RE);
 	if (artifact) {
-		if (req.method === "GET") return handleReadArtifact(artifact[0], artifact[1]);
+		if (req.method === "GET") {
+			const search = new URL(req.url).searchParams;
+			return handleReadArtifact(artifact[0], artifact[1], search.get("format"));
+		}
 		if (req.method === "PUT") return handleWriteArtifact(req, artifact[0], artifact[1]);
 		if (req.method === "DELETE") return handleDeleteArtifact(artifact[0], artifact[1]);
 		return json({ error: "Method not allowed" }, 405);

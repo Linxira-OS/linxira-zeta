@@ -14,7 +14,8 @@ import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import { resolveLocalRoot } from "../internal-urls/local-protocol";
 import presentDescription from "../prompts/tools/present.md" with { type: "text" };
 import type { ToolSession } from ".";
-import { cfgPresentEnabled } from "./settings";
+import { PRESENT_MODES, type PresentMode, isPresentMode } from "./present-modes";
+import { cfgPresentEnabled, cfgPresentMode } from "./settings";
 import { ToolError } from "./tool-errors";
 
 export const PRESENT_MAX_HTML_CHARS = 2 * 1024 * 1024;
@@ -27,6 +28,9 @@ const presentSchema = type({
 	"summary?": type("string").describe("one- or two-sentence summary shown in the compact card"),
 	html: type("string > 0").describe("complete self-contained HTML report; no scripts or external resources"),
 	"filename?": type("string").describe("optional lowercase-kebab filename ending in .html"),
+	"mode?": type("'audit' | 'status' | 'roadmap' | 'comparison' | 'review' | 'handoff'").describe(
+		"report shape; selects the mandatory sections. Defaults to the present.mode setting",
+	),
 });
 
 export type PresentParams = typeof presentSchema.infer;
@@ -34,11 +38,14 @@ export type PresentParams = typeof presentSchema.infer;
 export interface PresentCard {
 	readonly title: string;
 	readonly summary?: string;
+	readonly mode: PresentMode;
 	readonly url: string;
 	readonly path: string;
 	readonly size: number;
 	readonly sandboxed: true;
 	readonly csp: string;
+	/** Gateway document route for this artifact (`?format=report`), when the session has an id. */
+	readonly reportPath?: string;
 }
 
 export interface PresentToolDetails {
@@ -157,6 +164,10 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 		}
 		const safeHtml = validatePresentHtml(params.html);
 		const filename = presentFilename(params.title, params.filename);
+		// The schema already restricts `mode`; the guard keeps a hand-built
+		// `execute` call honest and narrows the type for the card.
+		const mode = params.mode ?? cfgPresentMode.get(this.session.settings);
+		if (!isPresentMode(mode)) throw new ToolError(`present mode must be one of: ${PRESENT_MODES.join(", ")}.`);
 		const root = path.resolve(
 			resolveLocalRoot({
 				...this.session.localProtocolOptions,
@@ -179,17 +190,23 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 		await fs.rename(temp, target);
 		const size = Buffer.byteLength(safeHtml, "utf8");
 		const url = `local://${filename}`;
+		const sessionId = this.session.getSessionId?.();
+		const reportPath = sessionId
+			? `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(filename)}?format=report`
+			: undefined;
 		const card: PresentCard = {
 			title: params.title,
 			...(params.summary ? { summary: params.summary } : {}),
+			mode,
 			url,
 			path: target,
 			size,
 			sandboxed: true,
 			csp: PRESENT_CSP,
+			...(reportPath ? { reportPath } : {}),
 		};
 		const summaryLine = params.summary ? `\n${params.summary}` : "";
-		const text = `**${params.title}**${summaryLine}\nArtifact: [${url}](${url}) · ${size} bytes · sandboxed self-contained HTML`;
+		const text = `**${params.title}**${summaryLine}\nArtifact: [${url}](${url}) · ${mode} · ${size} bytes · sandboxed self-contained HTML`;
 		return {
 			content: [{ type: "text", text }],
 			details: { op: "present", card },
@@ -197,8 +214,15 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 	}
 }
 
-/** Compact TSP card markup used by surfaces that render present results as cards. */
-export function presentCardTsp(card: PresentCard): Record<string, unknown> {
+/**
+ * Compact TSP card markup used by surfaces that render present results as
+ * cards. A host that knows its gateway origin (`gatewayBaseUrl`) also gets the
+ * report as a sandboxed `web` node, which the TSP renderer serves in an iframe;
+ * without it the card stays a Markdown summary and link.
+ */
+export function presentCardTsp(card: PresentCard, gatewayBaseUrl?: string): Record<string, unknown> {
+	const reportUrl =
+		card.reportPath && gatewayBaseUrl ? new URL(card.reportPath, gatewayBaseUrl).toString() : undefined;
 	return {
 		kind: "card",
 		props: {
@@ -207,10 +231,13 @@ export function presentCardTsp(card: PresentCard): Record<string, unknown> {
 			variant: "bare",
 		},
 		children: [
+			...(reportUrl
+				? [{ kind: "web", props: { url: reportUrl, title: `${card.mode} report · ${card.title}`, h: 480 } }]
+				: []),
 			{
 				kind: "md",
 				props: {
-					text: `${card.summary ? `${card.summary}\n\n` : ""}[${card.url}](${card.url}) · ${card.size} bytes`,
+					text: `${card.mode} report · ${card.summary ? `${card.summary}\n\n` : ""}[${card.url}](${card.url}) · ${card.size} bytes`,
 				},
 			},
 		],
