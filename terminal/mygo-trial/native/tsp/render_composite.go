@@ -18,7 +18,7 @@ import (
 func (rc *renderContext) suggestionsView(n *Node) {
 	props := n.Props
 	items := asArray(props["items"])
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Wrap(true),
 	))).Role(ui.RoleGroup)
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "suggestions"), true)
@@ -45,7 +45,7 @@ func (rc *renderContext) suggestionsView(n *Node) {
 func (rc *renderContext) questionsView(n *Node) {
 	props := n.Props
 	items := asArray(props["items"])
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 	))).Role(ui.RoleGroup)
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "questions"), true)
@@ -793,7 +793,7 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 		return inp
 	}
 
-	base := styleFor(n, s.Of(
+	base := rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -1391,7 +1391,7 @@ func (rc *renderContext) prefsView(n *Node) {
 			activeLabel = firstString(asString(rec["label"]), activePage)
 		}
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceMD),
 		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),

@@ -101,6 +101,10 @@ type ConnConfig struct {
 	// OSC 99 sequences. It is called synchronously from Read on the read
 	// goroutine; the host must marshal UI work to its main thread.
 	OnNotification func(Notification)
+	// OnCellSize receives the view's cell metrics whenever MyGo reports
+	// them, including a font/cell change that leaves the grid unchanged.
+	// It runs on MyGo's resize goroutine.
+	OnCellSize func(cols, rows, cellW, cellH int)
 	// PollDelay is the pause after an empty/EOF file stream response.
 	PollDelay time.Duration
 	// InputRetryDelay is the first backoff after a failed input RPC; later
@@ -135,9 +139,11 @@ type Conn struct {
 	raw     [8192]byte
 
 	// sizeMu guards the last grid told to wavesrv, so an unchanged size
-	// never sends a second termsize (and SIGWINCH) to the PTY.
+	// never sends a second termsize (and SIGWINCH) to the PTY. It also holds
+	// the view's last reported cell size, which the shell forwards to TSP.
 	sizeMu             sync.Mutex
 	sentCols, sentRows int
+	cellW, cellH       int
 
 	// inputMu serializes input sends so retries and buffered keystrokes keep
 	// their order. pending holds bytes typed while the controller was
@@ -645,9 +651,31 @@ func (c *Conn) Resize(cols, rows int) error {
 	})
 }
 
-// ResizePixels implements MyGo's optional pixel-aware resize interface.
+// ResizePixels implements MyGo's optional pixel-aware resize interface. The
+// cell size is kept for the shell: TSP reports it to the guest (hello/resize)
+// and resolves `ch` extents and figure rasters at the real cell instead of
+// the old hardcoded 8×16.
 func (c *Conn) ResizePixels(cols, rows, cellW, cellH int) error {
+	if cellW > 0 && cellH > 0 {
+		c.sizeMu.Lock()
+		c.cellW, c.cellH = cellW, cellH
+		c.sizeMu.Unlock()
+		if c.cfg.OnCellSize != nil {
+			c.cfg.OnCellSize(cols, rows, cellW, cellH)
+		}
+	}
 	return c.Resize(cols, rows)
+}
+
+// CellSize returns the terminal view's last reported cell size in pixels.
+// Zero values mean MyGo has not reported one yet.
+func (c *Conn) CellSize() (w, h int) {
+	if c == nil {
+		return 0, 0
+	}
+	c.sizeMu.Lock()
+	defer c.sizeMu.Unlock()
+	return c.cellW, c.cellH
 }
 
 // Close stops reads and releases the stream.

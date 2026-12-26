@@ -281,7 +281,7 @@ func (rc *renderContext) inputView(n *Node) {
 	prompt := textProp(props, "prompt")
 	mode := asString(props["mode"])
 	if prompt == nil && mode == "" {
-		field := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
+		field := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
 		field = rc.applyNodeMeta(n, field, "", false)
 		field.Children(func() {
 			rc.singleInput(n, initial, label).Style(s.MinWidth(160))
@@ -293,7 +293,7 @@ func (rc *renderContext) inputView(n *Node) {
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusMD),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 	el = rc.applyNodeMeta(n, el, "", false)
 	el.Children(func() {
 		ui.Row().Style(wrapStyle, s.Width(s.Fill)).Children(func() {
@@ -400,7 +400,7 @@ func (rc *renderContext) editorView(n *Node) {
 				composeSelValid = true
 			}
 		})
-		view = view.Style(styleFor(n, s.Of(s.Width(s.Fill), s.Height(height))))
+		view = view.Style(rc.styleFor(n, s.Of(s.Width(s.Fill), s.Height(height))))
 		curByte := utf16OffsetToByte(baseText, baseState.Cursor)
 		anchorByte := curByte
 		if baseState.Anchor != nil {
@@ -514,12 +514,12 @@ func (rc *renderContext) editorView(n *Node) {
 	prompt := textProp(props, "prompt")
 	mode := asString(props["mode"])
 	if prompt == nil && mode == "" {
-		field := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
+		field := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
 		field = rc.applyNodeMeta(n, field, "", false)
 		field.Children(mountEditor)
 		return
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusMD), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -544,7 +544,7 @@ func (rc *renderContext) fieldView(n *Node) {
 	props := n.Props
 	label := firstString(plainText(textProp(props, "label", "title")), asString(props["label"]))
 	if len(n.Children) > 0 || props["text"] == nil && props["spans"] == nil {
-		col := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+		col := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 		col = rc.applyNodeMeta(n, col, label, false)
 		col.Children(func() {
 			if label != "" {
@@ -573,7 +573,7 @@ func (rc *renderContext) fieldView(n *Node) {
 	if errText := plainText(textProp(props, "error")); errText != "" {
 		field = field.Error(errText)
 	}
-	field.Style(styleFor(n, s.Of()))
+	field.Style(rc.styleFor(n, s.Of()))
 	rc.applyNodeMeta(n, field.Element, "", false)
 }
 
@@ -598,7 +598,7 @@ func (rc *renderContext) otpView(n *Node) {
 		rc.emitChange(n, item, code)
 	})
 	el := field.Label(label)
-	el = el.Style(styleFor(n, s.Of()))
+	el = el.Style(rc.styleFor(n, s.Of()))
 	if asBoolOr(props["disabled"], false) {
 		el = el.Disabled(true)
 	}
@@ -640,7 +640,7 @@ func (rc *renderContext) buttonView(n *Node) {
 	if size == "sm" {
 		btn = btn.Style(buttonSmallStyle)
 	}
-	btn = btn.Style(styleFor(n, s.Of()))
+	btn = btn.Style(rc.styleFor(n, s.Of()))
 	if disabled || busy {
 		btn = btn.Disabled(true)
 		if disabledReason != "" {
@@ -696,7 +696,7 @@ func (rc *renderContext) switchView(n *Node) {
 		} else {
 			sw = ui.Switch(sig, "").Label(label)
 		}
-		sw = sw.Style(styleFor(n, s.Of()))
+		sw = sw.Style(rc.styleFor(n, s.Of()))
 		if disabled {
 			return sw.Disabled(true)
 		}
@@ -776,7 +776,7 @@ func (rc *renderContext) selectView(n *Node, depth int) {
 			return
 		}
 		// Fall back to a clean message rather than panicking on a weird shape.
-		el := ui.Column().Style(styleFor(n, s.Padding(spaceSM))).Children(func() {
+		el := ui.Column().Style(rc.styleFor(n, s.Padding(spaceSM))).Children(func() {
 			ui.Text("No options").Style(mutedTextStyle)
 		})
 		rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "select"), true)
@@ -801,7 +801,7 @@ func (rc *renderContext) selectView(n *Node, depth int) {
 		idxSig := ui.NewSignal(activeIdx)
 		ch := ui.Segmented(idxSig, labels...)
 		seg := ch.Label(label)
-		seg = seg.Style(styleFor(n, s.Of()))
+		seg = seg.Style(rc.styleFor(n, s.Of()))
 		if asBoolOr(props["disabled"], false) {
 			seg = seg.Disabled(true)
 		} else {
@@ -827,7 +827,7 @@ func (rc *renderContext) selectView(n *Node, depth int) {
 			return n
 		}
 		return v
-	}).Label(label).Style(styleFor(n, s.Of(s.MinWidth(140))))
+	}).Label(label).Style(rc.styleFor(n, s.Of(s.MinWidth(140))))
 	if asBoolOr(props["disabled"], false) {
 		el = el.Disabled(true)
 	} else {

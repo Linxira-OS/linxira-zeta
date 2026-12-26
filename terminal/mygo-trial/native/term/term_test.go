@@ -527,3 +527,30 @@ func TestConnCloseInterruptsRetryBackoff(t *testing.T) {
 		t.Fatal("Close did not interrupt retry backoff")
 	}
 }
+
+func TestResizePixelsRecordsCellSize(t *testing.T) {
+	type cellReport struct{ cols, rows, w, h int }
+	var reports []cellReport
+	c := &Conn{cfg: ConnConfig{OnCellSize: func(cols, rows, cellW, cellH int) {
+		reports = append(reports, cellReport{cols, rows, cellW, cellH})
+	}}}
+	if w, h := c.CellSize(); w != 0 || h != 0 {
+		t.Fatalf("fresh Conn cell = %dx%d, want 0x0", w, h)
+	}
+	if err := c.ResizePixels(80, 24, 9, 18); err != nil {
+		t.Fatalf("resize pixels: %v", err)
+	}
+	if len(reports) != 1 || reports[0] != (cellReport{80, 24, 9, 18}) {
+		t.Fatalf("cell reports = %+v, want one 80x24 9x18", reports)
+	}
+	if w, h := c.CellSize(); w != 9 || h != 18 {
+		t.Fatalf("Conn cell = %dx%d, want 9x18", w, h)
+	}
+	// A zero cell (MyGo's no-metrics report) keeps the last real one.
+	if err := c.ResizePixels(80, 24, 0, 0); err != nil {
+		t.Fatalf("resize pixels without cell: %v", err)
+	}
+	if w, h := c.CellSize(); w != 9 || h != 18 {
+		t.Fatalf("Conn cell after zero report = %dx%d, want 9x18", w, h)
+	}
+}

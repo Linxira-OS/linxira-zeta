@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -228,7 +229,22 @@ func (a *App) syncTSPSurfaceRenderer(host *tsp.Host, state *termHostUIState, sig
 
 func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp.HostSnapshot, viewer *imageViewerState) tsp.RenderOptions {
 	doc := surface.Document
+	// Markdown and `el` images resolve against the pane's working directory,
+	// not the app's: the agent runs in a terminal block whose cwd the shell
+	// tracks (OSC 7 / cmd:cwd). Fall back to the process cwd, then the app's.
+	baseDir := a.filesRootForSnapshot(a.currentSnapshot())
+	if baseDir == "" {
+		if wd, err := os.Getwd(); err == nil {
+			baseDir = wd
+		}
+	}
+	if baseDir == "" {
+		baseDir = a.WorkingDir()
+	}
 	return tsp.RenderOptions{
+		Cell:    snapshot.Cell,
+		BaseDir: baseDir,
+		Locale:  a.Locale(),
 		Emit: func(ev tsp.Event) {
 			if host != nil {
 				host.SendSurfaceEvent(surface.ID, ev)

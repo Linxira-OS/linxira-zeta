@@ -150,28 +150,38 @@ func (rc *renderContext) renderDockRegion(dock *Node, depth int) {
 	})
 }
 
+// sideMaxWidthPercent caps the hosted side rail at the share of the pane the
+// TS renderer allows (42vw), so a wide rail never eats the transcript.
+const sideMaxWidthPercent = 42
+
 // renderSideRegion draws the fixed right rail a guest asked for.
 func (rc *renderContext) renderSideRegion(side *Node, depth int) {
 	if side == nil {
 		return
 	}
 	width := float32(280)
-	if px, ok := regionExtentPx(side.Props["width"]); ok {
+	if px, ok := rc.regionExtentPx(side.Props["width"]); ok {
 		width = px
 	} else if cells := sideRailCells(side); cells > 0 {
 		// The rail asks in terminal cells (`basis: 36` on the rail inside the
-		// region). Resolve it at the renderer's 8px cell so a 36-column rail is
-		// 288px wide, not the 280px default that clipped its last column.
-		width = float32(cells) * 8
+		// region). Resolve it at the renderer's real cell width and add the
+		// 1px edge border the region itself draws: a 36-column rail in a 9px
+		// cell is 324px + 1px, exactly the room its inner rail fills, so the
+		// last column is never clipped by the border.
+		width = rc.cells(float64(cells)) + 1
 	}
+	prevCells := rc.sideCells
+	rc.sideCells = true
 	ui.Column().Style(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
-		s.Width(width), s.NoShrink(true), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
+		s.Width(width), s.MaxWidth(s.Percent(sideMaxWidthPercent)),
+		s.NoShrink(true), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		rc.regionChildren(side, depth+1)
 	})
+	rc.sideCells = prevCells
 }
 
 // sideRailCells is the first numeric rail extent in a side region, in terminal
@@ -231,9 +241,10 @@ func regionRootStyle() s.Attr {
 }
 
 // regionExtentPx resolves a region extent to DIPs for a fixed rail: a number
-// is DIPs, and "240px"/"18ch"/"9rem" parse as the renderer's extents do.
-// Percentages have no base in a fixed rail and are ignored.
-func regionExtentPx(v any) (float32, bool) {
+// is DIPs, and "240px"/"18ch"/"9rem" parse as the renderer's extents do,
+// with `ch` resolved at the terminal's real cell width. Percentages have no
+// base in a fixed rail and are ignored.
+func (rc *renderContext) regionExtentPx(v any) (float32, bool) {
 	if f, ok := asNumber(v); ok && f > 0 {
 		return float32(f), true
 	}
@@ -245,7 +256,7 @@ func regionExtentPx(v any) (float32, bool) {
 	if str == "" || strings.HasSuffix(str, "%") {
 		return 0, false
 	}
-	if l, ok := parseExtent(str); ok {
+	if l, ok := parseExtentWithCell(str, rc.cellW); ok {
 		if px, ok := l.Resolve(0); ok && px > 0 {
 			return px, true
 		}
@@ -260,7 +271,7 @@ func (rc *renderContext) layerChild(n *Node, depth int) {
 	if n == nil {
 		return
 	}
-	width := layerPanelWidth(n)
+	width := rc.layerPanelWidth(n)
 	if asBoolOr(n.Props["modal"], false) {
 		ui.Column().Style(
 			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
@@ -316,7 +327,7 @@ func layerAnchorName(v any) string {
 
 // layerPanelWidth sizes a floating child from its `size` prop, as the
 // renderer's overlays do.
-func layerPanelWidth(n *Node) s.Attr {
+func (rc *renderContext) layerPanelWidth(n *Node) s.Attr {
 	switch asString(n.Props["size"]) {
 	case "sm":
 		return s.Of(s.Width(s.Px(340)), s.MaxWidth(s.Px(340)))
@@ -325,7 +336,7 @@ func layerPanelWidth(n *Node) s.Attr {
 	case "full":
 		return s.Of(s.Width(s.Fill), s.MaxWidth(s.Fill))
 	}
-	if px, ok := regionExtentPx(n.Props["width"]); ok {
+	if px, ok := rc.regionExtentPx(n.Props["width"]); ok {
 		return s.Of(s.Width(s.Px(px)), s.MaxWidth(s.Percent(88)))
 	}
 	return s.Of(s.Width(s.Px(480)), s.MaxWidth(s.Percent(88)))

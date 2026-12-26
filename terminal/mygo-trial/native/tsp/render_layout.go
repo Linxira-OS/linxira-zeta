@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 )
 
@@ -18,6 +19,7 @@ import (
 
 func (rc *renderContext) colView(n *Node, depth int) {
 	props := n.Props
+	role := asString(props["role"])
 	align := alignValue(props["align"], s.Stretch)
 	justify := justifyValue(props["justify"], s.Start)
 	base := s.Of(
@@ -31,18 +33,131 @@ func (rc *renderContext) colView(n *Node, depth int) {
 		rc.renderRegionRoot(n, depth, main, dock, side, layer)
 		return
 	}
-	if composer := composerFrameStyle(asString(props["role"])); composer != (s.Attr{}) {
+	if composer := composerFrameStyle(role); composer != (s.Attr{}) {
 		base = s.Of(base, composer)
 	}
-	el := ui.Column().Style(styleFor(n, base))
+	base = s.Of(base, roleStyle("col", role))
+	kept := n.Children
+	// A folded composer keeps its compact line row (or, without one, the
+	// child carrying the editor field); the context, chips, status bar and
+	// completion popup stay out. `folded` is read from the document on every
+	// build, so it takes effect after the first paint.
+	if asBoolOr(props["folded"], false) && isComposerRole(role) {
+		kept = foldedComposerChildren(n)
+	}
+	el := ui.Column().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
+		if act := asString(props["closeAction"]); act != "" {
+			rc.closeActionRow(n, act)
+		}
 		if rc.opts.Conversation && n.ID == "main" {
 			rc.conversationChildren(n, depth)
 			return
 		}
-		rc.children(n, depth)
+		rc.renderNodes(kept, depth)
 	})
+}
+
+// roleStyle mirrors the component roles the TUI paints in its own terminal
+// loop onto the native TSP renderer, so a hosted surface keeps the same look.
+// Unknown roles return an empty Attr.
+func roleStyle(kind, role string) s.Attr {
+	switch {
+	case kind == "row" && role == "zeta.sidebar.rail":
+		return s.Of(s.Align(s.Stretch), s.Height(s.Fill), s.Gap(0), s.Background(s.Palette.Surface))
+	case kind == "col" && role == "zeta.sidebar.divider":
+		return s.Of(s.Height(s.Fill), s.Background(s.Palette.Border), s.NoShrink(true),
+			s.Hover(s.Background(s.Palette.Accent)))
+	case kind == "col" && role == "zeta.sidebar.header":
+		return s.Of(s.Padding(spaceXS, spaceSM))
+	case kind == "col" && role == "zeta.sidebar":
+		return s.Gap(spaceXS)
+	case kind == "row" && role == "zeta.sidebar.gutter":
+		return s.Of(s.Align(s.Stretch), s.Height(s.Fill), s.Background(s.Palette.Surface),
+			s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.Border))
+	}
+	return s.Attr{}
+}
+
+// isComposerRole reports the program roles that mark a dock composer's
+// container, matching the TS renderer's check.
+func isComposerRole(role string) bool {
+	return strings.HasPrefix(role, "zeta.editor") ||
+		strings.HasPrefix(role, "zeta.composer") ||
+		strings.Contains(role, "composer")
+}
+
+// foldedComposerChildren is a folded composer's kept children: its
+// `zeta.composer.line` row (or an id ending in `/line`), else the children
+// that carry an editor/input field, else every child because folding cannot
+// safely drop the input.
+func foldedComposerChildren(n *Node) []*Node {
+	rows := make([]*Node, 0, 1)
+	for _, child := range n.Children {
+		role := asString(child.Props["role"])
+		if role == "zeta.composer.line" || strings.HasSuffix(child.ID, "/line") {
+			rows = append(rows, child)
+		}
+	}
+	if len(rows) > 0 {
+		return rows
+	}
+	fields := make([]*Node, 0, 1)
+	for _, child := range n.Children {
+		if hasEditorField(child) {
+			fields = append(fields, child)
+		}
+	}
+	if len(fields) > 0 {
+		return fields
+	}
+	return n.Children
+}
+
+// hasEditorField reports whether n is or contains an editor/input node.
+func hasEditorField(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Kind == "editor" || n.Kind == "input" {
+		return true
+	}
+	for _, child := range n.Children {
+		if hasEditorField(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// renderNodes renders an explicit child list (a filtered subset).
+func (rc *renderContext) renderNodes(nodes []*Node, depth int) {
+	for _, child := range nodes {
+		rc.node(child, depth+1)
+	}
+}
+
+// closeActionRow draws the host's dialog close control at a column's top
+// right. The wire sets `closeAction` on the col/row roots of Ask, Approval
+// and html-form pages; without this row those pages have no visible close.
+func (rc *renderContext) closeActionRow(n *Node, act string) {
+	ui.Row().Style(rowCenterStyle, s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Grow(1))
+		rc.closeActionButton(n, act)
+	})
+}
+
+func (rc *renderContext) closeActionButton(n *Node, act string) {
+	label := rc.t(i18n.CommonClose)
+	ui.Button("").Label(label).Style(buttonQuietStyle, buttonSmallStyle, s.Padding(0, 6)).
+		OnClick(func() { rc.emitAction(n, act) }).
+		Children(func() { closeIconElement() })
+}
+
+// t returns a native message in the renderer's resolved locale.
+func (rc *renderContext) t(key i18n.Key) string {
+	return i18n.T(rc.opts.Locale, key)
 }
 
 // composerFrameStyle is the visible frame of a composer column (`zeta.editor`,
@@ -165,9 +280,16 @@ func (rc *renderContext) rowView(n *Node, depth int) {
 	if asBoolOr(props["wrap"], false) {
 		base = s.Of(base, s.Wrap(true))
 	}
-	el := ui.Row().Style(styleFor(n, base))
+	base = s.Of(base, roleStyle("row", asString(props["role"])))
+	el := ui.Row().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
-	el.Children(func() { rc.children(n, depth) })
+	el.Children(func() {
+		rc.children(n, depth)
+		if act := asString(props["closeAction"]); act != "" {
+			ui.Box().Style(s.Grow(1))
+			rc.closeActionButton(n, act)
+		}
+	})
 }
 
 func (rc *renderContext) buttonLikeRow(n *Node, depth int) {
@@ -198,6 +320,53 @@ func (rc *renderContext) buttonLikeRow(n *Node, depth int) {
 	el.Children(func() { rc.children(n, depth) })
 }
 
+// ── disclosure state ────────────────────────────────────────────────────────
+
+// disclosureState is a node's open state. A wire `collapsed` prop is
+// authoritative when present: the guest owns the state, so a re-render with a
+// fresh value (Ctrl+O expand-all, a default-expanded writer, whole-turn
+// folding) takes effect after the first paint. Without the prop a node-local
+// signal owns it and toggles repaint in place.
+type disclosureState struct {
+	sig    *ui.Signal[bool]
+	isOpen func() bool
+	toggle func()
+}
+
+// disclosure resolves a collapsible node's state from its current props,
+// falling back to the renderer's persisted local signal when the wire does
+// not carry `collapsed`.
+func (rc *renderContext) disclosure(n *Node, key string) disclosureState {
+	if collapsed, ok := asBool(n.Props["collapsed"]); ok {
+		return disclosureState{
+			isOpen: func() bool { return !collapsed },
+			toggle: func() { rc.emitToggleCollapsed(n, !collapsed) },
+		}
+	}
+	sig := rc.loc.Bool(key, true)
+	return disclosureState{
+		sig:    sig,
+		isOpen: func() bool { return sig.Get() },
+		toggle: func() {
+			next := !sig.Peek()
+			sig.Set(next)
+			rc.emitToggleCollapsed(n, !next)
+		},
+	}
+}
+
+// body renders the disclosure body: live through the local signal when the
+// renderer owns the state, directly when the document rebuild carries it.
+func (d disclosureState) body(build func()) {
+	if d.sig != nil {
+		ui.Show(d.sig, build)
+		return
+	}
+	if d.isOpen() {
+		build()
+	}
+}
+
 // ── card / section ──────────────────────────────────────────────────────────
 
 func (rc *renderContext) cardView(n *Node, depth int) {
@@ -205,12 +374,11 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 	head := textProp(props, "head", "title")
 	status := asString(props["status"])
 	collapsible := asBoolOr(props["collapsible"], false)
-	collapsed := asBoolOr(props["collapsed"], false)
 	selected := asBoolOr(props["selected"], false)
 	variant := asString(props["variant"])
-	openSig := rc.loc.Bool("card-open:"+n.ID, !collapsed)
+	open := rc.disclosure(n, "card-open:"+n.ID)
 
-	base := styleFor(n, cardStyle)
+	base := rc.styleFor(n, cardStyle)
 	role := asString(props["role"])
 	ircCard := strings.HasPrefix(role, "zeta.irc.")
 	if variant == "bare" {
@@ -230,15 +398,14 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 			header := ui.Row().Style(rowCenterStyle, s.Width(s.Fill))
 			header = header.Focusable().Role(ui.RoleButton).Label(plainText(head))
 			if collapsible {
-				header = header.OnClick(func() {
-					next := !openSig.Peek()
-					openSig.Set(next)
-					rc.emitToggleCollapsed(n, !next)
-				})
+				header = header.Style(
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+					s.Cursor(s.CursorPointer), s.Radius(radiusSM),
+				).OnClick(open.toggle)
 			}
 			header.Children(func() {
 				if collapsible {
-					disclosureElement(func() bool { return openSig.Get() })
+					disclosureElement(open.isOpen)
 				}
 				if status != "" && status != "done" && status != "success" {
 					dotElement(toneText(statusTone(status)))
@@ -252,7 +419,7 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 				}
 			})
 		}
-		ui.Show(openSig, func() {
+		open.body(func() {
 			ui.Column().Style(s.Gap(gapValue(props["gap"], spaceSM))).Children(func() {
 				rc.children(n, depth)
 			})
@@ -264,25 +431,26 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 	props := n.Props
 	head := textProp(props, "head", "title")
 	collapsible := asBoolOr(props["collapsible"], false)
-	collapsed := asBoolOr(props["collapsed"], false)
-	openSig := rc.loc.Bool("section-open:"+n.ID, !collapsed)
+	open := rc.disclosure(n, "section-open:"+n.ID)
 	took := numOr(props["took"], -1)
 
-	el := ui.Column().Style(styleFor(n, sectionStyle))
+	el := ui.Column().Style(rc.styleFor(n, sectionStyle))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
 		if head != nil || collapsible || took >= 0 {
 			header := ui.Row().Style(rowCenterStyle, s.Width(s.Fill))
+			if head != nil {
+				header = header.Label(plainText(head))
+			}
 			if collapsible {
-				header = header.Focusable().Role(ui.RoleButton).OnClick(func() {
-					next := !openSig.Peek()
-					openSig.Set(next)
-					rc.emitToggleCollapsed(n, !next)
-				})
+				header = header.Focusable().Role(ui.RoleButton).Style(
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+					s.Cursor(s.CursorPointer), s.Radius(radiusSM),
+				).OnClick(open.toggle)
 			}
 			header.Children(func() {
 				if collapsible {
-					disclosureElement(func() bool { return openSig.Get() })
+					disclosureElement(open.isOpen)
 				}
 				if head != nil {
 					rc.richText(head, s.Of(s.FontWeight(s.Semibold), s.FontSize(fontMD), s.TextColor(s.Palette.Text), s.Grow(1)))
@@ -290,9 +458,12 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 				if took >= 0 {
 					ui.Text(formatDurationMs(took, asString(props["format"]))).Style(smallMutedStyle)
 				}
+				if act := asString(props["closeAction"]); act != "" {
+					rc.closeActionButton(n, act)
+				}
 			})
 		}
-		ui.Show(openSig, func() {
+		open.body(func() {
 			ui.Column().Style(s.Gap(gapValue(props["gap"], spaceXS))).Children(func() {
 				rc.children(n, depth)
 			})
@@ -304,7 +475,7 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 
 func (rc *renderContext) ruleView(n *Node) {
 	label := textProp(n.Props, "label", "text")
-	el := ui.Row().Style(styleFor(n, rowCenterStyle), s.Gap(spaceSM))
+	el := ui.Row().Style(rc.styleFor(n, rowCenterStyle), s.Gap(spaceSM))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
 		if label == nil || plainText(label) == "" {
@@ -334,7 +505,7 @@ func (rc *renderContext) spacerView(n *Node) {
 	if f, ok := asNumber(n.Props["size"]); ok && f >= 0 {
 		size = int(f)
 	}
-	el := ui.Box().Style(styleFor(n, s.Of(s.Width(float32(size)), s.Height(float32(size)), s.NoShrink(true))))
+	el := ui.Box().Style(rc.styleFor(n, s.Of(s.Width(float32(size)), s.Height(float32(size)), s.NoShrink(true))))
 	rc.applyNodeMeta(n, el, "", true)
 }
 
@@ -381,7 +552,7 @@ func (rc *renderContext) splitView(n *Node, depth int) {
 		} else {
 			sp = ui.SplitPercent(sizeSig, func() { rc.node(first, depth+1) }, func() { rc.node(second, depth+1) })
 		}
-		sp.Style(styleFor(n, s.Of(s.Width(s.Fill), s.MinHeight(80))))
+		sp.Style(rc.styleFor(n, s.Of(s.Width(s.Fill), s.MinHeight(80))))
 		if len(n.Children) > 2 {
 			ui.Column().Style(s.Gap(spaceSM)).Children(func() {
 				for _, c := range n.Children[2:] {
@@ -392,9 +563,9 @@ func (rc *renderContext) splitView(n *Node, depth int) {
 		return
 	}
 	horizontal := orientation == "horizontal" || orientation == "row"
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Gap(gapValue(props["gap"], spaceSM)))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Gap(gapValue(props["gap"], spaceSM)))))
 	if horizontal {
-		el = ui.Row().Style(styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(gapValue(props["gap"], spaceSM)))))
+		el = ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(gapValue(props["gap"], spaceSM)))))
 	}
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() { rc.children(n, depth) })
@@ -405,13 +576,13 @@ func (rc *renderContext) scrollView(n *Node, depth int) {
 	base := s.Of(s.Overflow(s.Scroll), s.Gap(gapValue(props["gap"], spaceSM)))
 	if h, ok := sizeValue(props["height"]); ok {
 		base = s.Of(base, s.Height(h))
-	} else if h, ok := extentValue(props["height"]); ok {
+	} else if h, ok := rc.extentValue(props["height"]); ok {
 		base = s.Of(base, s.Height(h))
 	}
-	if mh, ok := extentValue(props["maxHeight"]); ok {
+	if mh, ok := rc.extentValue(props["maxHeight"]); ok {
 		base = s.Of(base, s.MaxHeight(mh))
 	}
-	el := ui.ScrollView().Style(styleFor(n, base))
+	el := ui.ScrollView().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() { rc.children(n, depth) })
 }
@@ -420,7 +591,7 @@ func (rc *renderContext) carouselView(n *Node, depth int) {
 	props := n.Props
 	items := asArray(props["items"])
 	active := asString(props["active"])
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(gapValue(props["gap"], spaceMD)),
 		s.Overflow(s.ScrollX), s.Padding(spaceXS, 0),
 	)))
@@ -469,7 +640,7 @@ func (rc *renderContext) statusView(n *Node, depth int) {
 	if !asBoolOr(props["transparent"], false) {
 		base = s.Of(base, s.Radius(radiusMD), s.Background(s.Palette.Surface))
 	}
-	el := ui.Column().Style(styleFor(n, base)).Role(ui.RoleStatus)
+	el := ui.Column().Style(rc.styleFor(n, base)).Role(ui.RoleStatus)
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
 		if len(n.Children) == 0 {
@@ -483,14 +654,14 @@ func (rc *renderContext) statusView(n *Node, depth int) {
 }
 
 func (rc *renderContext) blockView(n *Node, depth int) {
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(gapValue(n.Props["gap"], spaceSM)))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(gapValue(n.Props["gap"], spaceSM)))))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() { rc.children(n, depth) })
 }
 
 func (rc *renderContext) emptyView(n *Node, depth int) {
 	props := n.Props
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center), s.Gap(spaceXS),
 		s.Padding(spaceMD), s.Radius(radiusMD),
 		s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border),
@@ -514,7 +685,7 @@ func (rc *renderContext) messageView(n *Node, depth int) {
 	author := asString(props["author"])
 	tm := asString(props["time"])
 	status := asString(props["status"])
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM, spaceMD), s.Radius(radiusLG),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -598,7 +769,7 @@ func (rc *renderContext) overlayView(n *Node, depth int) {
 				}
 			})
 		}
-		ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Gap(spaceSM)))).Children(func() {
+		ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Gap(spaceSM)))).Children(func() {
 			rc.children(n, depth)
 		})
 	}
@@ -660,7 +831,7 @@ func (rc *renderContext) toastView(n *Node) {
 		})
 	}
 	ui.Show(visible, func() {
-		card := ui.Row().Style(styleFor(n, s.Of(
+		card := ui.Row().Style(rc.styleFor(n, s.Of(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 			s.Padding(spaceSM, spaceMD), s.Radius(radiusMD),
 			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(toneBorder(toneOf(props["tone"]))),
@@ -706,7 +877,7 @@ func (rc *renderContext) listView(n *Node, depth int) {
 		items = append(items, listItemNode{id: id, node: child})
 	}
 	if len(items) == 0 {
-		el := ui.Column().Style(styleFor(n, s.Of(
+		el := ui.Column().Style(rc.styleFor(n, s.Of(
 			s.Direction(s.Vertical), s.Align(s.Start), s.Gap(spaceXS),
 			s.Padding(spaceSM), s.Radius(radiusMD), s.Background(s.Palette.Surface),
 		)))
@@ -737,14 +908,14 @@ func (rc *renderContext) listView(n *Node, depth int) {
 			}
 		}
 	}
-	if h, ok := extentValue(props["height"]); ok {
+	if h, ok := rc.extentValue(props["height"]); ok {
 		base = s.Of(base, s.Height(h))
 	}
 	list := ui.List(items, func(item listItemNode) string { return item.id }, func(item listItemNode, row ui.ListRow) {
 		row.Element().Style(s.Padding(spaceXS, spaceSM), s.Radius(radiusSM))
 		rc.listRowContent(item.node, depth+1)
 	})
-	list.Style(styleFor(n, base)).
+	list.Style(rc.styleFor(n, base)).
 		Select(sel).
 		RowLabel(func(item listItemNode) string { return listItemLabel(item.node) }).
 		Label(firstString(props["aria"], props["title"], "list")).
@@ -815,7 +986,7 @@ func (rc *renderContext) itemContent(n *Node, depth int) {
 
 func (rc *renderContext) itemView(n *Node, depth int) {
 	props := n.Props
-	objs := ui.Row().Style(styleFor(n, s.Of(
+	objs := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusSM),
 		s.Background(s.Palette.Background),
@@ -863,7 +1034,7 @@ func (rc *renderContext) tabsView(n *Node) {
 	items := parseTabs(props)
 	if len(items) == 0 {
 		if len(n.Children) > 0 {
-			ui.Row().Style(styleFor(n, rowCenterStyle)).Children(func() { rc.children(n, 0) })
+			ui.Row().Style(rc.styleFor(n, rowCenterStyle)).Children(func() { rc.children(n, 0) })
 			return
 		}
 		return
@@ -888,7 +1059,7 @@ func (rc *renderContext) tabsView(n *Node) {
 		idx := ui.NewSignal(activeIdx)
 		if segmented {
 			ch := ui.Segmented(idx, labels...)
-			ch.Style(styleFor(n, s.Of()))
+			ch.Style(rc.styleFor(n, s.Of()))
 			ch.OnChange(func() {
 				i := idx.Peek()
 				if i >= 0 && i < len(items) {
@@ -898,7 +1069,7 @@ func (rc *renderContext) tabsView(n *Node) {
 			el = ch.Element
 		} else {
 			ch := ui.Tabs(idx, labels...)
-			ch.Style(styleFor(n, s.Of()))
+			ch.Style(rc.styleFor(n, s.Of()))
 			ch.OnChange(func() {
 				i := idx.Peek()
 				if i >= 0 && i < len(items) {
@@ -910,7 +1081,7 @@ func (rc *renderContext) tabsView(n *Node) {
 		el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "tabs"), false)
 		return
 	}
-	row := ui.Row().Style(styleFor(n, s.Of(
+	row := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS), s.NoShrink(true),
 	)))
 	row = rc.applyNodeMeta(n, row, firstString(props["aria"], props["title"], "tabs"), false)
@@ -964,7 +1135,7 @@ func (rc *renderContext) tableView(n *Node) {
 		}
 		cols = append(cols, col)
 	}
-	wrapper := ui.Column().Style(styleFor(n, s.Of(
+	wrapper := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(0),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusMD),
 		s.Background(s.Palette.Background), s.Overflow(s.ScrollX),
@@ -1103,7 +1274,7 @@ func (rc *renderContext) treeView(n *Node) {
 	roots := parseTreeNodes(n.Props["nodes"], n.ID)
 	if len(roots) == 0 {
 		if len(n.Children) > 0 {
-			ui.Column().Style(styleFor(n, s.Gap(spaceXS))).Children(func() { rc.children(n, 0) })
+			ui.Column().Style(rc.styleFor(n, s.Gap(spaceXS))).Children(func() { rc.children(n, 0) })
 			return
 		}
 		ui.Text("Empty").Style(mutedTextStyle)
@@ -1157,7 +1328,7 @@ func (rc *renderContext) treeView(n *Node) {
 		s.Padding(spaceXS), s.Radius(radiusMD), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
-	if h, ok := extentValue(n.Props["height"]); ok {
+	if h, ok := rc.extentValue(n.Props["height"]); ok {
 		base = s.Of(base, s.Height(h))
 	}
 	tree := ui.TreeBase(roots, func(t *treeNode) string { return t.id }, children, func(t *treeNode, r ui.TreeRow) {
@@ -1185,7 +1356,7 @@ func (rc *renderContext) treeView(n *Node) {
 			rc.richText(t.label, s.Of(baseTextStyle, s.SingleLine(true)))
 		})
 	})
-	tree.Style(styleFor(n, base)).
+	tree.Style(rc.styleFor(n, base)).
 		Expanded(expanded).
 		RowLabel(func(t *treeNode) string { return labelOf(t) }).
 		Label(firstString(n.Props["aria"], n.Props["title"], "tree"))
@@ -1210,7 +1381,7 @@ func (rc *renderContext) buttonsView(n *Node, depth int) {
 	if asBoolOr(props["wrap"], false) {
 		base = s.Of(base, s.Wrap(true))
 	}
-	el := ui.Row().Style(styleFor(n, base)).Role(ui.RoleGroup)
+	el := ui.Row().Style(rc.styleFor(n, base)).Role(ui.RoleGroup)
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], props["label"], "buttons"), false)
 	el.Children(func() {
 		items := asArray(props["items"])
@@ -1505,7 +1676,7 @@ func (rc *renderContext) renderMenuRows(owner *Node, rows []menuRow, active stri
 
 func (rc *renderContext) menubarView(n *Node, depth int) {
 	props := n.Props
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS),
 		s.Padding(spaceXS, spaceSM), s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
@@ -1528,9 +1699,9 @@ func (rc *renderContext) navView(n *Node, depth int) {
 	if horizontal {
 		base = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS), s.Padding(spaceXS))
 	}
-	el := ui.Column().Style(styleFor(n, base)).Role(ui.RoleNavigation)
+	el := ui.Column().Style(rc.styleFor(n, base)).Role(ui.RoleNavigation)
 	if horizontal {
-		el = ui.Row().Style(styleFor(n, base)).Role(ui.RoleNavigation)
+		el = ui.Row().Style(rc.styleFor(n, base)).Role(ui.RoleNavigation)
 	}
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "navigation"), false)
 	el.Children(func() {
@@ -1583,7 +1754,7 @@ func (rc *renderContext) navView(n *Node, depth int) {
 func (rc *renderContext) breadcrumbView(n *Node) {
 	props := n.Props
 	items := asArray(props["items"])
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS),
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusSM), s.Background(s.Palette.Surface),
 	))).Role(ui.RoleNavigation)
@@ -1617,7 +1788,7 @@ func (rc *renderContext) breadcrumbView(n *Node) {
 func (rc *renderContext) pagerView(n *Node, depth int) {
 	props := n.Props
 	items := asArray(props["items"])
-	el := ui.Row().Style(styleFor(n, rowCenterStyle)).Role(ui.RoleGroup)
+	el := ui.Row().Style(rc.styleFor(n, rowCenterStyle)).Role(ui.RoleGroup)
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "pager"), false)
 	el.Children(func() {
 		if len(n.Children) > 0 {
@@ -1667,7 +1838,7 @@ func (rc *renderContext) calendarView(n *Node) {
 	dateProp := textProp(props, "date", "value")
 	if dateProp == nil {
 		if t := textProp(props, "text", "spans", "label"); t != nil {
-			el := rc.richText(t, styleFor(n, baseTextStyle))
+			el := rc.richText(t, rc.styleFor(n, baseTextStyle))
 			rc.applyNodeMeta(n, el, plainText(t), true)
 			return
 		}
@@ -1678,7 +1849,7 @@ func (rc *renderContext) calendarView(n *Node) {
 		t = time.Now()
 	}
 	dateSig := ui.NewSignal(t)
-	cal := ui.Calendar(dateSig).Style(styleFor(n, s.Of(
+	cal := ui.Calendar(dateSig).Style(rc.styleFor(n, s.Of(
 		s.Padding(spaceSM), s.Radius(radiusMD), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)))
@@ -1694,7 +1865,7 @@ func (rc *renderContext) dateView(n *Node) {
 	dateProp := textProp(props, "date", "value")
 	if dateProp == nil {
 		if t := textProp(props, "text", "spans", "label"); t != nil {
-			el := rc.richText(t, styleFor(n, baseTextStyle))
+			el := rc.richText(t, rc.styleFor(n, baseTextStyle))
 			rc.applyNodeMeta(n, el, plainText(t), true)
 			return
 		}
@@ -1702,12 +1873,12 @@ func (rc *renderContext) dateView(n *Node) {
 	}
 	t, ok := parseDateValue(dateProp)
 	if !ok {
-		el := rc.richText(fmt.Sprint(dateProp), styleFor(n, baseTextStyle))
+		el := rc.richText(fmt.Sprint(dateProp), rc.styleFor(n, baseTextStyle))
 		rc.applyNodeMeta(n, el, "", true)
 		return
 	}
 	dateSig := ui.NewSignal(t)
-	field := ui.DateInput(dateSig).Style(styleFor(n, s.Of(s.MinWidth(180))))
+	field := ui.DateInput(dateSig).Style(rc.styleFor(n, s.Of(s.MinWidth(180))))
 	field = rc.applyNodeMeta(n, field, firstString(props["aria"], props["title"], props["label"], "date"), false)
 	first := true
 	ui.Watch(dateSig.Get, func(cur, _ time.Time) {
@@ -1766,7 +1937,7 @@ func (rc *renderContext) elView(n *Node, depth int) {
 		if disabled {
 			field = field.Disabled(true)
 		}
-		field = field.Style(styleFor(n, s.Of(s.MinWidth(140))))
+		field = field.Style(rc.styleFor(n, s.Of(s.MinWidth(140))))
 		field.OnChange(func() {
 			v := valSig.Peek()
 			rc.emit(Event{Ev: "change", ID: n.ID, Item: name, Value: v})
@@ -1776,11 +1947,84 @@ func (rc *renderContext) elView(n *Node, depth int) {
 	case "a":
 		href := firstString(asMapVal(attrs, "href"), props["href"])
 		label := firstString(text, plainText(nodeText(n)), aria, href)
-		base := styleFor(n, s.Of(s.TextColor(s.Palette.Accent), s.Underline(true)))
+		base := rc.styleFor(n, s.Of(s.TextColor(s.Palette.Accent), s.Underline(true)))
 		el := rc.linkText(label, href, base)
 		if aria != "" {
 			el = el.Label(aria)
 		}
+		return
+	case "img":
+		srcURL := firstString(asMapVal(attrs, "src"), props["src"], props["blob"])
+		alt := firstString(asMapVal(attrs, "alt"), props["alt"], props["title"], aria, "image")
+		if src := rc.elImageSource(srcURL); src != nil {
+			if img := imageElement(src); img != nil {
+				el := img.Fit(ui.Contain).Style(rc.styleFor(n,
+					s.Of(s.MaxWidth(s.Percent(100)), s.MinHeight(40), s.Radius(radiusSM)),
+				))
+				el = rc.applyNodeMeta(n, el, alt, true)
+				return
+			}
+		}
+		// Keep an unloadable image visible as its alt text instead of
+		// dropping the element from the flow.
+		fb := ui.Column().Style(rc.styleFor(n, s.Of(
+			s.Direction(s.Vertical), s.Align(s.Start), s.Gap(2),
+			s.Padding(spaceXS, spaceSM), s.Radius(radiusMD),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		))).Label(alt)
+		fb = rc.applyNodeMeta(n, fb, alt, true)
+		fb.Children(func() { ui.Text(alt).Style(smallMutedStyle) })
+		return
+	case "figure":
+		el := ui.Column().Style(rc.styleFor(n, s.Of(
+			s.Direction(s.Vertical), s.Align(s.Center), s.Gap(spaceXS),
+		)))
+		el = rc.applyNodeMeta(n, el, aria, true)
+		el.Children(func() {
+			if text != "" {
+				ui.Text(text).Style(baseTextStyle)
+			}
+			rc.children(n, depth)
+		})
+		return
+	case "figcaption":
+		el := ui.Column().Style(rc.styleFor(n, s.Of(
+			s.Direction(s.Vertical), s.Align(s.Center), s.Gap(2),
+		)))
+		el = rc.applyNodeMeta(n, el, aria, true)
+		el.Children(func() {
+			if text != "" {
+				ui.Text(text).Style(s.Of(smallMutedStyle, s.TextAlign(s.Center)))
+			}
+			rc.children(n, depth)
+		})
+		return
+	case "svg":
+		source := strings.TrimSpace(text)
+		if source == "" {
+			for _, child := range n.Children {
+				if t := asString(child.Props["text"]); t != "" {
+					source += t
+				}
+			}
+		}
+		if strings.HasPrefix(strings.ToLower(source), "<svg") {
+			if svg, err := ui.ParseSVG([]byte(source)); err == nil {
+				if img := imageElement(svg); img != nil {
+					img.Fit(ui.Contain).Style(rc.styleFor(n,
+						s.Of(s.MaxWidth(s.Percent(100)), s.MaxHeight(240)),
+					))
+					return
+				}
+			}
+		}
+		fallback := firstString(aria, props["title"], "svg")
+		el := ui.Column().Style(rc.styleFor(n, s.Of(
+			s.Padding(spaceXS, spaceSM), s.Radius(radiusMD),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		))).Label(fallback)
+		el = rc.applyNodeMeta(n, el, fallback, true)
+		el.Children(func() { ui.Text(fallback).Style(smallMutedStyle) })
 		return
 	case "button":
 		label := firstString(text, plainText(nodeText(n)), aria, "button")
@@ -1797,7 +2041,7 @@ func (rc *renderContext) elView(n *Node, depth int) {
 		})
 		return
 	case "span", "p", "label", "strong", "em", "code", "small":
-		base := styleFor(n, baseTextStyle)
+		base := rc.styleFor(n, baseTextStyle)
 		switch tag {
 		case "strong":
 			base = s.Of(base, s.FontWeight(s.Semibold))
@@ -1823,7 +2067,7 @@ func (rc *renderContext) elView(n *Node, depth int) {
 		})
 		return
 	default:
-		base := styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS)))
+		base := rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS)))
 		el := ui.Column().Style(base)
 		el = rc.applyNodeMeta(n, el, aria, true)
 		el.Children(func() {

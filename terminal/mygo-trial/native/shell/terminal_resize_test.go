@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/term"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
 )
 
 // terminalGrid is a columns/rows pair a terminal termsize RPC carries.
@@ -313,5 +314,32 @@ func TestTerminalResizeOneCellSendsOneTermsSize(t *testing.T) {
 	if rowAfter != baselineRow || countAfter != 1 {
 		t.Fatalf("resize moved or duplicated the prompt: row %d -> %d, count %d -> %d (text %q)",
 			baselineRow, rowAfter, baselineCount, countAfter, tb.Terminal().Text())
+	}
+}
+
+// TestTerminalForwardsRealCellSize pins the TSP cell report: MyGo hands the
+// view's real cell to Conn.ResizePixels, and the terminal's OnResize must
+// forward it to the TSP host so hello/resize carry 9x18 instead of 8x16.
+func TestTerminalForwardsRealCellSize(t *testing.T) {
+	app, _, tt, tb := newTerminalResizeTest(t)
+	host := app.tspHosts["block-1"]
+	if host == nil {
+		t.Fatal("terminal TSP host missing")
+	}
+	cols, rows := tb.Terminal().Size()
+	conn := tb.Conn()
+	if conn == nil {
+		t.Fatal("terminal connection missing")
+	}
+	if err := conn.ResizePixels(cols, rows, 9, 18); err != nil {
+		t.Fatalf("ResizePixels: %v", err)
+	}
+	if w, h := conn.CellSize(); w != 9 || h != 18 {
+		t.Fatalf("Conn cell = %dx%d, want 9x18", w, h)
+	}
+	tb.Options().OnResize(cols, rows)
+	tt.Frame()
+	if got := host.Snapshot().Cell; got != (tsp.CellSize{W: 9, H: 18}) {
+		t.Fatalf("TSP host cell = %+v, want 9x18", got)
 	}
 }
