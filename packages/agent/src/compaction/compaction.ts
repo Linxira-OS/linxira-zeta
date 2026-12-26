@@ -713,12 +713,20 @@ function resolveCompactionEffort(model: Model, level: ThinkingLevel | undefined)
  * regex-scraping `error.message`. The `auth_unavailable` synthetic
  * (pi-native gateway) does not populate `errorStatus`, hence the legacy
  * message-based check is still required upstream — see issue #986.
+ *
+ * The provider's structured `errorId` is carried too. Status and message text
+ * cannot express every classification the provider already made: a
+ * context-window rejection often arrives with a generic status/body while
+ * `errorId` holds `ContextOverflow`, and `generateSummary`'s shrink loop only
+ * halves the window and retries when the thrown error still classifies as
+ * `ContextOverflow`. Dropping the id aborts compaction on a rejection the
+ * provider already told us how to recover from.
  */
 function createSummarizationError(prefix: string, response: AssistantMessage): Error {
 	const text = `${prefix}: ${response.errorMessage || "Unknown error"}`;
-	return response.errorStatus === undefined
-		? new Error(text)
-		: new AIError.ProviderHttpError(text, response.errorStatus);
+	const error =
+		response.errorStatus === undefined ? new Error(text) : new AIError.ProviderHttpError(text, response.errorStatus);
+	return response.errorId === undefined || response.errorId === 0 ? error : AIError.attach(error, response.errorId);
 }
 
 function shouldRetryHandoffWithAutoToolChoice(response: AssistantMessage): boolean {
