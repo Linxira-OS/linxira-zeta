@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-## [Unreleased] - 2026-12-26
-
 ### Added
 
 - A finished turn's footer now carries OMP telemetry between Copy and Fork: the end time in local `YYYY-MM-DD HH:mm:ss`, `Δ` elapsed, `↓` input, `↑` output, `💾` context, `⏱` final-request time, `⚡` final-request throughput, plus cost and steps. Retry and Rewind are visible beside Fork and run the same turn actions as the hold menu. Every field and button has its own `display.turnFooter.*` switch (all on by default), and the master `display.turnFooter` hides the row.
