@@ -1,23 +1,28 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
  * The status line's facts inside the native composer, where no status strip
- * is drawn: the session cost (`zeta.composer.usage`), every other configured
- * segment as a fact (`zeta.composer.extras`, the bar's flexible space), and
- * the model chip's label and the effort level for the composer's own chips.
+ * is drawn: the context meter along the field's top edge
+ * (`zeta.composer.context`), the session cost (`zeta.composer.usage`), every
+ * other configured segment as a fact (`zeta.composer.extras`, the bar's
+ * flexible space), and the model chip's label and the effort level for the
+ * composer's own chips.
  *
- * Segments shown elsewhere stay out of the extras: the model chip, usage
- * (cost), Tern's pane header (path), the tab title (session name, PR), the
- * HUD (subagents), the editor (vim) and the brand (pi). The terminal status
- * line keeps the context meter; the composer no longer draws a second one.
+ * Segments shown elsewhere stay out of the extras: the model chip, the
+ * context meter and usage (context, cost), Tern's pane header (path), the
+ * tab title (session name, PR), the HUD (subagents), the editor (vim) and
+ * the brand (pi). The branch and changes (git) come from Tern's own
+ * composer-bar chip while it shows the checkout, when the facts carry none.
  */
 import { type Accessor, computed, For, type JSXNode, Show } from "@linxiraos/pi-tui";
-import type { TspPropNode, TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { formatNumber } from "@linxiraos/pi-utils";
+import type { TspMeterMark, TspPropNode, TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
 import { sanitizeStatusText } from "../../modes/view-model/chrome/shared";
 import type { PromptCacheStatus } from "../../modes/view-model/status-line/host";
 import { promptCacheBrief } from "../../modes/view-model/status-line/prompt-cache";
 import type { StatusLineSettings } from "../../modes/view-model/status-line/types";
 import type { StatusFacts } from "./facts";
+import { compactionMark } from "./format";
 import {
 	effectiveStatusSettings,
 	type SegMotion,
@@ -111,12 +116,18 @@ function cacheFactProps(
 	};
 }
 
+/** Where a context level starts, as a share of the window: its percent or its token count, whichever comes first. */
+function levelShare(window: number, percent: number, tokens: number): number {
+	return (window > 0 ? Math.min(percent, (tokens / window) * 100) : percent) / 100;
+}
+
 /** The composer facts of `settings` over `facts` (see the module docs). */
 export function composerFacts(props: {
 	readonly settings: Accessor<StatusLineSettings>;
 	readonly facts: Accessor<StatusFacts>;
 	readonly click: (action: ComposerBarAction) => { click: ComposerBarAction } | undefined;
 }): {
+	readonly context: JSXNode;
 	readonly extras: JSXNode;
 	readonly usage: JSXNode;
 	/** The model chip's label. */
@@ -171,6 +182,55 @@ export function composerFacts(props: {
 		equals: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]),
 	});
 
+	const meter = computed(() => {
+		const state = props.facts();
+		const { percent, window, tokens, compactions } = state.context;
+		const boundaries = state.autoCompact ? state.compaction : undefined;
+		const lines = [
+			percent === null ? "Context usage unknown" : `Context ${Math.round(percent)}% used`,
+			window > 0 ? `${formatNumber(tokens)} of ${formatNumber(window)} tokens` : "No context window",
+		];
+		if (compactions) lines.push(`Compacted ${compactions === 1 ? "once" : `${compactions} times`}`);
+		// The compaction mark is a dim span: hosts set it smaller than the text it follows.
+		const mark = compactionMark(state.context);
+		const label: TspText | undefined = percent === null ? undefined : `${Math.round(percent)}%`;
+		const total: TspText | undefined =
+			window <= 0 ? undefined : mark ? [{ t: formatNumber(window) }, { t: mark, s: "dim" }] : formatNumber(window);
+		if (boundaries) lines.push(`Auto-compact at ${Math.round(boundaries.thresholdPercent)}%`);
+		if (state.speculation === "running") lines.push("Compaction summary in progress");
+		else if (state.speculation === "armed") lines.push("Compaction summary ready");
+		const used = percent === null ? null : Math.min(1, percent / 100);
+		const speculationAt =
+			boundaries?.speculationPercent == null ? null : Math.min(1, boundaries.speculationPercent / 100);
+		const marks: TspMeterMark[] = [];
+		if (boundaries) {
+			if (speculationAt !== null) {
+				marks.push({
+					at: speculationAt,
+					icon: "context.speculation",
+					title: `Compaction summary starts at ${Math.round(speculationAt * 100)}%`,
+					...(state.speculation && state.speculation !== "idle" ? { tone: "accent" as const } : {}),
+				});
+			}
+			marks.push({
+				at: Math.min(1, boundaries.thresholdPercent / 100),
+				icon: "context.compaction",
+				title: `Auto-compact at ${Math.round(boundaries.thresholdPercent)}%`,
+			});
+		}
+		return {
+			value: used,
+			thresholds: { warn: levelShare(window, 50, 150_000), bad: levelShare(window, 90, 500_000) },
+			parts:
+				used !== null && speculationAt !== null && used > speculationAt
+					? [{ value: speculationAt }, { value: used - speculationAt, token: "accent" }]
+					: undefined,
+			marks: marks.length > 0 ? marks : undefined,
+			label,
+			total,
+			title: lines.join("\n"),
+		};
+	});
 	// The session's spend (a Nerd Font subscription marker in it travels as an `icon` span).
 	const cost = computed(
 		() =>
@@ -192,6 +252,21 @@ export function composerFacts(props: {
 	});
 
 	return {
+		context: (
+			<meter
+				key="context"
+				role="zeta.composer.context"
+				style="bar"
+				value={() => meter().value}
+				thresholds={() => meter().thresholds}
+				parts={() => meter().parts}
+				marks={() => meter().marks}
+				label={() => meter().label}
+				total={() => meter().total}
+				title={() => meter().title}
+				actions={props.click("status.context")}
+			/>
+		),
 		extras: (
 			<status key="extras" role="zeta.composer.extras" transparent grow={1}>
 				<For each={keys}>

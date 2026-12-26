@@ -36,6 +36,14 @@ export interface TurnUsageSummary {
 	readonly cost: number;
 	/** Assistant requests the turn made (tool-loop steps). */
 	readonly requests: number;
+	/** Output tokens per second over the turn's wall time; 0 without a span. */
+	readonly tokensPerSecond: number;
+	/** The turn-ending message's completion time (epoch ms). */
+	readonly completedAt?: number;
+	/** Prompt tokens in the last request (input + cache read + cache write). */
+	readonly contextTokens: number;
+	/** The last request's duration (ms). */
+	readonly requestMs: number;
 }
 
 interface ToolResultUsageCarrier {
@@ -68,6 +76,8 @@ export class TurnUsageTally {
 	#output = 0;
 	#cost = 0;
 	#requests = 0;
+	#context = 0;
+	#requestMs = 0;
 
 	/** Drop a partial turn (a new prompt, a fresh run). */
 	reset(): void {
@@ -75,6 +85,8 @@ export class TurnUsageTally {
 		this.#output = 0;
 		this.#cost = 0;
 		this.#requests = 0;
+		this.#context = 0;
+		this.#requestMs = 0;
 	}
 
 	/** Billed subagent work routed through `task` belongs to the turn that spawned it. */
@@ -92,15 +104,22 @@ export class TurnUsageTally {
 		this.#output += usage.output + (usage.orchestration?.output ?? 0);
 		this.#cost += usage.cost.total;
 		this.#requests++;
+		this.#context = usage.input + usage.cacheRead + usage.cacheWrite;
+		this.#requestMs = message.duration ?? 0;
 		if (message.stopReason === "toolUse") return undefined;
+		const elapsedMs = turnElapsedMs(turnStartedAt, message);
 		const summary =
 			this.#input + this.#output > 0 || this.#cost > 0
 				? {
-						elapsedMs: turnElapsedMs(turnStartedAt, message),
+						elapsedMs,
 						input: this.#input,
 						output: this.#output,
 						cost: this.#cost,
 						requests: this.#requests,
+						contextTokens: this.#context,
+						requestMs: this.#requestMs,
+						completedAt: message.completedAt,
+						tokensPerSecond: elapsedMs && this.#output > 0 ? (this.#output * 1000) / elapsedMs : 0,
 					}
 				: undefined;
 		this.reset();

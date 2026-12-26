@@ -249,17 +249,26 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	}
 
 	const changelogRows = changelogCard(theme, look, cardWidth).map(row => spaces(left) + row);
+	const contextRows: string[] = [];
+	if (look.context) {
+		const label = theme.style("muted", look.context.label);
+		const windowLabel = look.context.window ? theme.style("dim", look.context.window) : "";
+		const gap = Math.max(1, cardWidth - visibleWidth(label) - visibleWidth(windowLabel));
+		contextRows.push(spaces(left) + label + spaces(gap) + windowLabel);
+	}
 	const footer = buildFooter(node, cx, look);
 	const available = Math.max(0, viewport - (footer ? 1 : 0));
 	let includeLogo = logo.length > 0;
 	let includeVersion = true;
 	let includeChangelog = changelogRows.length > 0;
+	let includeContext = contextRows.length > 0;
 	let includeHints = hintsRows.length > 0;
 	let includeStatus = statusRows.length > 0;
 	const assemble = (): string[] => [
 		...(includeLogo ? logo : []),
 		...(includeVersion ? [versionRow, ""] : []),
 		...(includeChangelog ? [...changelogRows, ""] : []),
+		...(includeContext ? contextRows : []),
 		...cardRows,
 		...(includeHints ? hintsRows : []),
 		...(includeStatus ? statusRows : []),
@@ -285,8 +294,15 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 		includeVersion = false;
 		body = assemble();
 	}
+	if (body.length > available) {
+		includeContext = false;
+		body = assemble();
+	}
 	let cardTop =
-		(includeLogo ? logo.length : 0) + (includeVersion ? 2 : 0) + (includeChangelog ? changelogRows.length + 1 : 0);
+		(includeLogo ? logo.length : 0) +
+		(includeVersion ? 2 : 0) +
+		(includeChangelog ? changelogRows.length + 1 : 0) +
+		(includeContext ? contextRows.length : 0);
 	if (body.length > available) {
 		body = body.slice(0, available);
 		cardTop = 0;

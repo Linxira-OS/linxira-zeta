@@ -589,6 +589,18 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				// One footer row: Copy at the left, Fork at the row's end. The hold menu
 				// keeps Retry, Rewind and the rest; this row only advertises the two.
 				const controls = answered() && flag(model.finalized, false) && actions() && !rewound();
+				const summary = usage();
+				const metrics = summary
+					? [
+							summary.elapsedMs === undefined ? undefined : `Δ ${formatDuration(summary.elapsedMs)}`,
+							summary.input + summary.output === 0
+								? undefined
+								: `${formatNumber(summary.input + summary.output)} tok`,
+							summary.cost === 0 ? undefined : `$${summary.cost.toFixed(2)}`,
+							`${summary.requests} steps this turn`,
+							summary.tokensPerSecond > 0 ? `${summary.tokensPerSecond.toFixed(1)} tok/s` : undefined,
+						].filter((part): part is string => part !== undefined)
+					: [];
 				return (
 					<row key="turn-usage" role="zeta.turn.usage" gap="xs" align="center">
 						{controls && (
@@ -599,6 +611,27 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 								title="Copy answer"
 								aria="Copy answer"
 								actions={{ click: "copy-answer" }}
+							/>
+						)}
+						{controls && <text key="metrics" spans={[{ t: metrics.join(" · "), s: "muted" }]} wrap="none" />}
+						{controls && (
+							<icon
+								key="retry"
+								name="retry"
+								role="zeta.turn.retry"
+								title="Retry this turn"
+								aria="Retry"
+								actions={{ click: "retry" }}
+							/>
+						)}
+						{controls && (
+							<icon
+								key="rewind"
+								name="rewind"
+								role="zeta.turn.rewind"
+								title="Rewind this turn"
+								aria="Rewind"
+								actions={{ click: "rewind" }}
 							/>
 						)}
 						{controls && (

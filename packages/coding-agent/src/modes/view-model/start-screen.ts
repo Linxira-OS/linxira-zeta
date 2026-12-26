@@ -76,6 +76,11 @@ export type StartScreenLook = {
 	readonly status: StartScreenStatus | null;
 	/** The launch's compact update notice, when one is shown. */
 	readonly changelog?: StartScreenChangelog;
+	/** Context-window occupancy drawn above the composer (`◫ ▰▱… 2%`, right-aligned window). */
+	readonly context?: {
+		readonly label: string;
+		readonly window?: string;
+	};
 	readonly model?: string;
 	readonly effort?: string;
 	readonly mode?: string;

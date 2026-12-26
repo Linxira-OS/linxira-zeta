@@ -25,6 +25,7 @@ import { DEFAULT_SPINNER_INTERVAL_MS, staticEnvironment } from "@linxiraos/pi-tu
 import type { ScreenMode, SelectionMotion, TranscriptScroll } from "@linxiraos/pi-tui/term/backend";
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { formatNumber } from "@linxiraos/pi-utils";
 import type { ChatStyle } from "../../config/chat-style";
 import { setSymbolPreset } from "../../ui/theme/service";
 import type { BackendTabsState } from "../../backend/client";
@@ -32,7 +33,7 @@ import type { BackendTabsController } from "../../backend/attach-tabs";
 import { SessionTabs } from "../../ui/components/session-tabs";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
-import { Composer, ComposerChips } from "../../ui/composer";
+import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
 	DeferredCommand,
 	DeferredCommandModel,
@@ -66,7 +67,7 @@ import {
 	STATUS_SEGMENT_ACTIONS,
 } from "../../ui/status/composer-facts";
 import { createStatusLine, shapePlacement } from "../../ui/status/status-line";
-import { composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
+import { type ComposerStatus, composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
 import { StartScreen } from "../../ui/start-screen/start-screen";
 import { welcomeTip } from "../../ui/welcome/tips";
 import { Welcome, WelcomeModel } from "../../ui/welcome/welcome";
@@ -94,6 +95,15 @@ import {
 	type StartScreenLook,
 } from "../view-model/start-screen";
 import type { SegmentContext } from "../view-model/status-line/types";
+
+/** Ten-cell context fill plus the percent, the first screen's above-composer gauge. */
+function contextGaugeLabel(percent: number): string {
+	const cells = 10;
+	const clamped = Math.max(0, Math.min(100, percent));
+	const filled = Math.max(0, Math.min(cells, Math.round((clamped / 100) * cells)));
+	const icon = currentTheme().symbols.icon("context");
+	return `${icon ? `${icon} ` : ""}${"▰".repeat(filled)}${"▱".repeat(cells - filled)} ${Math.round(percent)}%`;
+}
 
 /**
  * A sidebar build only reads the context gauge and plan mode from the status
@@ -610,11 +620,14 @@ export class AppFrame {
 			},
 		});
 		const chromeStatus = line.chrome.composerStatus;
-		this.composer.setStatus(chromeStatus);
+		const gatedStatus: ComposerStatus = (cx, attachment, width) =>
+			this.startScreen.active() ? undefined : chromeStatus(cx, attachment, width);
+		this.composer.setStatus(gatedStatus);
 		this.#statusPreview = line.preview;
 		this.#statusPanel.set(line.panel);
 		const facts = composerFacts({ settings: statusLine.settings, facts: statusLine.facts, click });
 		this.composer.setSlots({
+			context: facts.context,
 			chips: (
 				<ComposerChips
 					composer={this.composer}
@@ -670,6 +683,8 @@ export class AppFrame {
 			},
 			extras: facts.extras,
 			usage: facts.usage,
+			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
+			info: live ? <ComposerInfo facts={statusLine.facts} /> : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;
@@ -760,6 +775,8 @@ export class AppFrame {
 		const meta = startScreenMeta(facts);
 		const git = startScreenGit(facts);
 		const changelog = this.startScreen.changelog();
+		const contextPercent = facts?.context.percent;
+		const contextWindow = facts?.context.window;
 		return {
 			version: this.welcome.version(),
 			update: this.welcome.update(),
@@ -771,6 +788,14 @@ export class AppFrame {
 			rows: this.shell.size().rows,
 			hints: startScreenHints(),
 			status: this.startScreen.status(),
+			...(contextPercent !== null && contextPercent !== undefined
+				? {
+						context: {
+							label: contextGaugeLabel(contextPercent),
+							...(contextWindow ? { window: formatNumber(contextWindow) } : {}),
+						},
+					}
+				: {}),
 			...(changelog ? { changelog } : {}),
 			...meta,
 			...(git ? { git } : {}),

@@ -152,6 +152,24 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					))}
 				</col>
 			) : null,
+			look.context ? (
+				<row key="context" role="zeta.start.context" justify="between" align="center">
+					<text
+						key="context-label"
+						role="zeta.start.context.label"
+						spans={[{ t: look.context.label, s: "muted" }]}
+						wrap="none"
+					/>
+					{look.context.window ? (
+						<text
+							key="context-window"
+							role="zeta.start.context.window"
+							spans={[{ t: look.context.window, s: "dim" }]}
+							wrap="none"
+						/>
+					) : null}
+				</row>
+			) : null,
 			<col key="card" role="zeta.start.card" align={align}>
 				{props.composer}
 				{metaNode(look)}

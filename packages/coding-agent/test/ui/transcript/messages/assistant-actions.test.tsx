@@ -94,7 +94,7 @@ test("one Copy glyph and one trailing Fork glyph run copy-answer and fork-turn",
 						message,
 						finalized: true,
 						actions: true,
-						turnUsage: { elapsedMs: 1200, input: 10, output: 5, cost: 0, requests: 1 },
+						turnUsage: { elapsedMs: 1200, input: 10, output: 5, cost: 0, requests: 1, tokensPerSecond: 4.2 },
 						onAction: (act, copyText) => seen.push({ act, copyText, at: message.timestamp }),
 					}}
 				/>,
@@ -141,7 +141,7 @@ test("the footer controls show only on a completed, answered, non-rewound turn w
 				finalized,
 				rewound,
 				actions: true,
-				turnUsage: { elapsedMs: 1200, input: 10, output: 5, cost: 0, requests: 1 },
+				turnUsage: { elapsedMs: 1200, input: 10, output: 5, cost: 0, requests: 1, tokensPerSecond: 4.2 },
 			};
 			const node = single(<AssistantMessageBlock model={model} />);
 			const term = createTestTerminal(() => ({ main: [node] }), { columns: 80, rows: 14, theme: THEME });
