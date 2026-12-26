@@ -72,10 +72,10 @@ describe("subagents HUD", () => {
 			"  … 1 more — expand",
 		]);
 		expect(block.hits?.map(hit => [hit.row, hit.height, hit.act])).toEqual([
-			[2, 1, "subagents.focus=a"],
-			[3, 1, "subagents.focus=b"],
-			[4, 1, "subagents.focus=c"],
-			[5, 1, "subagents.toggle"],
+			[2, 1, "agents.agent.open:a"],
+			[3, 1, "agents.agent.open:b"],
+			[4, 1, "agents.agent.open:c"],
+			[5, 1, "hud.subagents.toggle"],
 		]);
 		model.expanded.set(true);
 		expect(paint(() => <SubagentHud model={model} />).rows.slice(-2)).toEqual([
@@ -94,13 +94,13 @@ describe("subagents HUD", () => {
 				const expander = before.rows.findIndex(row => stripEscapes(row).includes("more — expand"));
 				expect(expander).toBeGreaterThanOrEqual(0);
 
-				env.setHover({ node: root, act: "subagents.toggle" });
+				env.setHover({ node: root, act: "hud.subagents.toggle" });
 				const hovered = paintNode(env, root, 80);
 				expect(hovered.rows[expander]).not.toBe(before.rows[expander]);
 				expect(hovered.rows[expander]).toContain("\x1b[48;");
 
 				const agentRow = hovered.rows.findIndex(row => stripEscapes(row).includes("Work on b"));
-				env.setHover({ node: root, act: "subagents.focus=b" });
+				env.setHover({ node: root, act: "agents.agent.open:b" });
 				const agentHovered = paintNode(env, root, 80);
 				expect(agentHovered.rows[agentRow]).not.toBe(before.rows[agentRow]);
 				expect(agentHovered.rows[agentRow]).toContain("\x1b[48;");

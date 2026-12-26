@@ -15,8 +15,8 @@ export type DockSlot =
 	/** `!`/`$` runs started while the agent streams, until they move into the transcript. */
 	| "pendingShell"
 	| "pendingMessages"
-	| "todo"
-	| "subagents"
+	/** The closed rail's composite HUD: the plan left, running agents right. */
+	| "bottomHud"
 	| "btw"
 	/** A docked command report (`/changelog`, …); Esc clears it. */
 	| "report"
@@ -48,8 +48,7 @@ export type DockSlot =
 export const TERMINAL_DOCK: readonly DockSlot[] = [
 	"pendingShell",
 	"pendingMessages",
-	"todo",
-	"subagents",
+	"bottomHud",
 	"btw",
 	"report",
 	"omfg",

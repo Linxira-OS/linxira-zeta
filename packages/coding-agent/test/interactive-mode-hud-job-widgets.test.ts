@@ -232,7 +232,7 @@ describe("InteractiveMode HUD pills", () => {
 
 			registry.setStatus(id, "idle");
 			const idle = agentsSegment();
-			expect(prop(idle, "actions")).toEqual({ click: "agents.open" });
+			expect(prop(idle, "actions")).toEqual({ click: "agents.hub.open" });
 			expect(prop(idle, "title")).toStartWith("No agents running · 1 in this session");
 
 			registry.unregister(id);

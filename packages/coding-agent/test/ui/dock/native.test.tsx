@@ -510,7 +510,7 @@ describe("HUD pills", () => {
 								k: "row",
 								key: "agents",
 								p: {
-									actions: { click: "agents.open" },
+									actions: { click: "agents.hub.open" },
 									align: "center",
 									aria: "2 agents running",
 									gap: "xs",
@@ -566,7 +566,7 @@ describe("HUD pills", () => {
 		model.agentsInSession.set(3);
 		const segment = described(() => <HudPills model={model} />).c?.[0]?.c?.[0];
 		expect(segment?.p).toEqual({
-			actions: { click: "agents.open" },
+			actions: { click: "agents.hub.open" },
 			align: "center",
 			aria: "No agents running · 3 in this session",
 			gap: "xs",

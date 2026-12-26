@@ -451,6 +451,7 @@ import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
 import { deferredMaxRows, Tape, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
+import { AGENTS_HUB_OPEN, agentOpenAction, parseAgentAction } from "../ui/components/actions";
 import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../ui/overlays/panels/error-banner";
 import { PlanReview, planReviewSheet } from "../ui/overlays/panels/plan-review";
@@ -579,9 +580,9 @@ type LiveUiSettings = SettingValueOf<typeof cfgLiveUiSettings>;
 
 const STILL_CLOSING_DELAY_MS = 3_000;
 const JUDGMENT_BATCH_PROGRESS_RETAIN_MS = 1_000;
-/** A transcript action naming an agent to view (a live task card's agent row). */
-const SUBAGENT_FOCUS_ACT = "subagents.focus=";
-const SUBAGENT_ACTIVITY_ACT = "subagents.activity=";
+/** Task cards still emit the pre-D8 spellings; `agents.agent.open:<id>` is the canonical row action. */
+const LEGACY_TASK_AGENT_FOCUS_ACT = "subagents.focus=";
+const LEGACY_TASK_AGENT_ACTIVITY_ACT = "subagents.activity=";
 /** The composer's hint while an ask waits above it. */
 const ASK_COMPOSER_HINT = "↑ answer the questions above, or type here to skip them";
 /** Tern's placeholder while an ask waits above the composer. */
@@ -1929,11 +1930,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#releaseTray();
 			this.#tray.dispose();
 		});
-		this.hud.pills.onOpenAgents = () => this.showAgentHub();
+		this.hud.pills.onOpenAgents = () => void this.#handleAgentAction(AGENTS_HUB_OPEN);
 		this.hud.pills.onOpenJobs = () => this.showJobsSheet();
-		this.hud.subagents.onFocus = id => this.#focusSubagentFromHud(id);
-		this.hud.subagents.onActivity = id => this.showAgentHub({ activityAgentId: id });
-		this.hud.subagents.onHub = () => this.showAgentHub({ initialSection: "agents" });
+		this.hud.subagents.onOpenAgent = id => void this.#handleAgentAction(agentOpenAction(id));
+		this.hud.subagents.onHub = () => void this.#handleAgentAction(AGENTS_HUB_OPEN);
 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
 		this.hud.queue.onEdit = () => this.handleDequeue();
 
@@ -2040,8 +2040,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			new SidebarComponent({
 				session: this.session,
 				subagents: () => this.#observerRegistry.getSessions(),
-				openSubagents: () => this.showAgentHub({ initialSection: "agents" }),
-				openSubagentActivity: id => this.showAgentHub({ activityAgentId: id }),
+				openSubagents: () => void this.#handleAgentAction(AGENTS_HUB_OPEN),
+				openSubagentActivity: id => void this.#handleAgentAction(agentOpenAction(id)),
 				mcp: {
 					pending: this.#mcpPendingServers,
 					connected: this.#mcpConnectedServers,
@@ -2204,10 +2204,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.shell.transcript.onSelect = href => this.#onTranscriptSelect(href);
 		// Running task cards link to the agent's activity; fleet buttons act on their item.
 		this.shell.transcript.onAction = (act, value) => {
-			if (act.startsWith(SUBAGENT_FOCUS_ACT)) this.#focusSubagentFromHud(act.slice(SUBAGENT_FOCUS_ACT.length));
-			else if (act.startsWith(SUBAGENT_ACTIVITY_ACT))
-				this.showAgentHub({ activityAgentId: act.slice(SUBAGENT_ACTIVITY_ACT.length) });
-			else this.#onFleetAction(act, value);
+			if (this.#handleAgentAction(act)) return;
+			const legacy = this.#legacyAgentAction(act);
+			if (legacy !== undefined) {
+				this.#openAgentFromAction(legacy);
+				return;
+			}
+			this.#onFleetAction(act, value);
 		};
 		const host = this.shell.host;
 		if (!host) return;
@@ -2293,8 +2296,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** A reply's transcript control (retry, copy, switch model, a turn's hold-menu action). */
 	#onTranscriptAction(act: string, message: AssistantMessage | undefined, copyText?: string): void {
-		if (act.startsWith(SUBAGENT_ACTIVITY_ACT)) {
-			this.showAgentHub({ activityAgentId: act.slice(SUBAGENT_ACTIVITY_ACT.length) });
+		if (this.#handleAgentAction(act)) return;
+		const legacy = this.#legacyAgentAction(act);
+		if (legacy !== undefined) {
+			this.#openAgentFromAction(legacy);
 			return;
 		}
 		switch (act) {
@@ -2343,16 +2348,31 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
-	/** A click on a subagent's rows in the HUD: view its transcript. */
-	#focusSubagentFromHud(id: string): void {
-		if (id === this.focusedAgentId) {
-			// Reaffirming the current view is still the user's latest click.
-			this.invalidatePendingFocus();
-			return;
+	/**
+	 * One table for every agent link (ADR-0207 D8): the dock HUDs, the sidebar,
+	 * the pill and the transcript all emit `agents.hub.open` or
+	 * `agents.agent.open:<id>`, and only this method decides what they open.
+	 * Returns whether the action was an agent link.
+	 */
+	#handleAgentAction(act: string): boolean {
+		const target = parseAgentAction(act);
+		if (!target) return false;
+		if ("hub" in target) this.showAgentHub({ initialSection: "agents" });
+		else this.#openAgentFromAction(target.agentId);
+		return true;
+	}
+
+	/** The pre-D8 task-card spelling as an agent id, or undefined for any other action. */
+	#legacyAgentAction(act: string): string | undefined {
+		for (const prefix of [LEGACY_TASK_AGENT_FOCUS_ACT, LEGACY_TASK_AGENT_ACTIVITY_ACT]) {
+			if (act.startsWith(prefix)) return act.slice(prefix.length);
 		}
-		this.focusAgentSession(id).catch((error: unknown) =>
-			this.showStatus(error instanceof Error ? error.message : String(error)),
-		);
+		return undefined;
+	}
+
+	/** One agent's activity page in the Agent Hub. */
+	#openAgentFromAction(id: string): void {
+		this.showAgentHub({ activityAgentId: id });
 	}
 
 	/** Flip the pinned jump list between its collapsed few and the full list, overriding the setting. */
