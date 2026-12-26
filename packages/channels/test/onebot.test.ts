@@ -168,6 +168,7 @@ describe("OneBotChannel", () => {
 		const dir = await mkdtemp(join(tmpdir(), "zeta-onebot-"));
 		const sockets: FakeSocket[] = [];
 		const seen: InboundMessage[] = [];
+		const delivered = Promise.withResolvers<void>();
 		const fetchImpl = async (): Promise<Response> =>
 			new Response(new Uint8Array([9, 8, 7]), {
 				status: 200,
@@ -176,7 +177,10 @@ describe("OneBotChannel", () => {
 		const channel = new OneBotChannel({
 			endpoint: "ws://127.0.0.1:3001",
 			selfId: "10001",
-			onMessage: message => seen.push(message),
+			onMessage: message => {
+				seen.push(message);
+				delivered.resolve();
+			},
 			createSocket: autoOpenFactory(sockets),
 			probeIntervalMs: 0,
 			pingIntervalMs: 0,
@@ -192,7 +196,7 @@ describe("OneBotChannel", () => {
 			message_id: 9,
 			message: [{ type: "image", data: { file: "x.jpg", url: "https://img.test/x.jpg" } }],
 		});
-		await tick(20);
+		await delivered.promise;
 		expect(seen).toHaveLength(1);
 		const attachment = seen[0]!.attachments?.[0];
 		expect(attachment?.size).toBe(3);

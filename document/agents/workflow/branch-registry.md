@@ -48,6 +48,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
 | `fix/chat-column-ci` | fix | Chat column CI fix；worktree `temp/chat-column-fix` | parent | 2026-12-25 | 合入 main 后删 |
+| `fix/ci-owner-1.5.43` | fix | 1.5.43 CI repairs for npm publish；worktree `temp/ci-owner` | parent | 2026-12-26 | 合入 main 后删 |
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
 

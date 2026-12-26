@@ -16,7 +16,7 @@ import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { jsx, type KeyEvent, signal } from "@linxiraos/pi-tui";
 import { TempDir } from "@linxiraos/pi-utils";
-import { cfgTuiMouse, cfgTuiSidebar } from "@linxiraos/zeta/modes/settings";
+import { cfgStartupQuiet, cfgTuiMouse, cfgTuiSidebar } from "@linxiraos/zeta/modes/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal, transcriptText } from "./helpers/mode-terminal";
 
@@ -179,6 +179,9 @@ describe("inline click-to-focus geometry", () => {
 
 	it("expands and collapses the pinned jump list through SGR clicks", async () => {
 		cfgTuiMouse.set(mode.settings, true);
+		cfgTuiSidebar.set(mode.settings, false);
+		// A quiet start keeps the first screen out of the dock, so the bottom HUD owns it.
+		cfgStartupQuiet.set(mode.settings, true);
 		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();

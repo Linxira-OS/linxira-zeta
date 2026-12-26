@@ -18,7 +18,7 @@
  *   placeholders out.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { anchoredRise } from "@linxiraos/pi-tui/driver/images/anchor";
+import { anchoredRise, RESERVED_ROW } from "@linxiraos/pi-tui/driver/images/anchor";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
@@ -158,7 +158,8 @@ function paintConcise(node: UiNode, props: ToolProps, line: HubRecentLine, cx: P
  * under a dim `… N more lines` marker for the rest. An image is kept whole or
  * dropped: its draw rides on its last row and moves up over the reserved rows
  * above it (`anchoredRise`), so a cut image would paint over the rows above
- * it. Rows after a dropped image fill the room it leaves. Hits are clipped to
+ * it. Rows after a dropped image fill the room it leaves; reserved rows that
+ * draw nothing (a pending or demoted image) spend no room. Hits are clipped to
  * the rows kept; a cursor in a dropped row goes. Undefined when the heading
  * leaves no room for a body row and the marker, or no row fits.
  */
@@ -167,20 +168,36 @@ function headWindow(block: Block, rows: number, cx: PaintContext, foldable: bool
 	const head = block.heading ?? block.rows.findIndex(row => Bun.stripANSI(row).trim().length > 0) + 1;
 	if (head <= 0 || head >= rows - 1) return undefined;
 	// The marker takes the viewport's last row; the body keeps the rows between.
-	let end = Math.min(total, head + (rows - head - 1));
-	if (end < total) {
-		// Do not cut through an image: pull `end` back to the image's first row.
-		for (let index = head; index < end; index++) {
-			const rise = anchoredRise(block.rows[index]!);
-			if (rise === 0) continue;
-			end = Math.min(end, index - rise);
-		}
+	const capacity = rows - head - 1;
+	// Whole anchored images in the body, keyed by their first row.
+	const spans = new Map<number, number>();
+	for (let index = head; index < total; index++) {
+		const rise = anchoredRise(block.rows[index]!);
+		if (rise === 0) continue;
+		const start = index - rise;
+		if (start >= head) spans.set(start, index);
 	}
-	if (end <= head) return undefined;
-	const hidden = total - end;
 	const kept: number[] = [];
 	for (let source = 0; source < head; source++) kept.push(source);
-	for (let source = head; source < end; source++) kept.push(source);
+	let count = 0;
+	for (let source = head; source < total && count < capacity; source++) {
+		const spanEnd = spans.get(source);
+		if (spanEnd !== undefined) {
+			const size = spanEnd - source + 1;
+			if (count + size <= capacity) {
+				for (let inner = source; inner <= spanEnd; inner++) kept.push(inner);
+				count += size;
+			}
+			source = spanEnd;
+			continue;
+		}
+		// A reserved row with no draw (pending/demoted image) draws nothing.
+		if (block.rows[source]!.includes(RESERVED_ROW)) continue;
+		kept.push(source);
+		count++;
+	}
+	if (count === 0) return undefined;
+	const hidden = total - kept.length;
 	const to = new Int32Array(total).fill(-1);
 	kept.forEach((source, at) => {
 		to[source] = at;

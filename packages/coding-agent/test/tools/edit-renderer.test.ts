@@ -276,10 +276,10 @@ describe("edit tool card", () => {
 		);
 		expect(rendered).toContain("first-added");
 		expect(rendered).toContain("second-added");
-		expect(rendered).not.toContain("content above");
+		expect(rendered).not.toContain("content below");
 	});
 
-	it("keeps the newest lines of a huge streaming preview without counting the discarded prefix", () => {
+	it("keeps the first lines of a huge streaming preview without counting the discarded suffix", () => {
 		const diff = [
 			"@@ -1,10000 +1,12 @@",
 			...Array.from({ length: 10_000 }, (_, index) => `-hidden-line-${index + 1}`),
@@ -291,8 +291,10 @@ describe("edit tool card", () => {
 			{ file_path: "/tmp/large-preview.ts", previewDiff: diff },
 			{ editMode: "replace", width: 200 },
 		);
-		expect(rendered).toContain("visible-tail-12");
+		expect(rendered).toContain("hidden-line-1");
 		expect(rendered).not.toContain("hidden-line-10000");
+		expect(rendered).not.toContain("visible-tail-12");
+		expect(rendered).toContain("content below");
 		expect(rendered).not.toContain("more hunks");
 	});
 

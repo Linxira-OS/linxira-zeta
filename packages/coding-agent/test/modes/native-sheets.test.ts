@@ -416,8 +416,10 @@ describe("sheets Tern draws", () => {
 		});
 
 		const { props, screen } = sheetOf(ui);
-		expect(props).toEqual({ anchor: "bottom", size: "lg", modal: true });
-		expect(screen.k).toBe("rows");
+		expect(props).toEqual({ anchor: "bottom", size: "lg", modal: true, closeAction: "overlay.close" });
+		expect(screen.k).toBe("col");
+		expect(ui.node("button", "esc-close").p.role).toBe("zeta.ui.close");
+		expect(ui.node("rows").k).toBe("rows");
 		ui.type("q");
 		expect(keys).toEqual(["q"]);
 
@@ -439,8 +441,9 @@ describe("sheets Tern draws", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 
-		// The view is the page's `main`; no sheet wraps it.
-		expect(ui.node("rows").parent).toBe("main");
+		// The view sits in the page's body under the shared close row; no sheet wraps it.
+		expect(ui.node("rows").parent).toBe("main/extension-screen/extension-body");
+		expect(ui.node("button", "esc-close").p.role).toBe("zeta.ui.close");
 		expect(() => ui.node("overlay")).toThrow();
 
 		finish?.();

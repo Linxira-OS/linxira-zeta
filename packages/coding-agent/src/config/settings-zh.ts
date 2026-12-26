@@ -1827,30 +1827,6 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "Present 默认模式",
 		description: "`present` 调用未指定 `mode` 时使用的报告形态；它决定必备章节与卡片上的模式标签",
 	},
-	"present.mode::audit": {
-		label: "审计",
-		description: "带严重度、热力图与附录的证据化发现",
-	},
-	"present.mode::status": {
-		label: "状态",
-		description: "跨工作流或指标的完成度与健康状态",
-	},
-	"present.mode::roadmap": {
-		label: "路线图",
-		description: "里程碑、排序、依赖与发布门禁",
-	},
-	"present.mode::comparison": {
-		label: "对比",
-		description: "选项矩阵、权衡与推荐结论",
-	},
-	"present.mode::review": {
-		label: "评审",
-		description: "风险、待决事项与负责人",
-	},
-	"present.mode::handoff": {
-		label: "交接",
-		description: "脱离对话记录仍可用的状态、产物与下一步",
-	},
 	"mcp.presets.stylekit": {
 		label: "StyleKit MCP",
 		description:
@@ -2871,6 +2847,30 @@ const ZH_PHONON_VOICE_LABELS = {
  * `description` is omitted only when the schema entry has no description.
  */
 export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; description?: string }>> = {
+	"present.mode::audit": {
+		label: "审计",
+		description: "带严重度、热力图与附录的证据化发现",
+	},
+	"present.mode::status": {
+		label: "状态",
+		description: "跨工作流或指标的完成度与健康状态",
+	},
+	"present.mode::roadmap": {
+		label: "路线图",
+		description: "里程碑、排序、依赖与发布门禁",
+	},
+	"present.mode::comparison": {
+		label: "对比",
+		description: "选项矩阵、权衡与推荐结论",
+	},
+	"present.mode::review": {
+		label: "评审",
+		description: "风险、待决事项与负责人",
+	},
+	"present.mode::handoff": {
+		label: "交接",
+		description: "脱离对话记录仍可用的状态、产物与下一步",
+	},
 	"auth.unpausedProviders::google-antigravity": {
 		label: "Google Antigravity",
 		description:

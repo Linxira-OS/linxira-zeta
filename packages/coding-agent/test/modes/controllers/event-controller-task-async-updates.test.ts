@@ -360,18 +360,21 @@ describe("EventController async update finalization", () => {
 			const rebuiltCard = ctx.pendingTools.get("tc-bash")!;
 			term.render();
 			expect(term.history()).toEqual([]);
-			expect(term.screen().join("\n")).toContain("Off-screen sample");
-			expect(term.screen().join("\n")).not.toContain("Second sample");
+			expect(blockText(rebuiltCard.block)).toContain("Off-screen sample");
+			expect(blockText(rebuiltCard.block)).not.toContain("Second sample");
+			// The viewport is shorter than the card: it keeps its head and reports the rest below.
+			expect(term.screen().join("\n")).toContain("more lines");
 
 			// The rebuilt card follows the job again, and freezes again once its content scrolls off.
 			await controller.handleEvent(jobFrame(bashResult("Sample after rebuild")));
 			term.render();
-			expect(term.screen().join("\n")).toContain("Sample after rebuild");
+			expect(blockText(rebuiltCard.block)).toContain("Sample after rebuild");
 			expect(term.backend.contentInHistory(rebuiltCard.block.node)).toBe(true);
 			await controller.handleEvent(jobFrame(bashResult("Dropped after rebuild", "completed", 0)));
 			term.render();
-			expect(term.screen().join("\n")).toContain("Sample after rebuild");
 			expect(term.screen().join("\n")).not.toContain("Dropped after rebuild");
+			expect(blockText(rebuiltCard.block)).toContain("Sample after rebuild");
+			expect(blockText(rebuiltCard.block)).not.toContain("Dropped after rebuild");
 		} finally {
 			transcript.attach(undefined);
 			term.dispose();

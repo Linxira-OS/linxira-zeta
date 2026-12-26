@@ -32,3 +32,19 @@ The owner now wants the same shape for third-party agents (Codex, Claude Code, O
 - No vendoring or automatic `npx` install.
 - No silent capability grant; no fs/terminal client capabilities beyond ADR-0126.
 - No walking back the standalone-first model; external dispatch does not require `serve`.
+
+## Alternatives
+
+- **Keep the 2.0 deferral.** Rejected: the owner moved external-agent dispatch forward to 1.5.44 so the task/Team closed loop is exercised with third-party agents in this line.
+- **A separate external-agent scheduler or manifest runner.** Rejected: external agents are workers on the existing `task` contract, not a second scheduler or hidden manager.
+- **A settings-only configuration surface.** Rejected: the settings page is already too large; detection and safe configuration stay reachable from the agent side with explicit consent.
+- **Vendoring or auto-installing third-party CLIs.** Rejected: the catalog only detects installed agents and dispatches them; nothing is downloaded implicitly.
+
+## Links
+
+- [ADR-0126](0126-acp-is-a-host-client.md)
+- [ADR-0139](0139-standalone-first-serve-optional.md)
+- [ADR-0175](0175-hexagonal-team-topology.md)
+- [external agents](../acp-external-agents.md)
+- [CC Switch research](../agents/surface/external-agent-dispatch.md)
+- [roadmap](../roadmap.md)
