@@ -26,11 +26,14 @@ const screen = (key: string, view: UiNode): JSXNode => (
  * view as a page, and any other in a modal sheet at the bottom edge.
  */
 export function extensionOverlay(view: UiNode, fullscreen: boolean, native: boolean, onClose?: () => void): JSXNode {
-	const onKey = onClose === undefined ? undefined : (key: { readonly id: string }): boolean => {
-		if (key.id !== "escape") return false;
-		onClose();
-		return true;
-	};
+	const onKey =
+		onClose === undefined
+			? undefined
+			: (key: { readonly id: string }): boolean => {
+					if (key.id !== "escape") return false;
+					onClose();
+					return true;
+				};
 	if (!native) {
 		// The view draws its own look: no frame, the screen's width, at the bottom edge.
 		return fullscreen ? (
@@ -67,14 +70,7 @@ export function extensionOverlay(view: UiNode, fullscreen: boolean, native: bool
 		);
 	}
 	return (
-		<overlay
-			key="extension"
-			anchor="bottom"
-			size="lg"
-			modal
-			closeAction={OVERLAY_CLOSE_ACTION}
-			onKey={onKey}
-		>
+		<overlay key="extension" anchor="bottom" size="lg" modal closeAction={OVERLAY_CLOSE_ACTION} onKey={onKey}>
 			{screen("extension-screen", view)}
 		</overlay>
 	);

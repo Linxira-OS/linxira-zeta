@@ -76,10 +76,7 @@ function activePanel(ui: Ui, page: NativeSurface): NativeNode | undefined {
 	return wrapper.c
 		.map(id => ui.get(id))
 		.find(
-			node =>
-				node.p.role !== "zeta.inspect.tabs" &&
-				node.p.role !== "zeta.inspect.head" &&
-				node.p.hidden !== true,
+			node => node.p.role !== "zeta.inspect.tabs" && node.p.role !== "zeta.inspect.head" && node.p.hidden !== true,
 		);
 }
 

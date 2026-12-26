@@ -68,6 +68,8 @@ function buildTurn() {
 		cost: 0,
 		requests: 2,
 		tokensPerSecond: 10,
+		requestOutput: 20,
+		turnTokensPerSecond: 10,
 		contextTokens: 30,
 		requestMs: 500,
 	});

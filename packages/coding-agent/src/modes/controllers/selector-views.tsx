@@ -23,7 +23,14 @@ export function fullscreenMenuView(
 	page: PageProps = SESSION_PAGE,
 ): JSXNode {
 	return (
-		<overlay key={key} size="full" role="zeta.app.screen" page={page} closeAction={OVERLAY_CLOSE_ACTION} onKey={onKey}>
+		<overlay
+			key={key}
+			size="full"
+			role="zeta.app.screen"
+			page={page}
+			closeAction={OVERLAY_CLOSE_ACTION}
+			onKey={onKey}
+		>
 			{content}
 		</overlay>
 	);
