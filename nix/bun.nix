@@ -1615,9 +1615,9 @@
     url = "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz";
     hash = "sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==";
   };
-  "lucide-react@1.94.0" = fetchurl {
-    url = "https://registry.npmjs.org/lucide-react/-/lucide-react-1.94.0.tgz";
-    hash = "sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==";
+  "lucide-react@1.96.0" = fetchurl {
+    url = "https://registry.npmjs.org/lucide-react/-/lucide-react-1.96.0.tgz";
+    hash = "sha512-ctA7nWIg+xWPGZZDZbvoQuwelmaE0jFLu4NDujKRCLvIH49gV7K/IC0ed+B45YeKo3Gxkd7cEnbups/9k07hhw==";
   };
   "magic-string@1.5.3" = fetchurl {
     url = "https://registry.npmjs.org/magic-string/-/magic-string-1.5.3.tgz";

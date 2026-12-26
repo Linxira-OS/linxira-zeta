@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.43] - 2026-12-26
+
 - No user-visible changes.
-
-## [1.5.42] - 2026-12-26
-
-### Fixed
-
-- Compaction failures keep their `errorId` in the persisted error status, so the failure remains traceable after the failed turn.
 
 ## [19.3.0] - 2026-11-28
 
@@ -196,6 +192,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.42] - 2026-12-26
+
+### Fixed
+
+- Compaction failures keep their `errorId` in the persisted error status, so the failure remains traceable after the failed turn.
 
 ## [1.5.41] - 2026-12-25
 

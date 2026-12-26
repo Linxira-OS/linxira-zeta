@@ -1,20 +1,10 @@
 ## [Unreleased]
 
+## [1.5.43] - 2026-12-26
+
 ### Added
 
 - A finished turn's footer now carries OMP telemetry between Copy and Fork: the end time in local `YYYY-MM-DD HH:mm:ss`, `Δ` elapsed, `↓` input, `↑` output, `💾` context, `⏱` final-request time, `⚡` final-request throughput, plus cost and steps. Retry and Rewind are visible beside Fork and run the same turn actions as the hold menu. Every field and button has its own `display.turnFooter.*` switch (all on by default), and the master `display.turnFooter` hides the row.
-
-### Removed
-
-- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
-- `statusLine.turnTelemetry` and the never-rendered `turn_stats` status-line segment; the per-turn numbers now live in the turn footer.
-
-## [1.5.42] - 2026-12-26
-
-### Changed
-
-- The composer's prompt field paints the theme's `selectedBg` in the status-band, Claude Code, Pi, borderless, and top-rule shapes; the filled `field` and `rail` shapes use the same gray. The rounded box keeps its framed surface. The input no longer blends into an arbitrary terminal background.
-- Hosted TUI chrome now owns the sidebar title row and close/reopen affordances, and figure painters use the same `zetacode.figure.*` roles as the figure emitter.
 
 ### Fixed
 
@@ -25,6 +15,11 @@
 - Compaction failures keep their `errorId` in the persisted error status, so the error remains traceable after the failed turn.
 - DeepSeek web search accepts queries up to 10,000 characters, matching the documented provider limit.
 - The hosted TUI sidebar keeps its screenshot rail, open/close controls, and title row when the host supplies its own chrome.
+
+### Removed
+
+- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
+- `statusLine.turnTelemetry` and the never-rendered `turn_stats` status-line segment; the per-turn numbers now live in the turn footer.
 
 ## [19.3.0] - 2026-11-28
 
@@ -184,6 +179,13 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.42] - 2026-12-26
+
+### Changed
+
+- The composer's prompt field paints the theme's `selectedBg` in the status-band, Claude Code, Pi, borderless, and top-rule shapes; the filled `field` and `rail` shapes use the same gray. The rounded box keeps its framed surface. The input no longer blends into an arbitrary terminal background.
+- Hosted TUI chrome now owns the sidebar title row and close/reopen affordances, and figure painters use the same `zetacode.figure.*` roles as the figure emitter.
 
 ## [1.5.41] - 2026-12-25
 

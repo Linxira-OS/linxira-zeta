@@ -1,8 +1,6 @@
 ## [Unreleased]
 
-- No user-visible changes.
-
-## [1.5.42] - 2026-12-26
+## [1.5.43] - 2026-12-26
 
 - No user-visible changes.
 
@@ -22,6 +20,10 @@
 ### Fixed
 
 - Improved diagnostics when a configured embedding provider fails, making provider errors visible in logs while preserving the existing fallback behavior.
+
+## [1.5.42] - 2026-12-26
+
+- No user-visible changes.
 
 ## [1.5.41] - 2026-12-25
 
