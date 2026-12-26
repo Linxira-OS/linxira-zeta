@@ -17,6 +17,34 @@ The provider-facing prompt is an ordered block array. Static, cwd-independent bl
 
 On Anthropic, the system cache breakpoint lands on the last block before the first `<project-context>` (or `<memories>`) block, so sessions and subagent spawns of the same agent in different directories (for example one git worktree per task) share the static prompt as a cached prefix. Other providers receive the same ordered blocks.
 
+## Progressive first prompt
+
+`prompt.progressive` (default on) starts an interactive main session's first
+request with the core prompt: block 0 of the bundled template and only
+`read`, `bash`, `edit`, and `write`, with the four kept top-level even when
+`tools.commands` would mount them under `bash`. The first request omits the
+trailing `<project-context>` footer (AGENTS/context files, workspace tree,
+nested-repository context), skills and rules, memory/auto-learn/taste/MCP
+append blocks, eval-prelude guidance, and the mounted-command catalog.
+
+The first completed assistant reply escalates the session in place: when the
+turn continues with more tool calls, the before-model-call hook rebuilds the
+full prompt and roster before the next request; when the reply ended the
+turn, the next turn's preparation does it. Escalation is one-way for the
+session, and prompt-cache warming starts from the full prompt.
+
+The phase never starts for:
+
+- non-interactive hosts (`hasUI: false`, the SDK/library default) and
+  subagents;
+- sessions resumed or forked from an existing transcript, which were already
+  sent the full prompt;
+- models with `thinking.prefixBinding` (Anthropic signed thinking), where the
+  first request's prefix is bound from the first call on.
+
+`prompt.progressive: false` renders the full prompt from the first token,
+exactly as earlier releases did.
+
 ## Inputs and precedence
 
 | Input                                   | Source                 | Effect                                                                                                                             |

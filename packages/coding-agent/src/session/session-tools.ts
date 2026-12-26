@@ -200,15 +200,25 @@ export interface SettingsGatedToolDelta {
 }
 
 /**
+ * Which prompt phase a rebuild renders. `core` is a `prompt.progressive`
+ * session's first request: the stable harness prompt and the core tools, with
+ * no skills, project context files, rules, workspace tree, memory or MCP
+ * guidance. `full` is every later request.
+ */
+export type PromptPhase = "core" | "full";
+
+/**
  * Renders the base prompt for an active tool set. `toolCommands` is the tool
  * command state to render: the live state, or a frozen prefix's committed
- * roster when a rebuild re-renders it. Supplied by `sdk.ts`; called on every
+ * roster when a rebuild re-renders it. `phase` is the progressive phase the
+ * session is in; omitted means `full`. Supplied by `sdk.ts`; called on every
  * prompt rebuild.
  */
 export type SystemPromptRebuilder = (
 	toolNames: string[],
 	tools: Map<string, AgentTool>,
 	toolCommands: ToolCommandState | undefined,
+	phase?: PromptPhase,
 ) => Promise<BuildSystemPromptResult>;
 
 interface SessionToolsOptions {
@@ -244,6 +254,19 @@ interface SessionToolsOptions {
 	 */
 	reconcileSettingsGatedTools?: (isBuiltIn: (name: string) => boolean) => Promise<SettingsGatedToolDelta>;
 	rebuildSystemPrompt?: SystemPromptRebuilder;
+	/**
+	 * First-turn progressive prompt (`prompt.progressive`). When set, the
+	 * session starts in the `core` phase and swaps to the full prompt and
+	 * roster after the first completed assistant reply — on the next model
+	 * call within the turn, or at the next turn's preparation when the reply
+	 * ended the turn.
+	 */
+	progressivePrompt?: {
+		/** The core roster the first request exposes; core names stay top-level, never command-mounted. */
+		readonly coreToolNames: readonly string[];
+		/** The enabled selection every later request restores (top-level plus mounted names). */
+		readonly fullToolNames: readonly string[];
+	};
 	/** Initial prompt files for the hot-reload watcher before the first rebuild. */
 	contextWatchPaths?: () => readonly string[];
 	getMcpServerInstructions?: () => Map<string, string> | undefined;
@@ -615,6 +638,12 @@ export class SessionTools {
 	/** `systemPromptTemplates` path selected for the model the base prompt was rendered for. */
 	#promptTemplate: string | undefined;
 	#rebuildSystemPrompt: SessionToolsOptions["rebuildSystemPrompt"];
+	#progressivePrompt: SessionToolsOptions["progressivePrompt"];
+	/** Phase the next prompt rebuild renders; see {@link SessionToolsOptions.progressivePrompt}. */
+	#promptPhase: PromptPhase = "full";
+	/** The escalation in flight, shared by the before-model-call hook and turn preparation. */
+	#progressiveEscalation: Promise<void> | undefined;
+	#progressiveHookDispose: (() => void) | undefined;
 	#getMcpServerInstructions: SessionToolsOptions["getMcpServerInstructions"];
 	/**
 	 * Session-lifetime factory shared by every custom-tool wrapper. Defining it
@@ -704,6 +733,21 @@ export class SessionTools {
 		this.#ensureBoardRegistered = options.ensureBoardRegistered;
 		this.#reconcileSettingsGatedTools = options.reconcileSettingsGatedTools;
 		this.#rebuildSystemPrompt = options.rebuildSystemPrompt;
+		this.#progressivePrompt = options.progressivePrompt;
+		if (options.progressivePrompt && this.#latestReply() === undefined) {
+			this.#promptPhase = "core";
+			// The first reply may arrive mid-turn with more tool calls to run:
+			// escalate before the next request snapshots the prompt and roster.
+			this.#progressiveHookDispose = host.agent.addBeforeModelCallHook(async signal => {
+				try {
+					await this.#escalateProgressivePrompt(signal);
+				} catch (error) {
+					logger.debug("Progressive prompt escalation failed; the core prompt stays for this request", {
+						error: String(error),
+					});
+				}
+			});
+		}
 		// Seed the config-file candidates synchronously: the async custom-prompt discovery below
 		// must not race the first turn's watch baseline and look like a change on the next prompt.
 		this.#promptSourcePaths = this.#configPromptSourcePaths();
@@ -866,6 +910,8 @@ export class SessionTools {
 
 	/** Close the context-reload watchers and timers. Safe to call twice. */
 	dispose(): void {
+		this.#progressiveHookDispose?.();
+		this.#progressiveHookDispose = undefined;
 		this.#contextReload.dispose();
 	}
 
@@ -1845,11 +1891,20 @@ export class SessionTools {
 	async #applyActiveToolsByName(toolNames: string[], forcePromptRefresh = false, signal?: AbortSignal): Promise<void> {
 		signal?.throwIfAborted();
 		toolNames = normalizeToolNames(toolNames).filter(name => !this.#analysisSuppressedNativeTools.has(name));
+		// The first request's core phase holds the wire roster to the core tools
+		// even when a later selection (MCP discovery, a settings reconcile) asks
+		// for more: the escalation restores the full selection after the reply.
+		const progressiveCore = this.#promptPhase === "core" ? this.#progressivePrompt?.coreToolNames : undefined;
+		if (progressiveCore) {
+			const core = new Set(progressiveCore);
+			toolNames = toolNames.filter(name => core.has(name));
+		}
 		let builtInWriteAvailable = this.#builtInToolNames.has("write");
 		const fullWriteSelected =
 			toolNames.includes("write") &&
 			(this.#presentationPinnedToolNames?.has("write") === true ||
-				this.#runtimeSelectedToolNames?.has("write") === true);
+				this.#runtimeSelectedToolNames?.has("write") === true ||
+				(this.#promptPhase === "core" && this.#progressivePrompt?.coreToolNames.includes("write") === true));
 		if (fullWriteSelected) {
 			const writeRegistration = this.#ensureWriteRegistered?.();
 			if (writeRegistration) {
@@ -1887,7 +1942,9 @@ export class SessionTools {
 			toolCommandHostAvailable(this.#builtInToolNames, this.#hasNativeTool) &&
 			selectedTools.some(({ name }) => name === "bash");
 		const isPresentationPinned = (name: string): boolean =>
-			this.#presentationPinnedToolNames?.has(name) === true || this.#runtimeSelectedToolNames?.has(name) === true;
+			this.#presentationPinnedToolNames?.has(name) === true ||
+			this.#runtimeSelectedToolNames?.has(name) === true ||
+			(this.#promptPhase === "core" && this.#progressivePrompt?.coreToolNames.includes(name) === true);
 		// Discoverable tools mount as bash commands while the transport is live;
 		// every mountable tool presents top-level otherwise. Without this pass a
 		// tool discovered after startup (MCP list_changed) could never reach the
@@ -2028,7 +2085,7 @@ export class SessionTools {
 					const built = await untilAborted(
 						signal,
 						this.#promptSurfaceScope.run(candidate, () =>
-							rebuildSystemPrompt(validToolNames, this.#toolRegistry, this.#toolCommands),
+							rebuildSystemPrompt(validToolNames, this.#toolRegistry, this.#toolCommands, this.#promptPhase),
 						),
 					);
 					rebuiltSystemPrompt = built.systemPrompt;
@@ -2164,6 +2221,36 @@ export class SessionTools {
 
 	#latestReply(): AgentMessage | undefined {
 		return this.#host.agent.state.messages.findLast(message => message.role === "assistant");
+	}
+
+	/**
+	 * Leaves the `core` phase once the first assistant reply exists: the next
+	 * request renders the full prompt and roster. Shared by the
+	 * before-model-call hook (mid-turn) and turn preparation (a reply that
+	 * ended the previous turn). Idempotent; a failed rebuild keeps the core
+	 * phase so the next request retries instead of pairing a full prompt with
+	 * a core roster.
+	 */
+	#escalateProgressivePrompt(signal?: AbortSignal): Promise<void> {
+		const inFlight = this.#progressiveEscalation;
+		if (inFlight) return inFlight;
+		const progressive = this.#progressivePrompt;
+		if (this.#promptPhase !== "core" || !progressive || this.#latestReply() === undefined) {
+			return Promise.resolve();
+		}
+		const escalation = (async () => {
+			this.#promptPhase = "full";
+			try {
+				await this.applyActiveToolsByName([...progressive.fullToolNames], true, signal);
+			} catch (error) {
+				this.#promptPhase = "core";
+				throw error;
+			}
+		})().finally(() => {
+			if (this.#progressiveEscalation === escalation) this.#progressiveEscalation = undefined;
+		});
+		this.#progressiveEscalation = escalation;
+		return escalation;
 	}
 
 	/** Digest of the base prompt the current branch's newest reply with provider output was produced under. */
@@ -3123,7 +3210,7 @@ export class SessionTools {
 		// winner.
 		const candidate = this.#derivePromptSurface();
 		const built = await this.#promptSurfaceScope.run(candidate, () =>
-			rebuildSystemPrompt(activeToolNames, this.#toolRegistry, this.#toolCommands),
+			rebuildSystemPrompt(activeToolNames, this.#toolRegistry, this.#toolCommands, this.#promptPhase),
 		);
 		const promptTools = activeToolNames
 			.map(name => this.#toolRegistry.get(name))
@@ -3195,7 +3282,7 @@ export class SessionTools {
 			perCallModelAdvertisement: this.#promptSurface.perCallModelAdvertisement,
 		};
 		const built = await this.#promptSurfaceScope.run(candidate, () =>
-			rebuildSystemPrompt(roster.toolNames, roster.tools, roster.toolCommands),
+			rebuildSystemPrompt(roster.toolNames, roster.tools, roster.toolCommands, this.#promptPhase),
 		);
 		if (!samePromptBlocks(built.systemPrompt, previousBaseSystemPrompt)) return undefined;
 		return {
@@ -3223,6 +3310,14 @@ export class SessionTools {
 		// Turn boundary: apply an edited context file / custom prompt before this request is
 		// assembled. A streaming turn never reaches here; the generation guard drops a stale reload.
 		await this.#contextReload.beforeRequest(isCurrent);
+		if (this.#promptPhase === "core") {
+			// The first turn has learned nothing yet: the core prompt is the whole
+			// preparation, and memory recall waits for the full prompt. A reply that
+			// ended the previous turn is the signal to escalate now.
+			if (this.#latestReply() === undefined) return { systemPrompt: this.#baseSystemPrompt };
+			await this.#escalateProgressivePrompt(signal);
+			if (!isCurrent()) return { systemPrompt: this.#baseSystemPrompt };
+		}
 		const backend = await resolveMemoryBackend(this.#host.settings);
 		if (!isCurrent() || !backend.beforeAgentStartPrompt) return { systemPrompt: this.#baseSystemPrompt };
 

@@ -39,6 +39,24 @@ Work read-only unless the user asks for changes: the report describes the baseli
 - Deliver the path plus a two-or-three-sentence summary. Never paste the HTML body into chat.
 - The report may state recommendations, but it does not claim a release, merge, or approval that has not happened.
 
+## Modes
+
+Pick one shape per report; each fixes the sections the report must carry. The
+`present` tool takes it as `mode` (fallback: the `present.mode` setting), and
+a hand-written `local://` report follows the same table.
+
+| mode         | mandatory sections                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| `audit`      | hero · executive summary · status/metrics · heatmap · findings · risks and decisions · appendices |
+| `status`     | hero · executive summary · status/metrics · heatmap · risks and decisions                         |
+| `roadmap`    | hero · executive summary · milestones · dependencies and sequencing · risks and decisions         |
+| `comparison` | hero · executive summary · option matrix · architecture diagrams · tradeoffs · recommendation     |
+| `review`     | hero · executive summary · findings · risks and decisions · decisions needed                      |
+| `handoff`    | hero · executive summary · state and artifacts · next steps · appendices                          |
+
+A mode never removes the evidence rules: every finding still cites its source,
+and unobserved conclusions stay marked `[INFERENCE]`.
+
 ## Required structure
 
 Use this order; number sections `01`, `02`, … so readers can cite them.

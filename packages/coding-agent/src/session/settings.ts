@@ -506,6 +506,26 @@ export const cfgIncludeWorkspaceTree = register({
 	},
 });
 
+/**
+ * `prompt.progressive`: the first request of an interactive main session renders
+ * the core prompt and exposes only `read`/`bash`/`edit`/`write`; the first
+ * completed assistant reply swaps in the full roster, skills, AGENTS files and
+ * rules. Interactive main sessions only: SDK/library sessions and subagents
+ * always render the full prompt, and prefix-bound models never start core.
+ */
+export const cfgPromptProgressive = register({
+	id: "prompt.progressive",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "model",
+		group: "Prompt",
+		label: "Progressive First Prompt",
+		description:
+			"Start an interactive session's first request with the core prompt and only read/bash/edit/write, then inject skills, AGENTS files, rules and the full tool roster after the first reply. Off renders the full prompt from the first token",
+	},
+});
+
 /** Whether the system prompt carries a critical rule making `edit` mandatory for file edits; off omits edit guidance. */
 export const cfgEncourageEdits = register({
 	id: "encourageEdits",

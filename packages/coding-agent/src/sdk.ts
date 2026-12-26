@@ -312,6 +312,7 @@ import {
 	type BuildSystemPromptResult,
 	buildSystemPrompt as buildSystemPromptInternal,
 	cfgSystemPromptInputs,
+	DEFAULT_SYSTEM_PROMPT_TOOL_NAMES,
 	composeAppendPrompt,
 	loadProjectContextFiles as loadContextFilesInternal,
 	projectSystemPromptToolMetadata,
@@ -461,6 +462,7 @@ import {
 	cfgIncludeWorkspaceTree,
 	cfgInlineToolDescriptors,
 	cfgPersonality,
+	cfgPromptProgressive,
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheWarmingCompactPercent,
 	cfgProvidersCacheWarmingCompactTokens,
@@ -1631,6 +1633,14 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		tools: promptTools,
 	});
 }
+
+/**
+ * Exact local token count for `text` under a model's tokenizer family
+ * (or an explicit family / the `deepseek-v4` alias). Counts through the same
+ * embedded offline vocabulary as the session tokenizer; a stale addon without
+ * that encoding falls back to a byte upper bound instead of undercounting.
+ */
+export { countTokens, type TokenCountMode, type TokenCountTarget } from "@linxiraos/pi-ai/tokenizer";
 
 // Internal Helpers
 
@@ -5019,7 +5029,13 @@ async function createAgentSessionScoped(
 			toolNames,
 			tools,
 			toolCommands,
+			phase = "full",
 		): Promise<BuildSystemPromptResult> => {
+			// `core` is the first request of a `prompt.progressive` session: the
+			// stable harness prompt and the four core tools, without the project
+			// blocks (skills, AGENTS files, rules, tree, memory, MCP guidance) that
+			// every later request carries. The escalation rebuilds in `full`.
+			const core = phase === "core";
 			const promptCwd = sessionManager.getCwd();
 			let activeRepoContext = initialActiveRepoContext;
 			// Re-discover rules and context files from disk on every session-scoped
@@ -5031,7 +5047,7 @@ async function createAgentSessionScoped(
 			// injection state is retained only for rule names that remain registered.
 			// Sessions handed an explicit rule set (subagents inherit the parent's) keep it
 			// but still re-bucket, so live `ttsr.*` filter changes apply to them too.
-			if (hasSession) {
+			if (hasSession && !core) {
 				// These reads share only the cwd and discovery scope. Start them together:
 				// a slow repository lookup must not delay context files or rules, including
 				// the first refresh after session_start hooks have edited those files.
@@ -5080,7 +5096,7 @@ async function createAgentSessionScoped(
 					setActiveRules(nextActiveRules);
 				}
 			}
-			const memoryBackend = restrictToolNames ? undefined : await resolveMemoryBackend(settings);
+			const memoryBackend = restrictToolNames || core ? undefined : await resolveMemoryBackend(settings);
 			const memoryInstructions = memoryBackend
 				? await memoryBackend.buildDeveloperInstructions(
 						agentDir,
@@ -5093,8 +5109,8 @@ async function createAgentSessionScoped(
 			// Advisors get the same memory block (sharpshooter decisions, mnemopi/
 			// hindsight instructions) wrapped as shared background knowledge; the
 			// tool-availability caveat lives in the wrapper template.
-			advisorMemoryPrompt = formatAdvisorMemoryPrompt(memoryInstructions);
-			if (hasSession) session.setAdvisorMemoryPrompt(advisorMemoryPrompt);
+			if (!core) advisorMemoryPrompt = formatAdvisorMemoryPrompt(memoryInstructions);
+			if (hasSession && !core) session.setAdvisorMemoryPrompt(advisorMemoryPrompt);
 			const inlineToolDescriptors = resolveInlineToolDescriptors();
 			// Unset only during the initial build; the agent is constructed with it.
 			if (agent) agent.pruneToolDescriptions = inlineToolDescriptors;
@@ -5113,47 +5129,50 @@ async function createAgentSessionScoped(
 			// `getServerInstructions()` are empty until the background connect
 			// completes; the rebuild that `refreshMCPTools` triggers post-discovery
 			// then picks up the mounted routes and any connected-server instructions.
-			const serverInstructions = readMcpServerInstructions();
+			const serverInstructions = core ? undefined : readMcpServerInstructions();
 			// Drive guidance off the auto-learn BUILTINS currently registered (provenance,
 			// not just an active name): a custom/extension tool that merely shares the
 			// name is not built-in, and the settings reconcile adds/removes the built-ins
 			// as `autolearn.enabled` flips — so a subagent that filtered them out or a
 			// same-named custom tool while auto-learn is off get no guidance.
-			const autoLearnInstructions = restrictToolNames
-				? undefined
-				: buildAutoLearnInstructions({
-						manageSkill: hasSession
-							? session.hasBuiltInTool("manage_skill")
-							: builtInRegistryToolNames.has("manage_skill"),
-						learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
-					});
+			const autoLearnInstructions =
+				restrictToolNames || core
+					? undefined
+					: buildAutoLearnInstructions({
+							manageSkill: hasSession
+								? session.hasBuiltInTool("manage_skill")
+								: builtInRegistryToolNames.has("manage_skill"),
+							learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
+						});
 			const appendParts: string[] = [];
 			if (teamPersonaRecord) appendParts.push(personaPromptSection(teamPersonaRecord));
 			if (memoryInstructions) appendParts.push(memoryInstructions);
 			// The taste block follows the memory block and precedes auto-learn: it is
 			// a refinement of memory, and it carries its own precedence line.
-			const tasteInstructions = restrictToolNames
-				? undefined
-				: await buildTasteInstructions({
-						agentDir,
-						cwd: sessionManager.getCwd(),
-						settings,
-						...(hasSession && session ? { session } : {}),
-					});
+			const tasteInstructions =
+				restrictToolNames || core
+					? undefined
+					: await buildTasteInstructions({
+							agentDir,
+							cwd: sessionManager.getCwd(),
+							settings,
+							...(hasSession && session ? { session } : {}),
+						});
 			if (tasteInstructions) appendParts.push(tasteInstructions);
 			if (autoLearnInstructions) appendParts.push(autoLearnInstructions);
 			// List each mounted MCP tool once. A routed tool that the command catalog
 			// would list carries its catalog summary on the route line and gets no
 			// catalog line; a tool the route bound omits keeps its catalog line.
-			const toolCommandPromptDocs = toolCommands
-				? planToolCommandPromptDocs(
-						toolCommands,
-						cfgToolsCommandDocs.get(settings),
-						cfgToolsCommandInline.get(settings),
-					)
-				: undefined;
+			const toolCommandPromptDocs =
+				!core && toolCommands
+					? planToolCommandPromptDocs(
+							toolCommands,
+							cfgToolsCommandDocs.get(settings),
+							cfgToolsCommandInline.get(settings),
+						)
+					: undefined;
 			const projection = projectMountedMCPToolCommandGuidance(
-				collectMountedMCPToolRoutes(toolCommands ? listToolCommands(toolCommands) : []),
+				core || !toolCommands ? [] : collectMountedMCPToolRoutes(listToolCommands(toolCommands)),
 			);
 			const routedCatalogNames = new Set(
 				projection.mappings
@@ -5190,14 +5209,17 @@ async function createAgentSessionScoped(
 			const appendSource =
 				options.appendSystemPromptSource ??
 				(options.appendSystemPrompt === undefined ? discoverAppendSystemPromptPath() : undefined);
-			const appendText =
-				options.appendSystemPrompt ??
-				(appendSource === undefined ? undefined : await resolvePromptInput(appendSource, "append system prompt"));
-			const appendPrompt = composeAppendPrompt(appendParts, appendText);
+			const appendText = core
+				? undefined
+				: (options.appendSystemPrompt ??
+					(appendSource === undefined
+						? undefined
+						: await resolvePromptInput(appendSource, "append system prompt")));
+			const appendPrompt = core ? undefined : composeAppendPrompt(appendParts, appendText);
 			// Owned/in-band tool dialects (non-native) require the full functions-
 			// namespace catalog; native tool calling lets the compact name list suffice.
 			const nativeTools = resolveDialect(cfgToolsFormat.get(settings), agent?.state.model ?? model) === undefined;
-			const includeWorkspaceTree = cfgIncludeWorkspaceTree.get(settings);
+			const includeWorkspaceTree = !core && cfgIncludeWorkspaceTree.get(settings);
 			if (includeWorkspaceTree && !options.workspaceTree) {
 				const treeRoot = path.resolve(promptCwd);
 				const treeEpoch = hasSession ? session.transcriptEpoch : 0;
@@ -5233,7 +5255,8 @@ async function createAgentSessionScoped(
 			// Mounted reader commands stay out of the direct inventory, but their skill
 			// capability still drives catalog/URI guidance: project them into the
 			// compact metadata map (inventory rendering stays driven by `toolNames`).
-			const mountedPromptToolNames = toolCommands ? toolCommandEntries(toolCommands).map(entry => entry.name) : [];
+			const mountedPromptToolNames =
+				core || !toolCommands ? [] : toolCommandEntries(toolCommands).map(entry => entry.name);
 			const promptTools = projectSystemPromptToolMetadata(
 				tools,
 				nativeTools && !inlineToolDescriptors
@@ -5245,20 +5268,21 @@ async function createAgentSessionScoped(
 				additionalWorkspaceRoots: sessionManager.getAdditionalDirectories(),
 				noContextFiles: options.noContextFiles,
 				excludeAgentsMd,
-				mountedCommands: toolCommands ? toolCommandEntries(toolCommands) : [],
-				toolCommandDocs: toolCommandPromptDocs
-					? renderToolCommandPromptDocs(toolCommandPromptDocs, routedCatalogNames)
-					: "",
+				mountedCommands: core || !toolCommands ? [] : toolCommandEntries(toolCommands),
+				toolCommandDocs:
+					!core && toolCommandPromptDocs
+						? renderToolCommandPromptDocs(toolCommandPromptDocs, routedCatalogNames)
+						: "",
 				resolvedCustomPrompt: options.customSystemPrompt,
 				systemPromptTemplate: options.systemPromptTemplate,
 				modelSystemPromptTemplates: systemPromptTemplatePatterns.get(settings),
-				skills: cfgSkillful.get(settings) ? (session?.promptSkills ?? skills) : [],
+				skills: !core && cfgSkillful.get(settings) ? (session?.promptSkills ?? skills) : [],
 				skillDescriptions,
-				contextFiles,
+				contextFiles: core ? [] : contextFiles,
 				tools: promptTools,
 				toolNames,
-				rules: rulebookRules,
-				alwaysApplyRules,
+				rules: core ? [] : rulebookRules,
+				alwaysApplyRules: core ? [] : alwaysApplyRules,
 				resolvedAppendSystemPrompt: appendPrompt,
 				skillsSettings: cfgSkills.get(settings),
 				inlineToolDescriptors,
@@ -5277,14 +5301,14 @@ async function createAgentSessionScoped(
 				ovnfs: ovnfsCommand(settings),
 				secretsEnabled: obfuscator?.obfuscates() === true,
 				resultShaping: spotlightExperiment ? SHAPE_RULE : undefined,
-				workspaceTree: workspaceTreePromise ?? emptyWorkspaceTree,
+				workspaceTree: core ? emptyWorkspaceTree : (workspaceTreePromise ?? emptyWorkspaceTree),
 				includeWorkspaceTree,
 				memoryBackend: memoryBackend?.id,
 				securityEnabled: cfgSecurityEnabled.get(settings),
 				settingsApproval: toolSession.settingsApproval === true,
 				outReplies: outRepliesActive(settings, tuiTranscript),
 				crossInstanceAgents: cfgTaskCrossInstance.get(settings),
-				evalPreludes: toolSession.getAdvertisedEvalPreludes?.(),
+				evalPreludes: core ? [] : toolSession.getAdvertisedEvalPreludes?.(),
 				model: getActiveModelString(),
 				includeModelInPrompt: cfgIncludeModelInPrompt.get(settings),
 				personality: agentKind === "sub" ? "none" : cfgPersonality.get(settings),
@@ -5295,7 +5319,7 @@ async function createAgentSessionScoped(
 				autoGraph: tuiTranscript && cfgTuiAutoGraph.get(settings) !== "off",
 				reactions: agentKind === "main" && options.hasUI === true && cfgTuiReactions.get(settings),
 				encourageEdits: cfgEncourageEdits.get(settings),
-				activeRepoContext,
+				activeRepoContext: core ? null : activeRepoContext,
 			});
 
 			if (typeof options.systemPrompt !== "function") {
@@ -5395,6 +5419,21 @@ async function createAgentSessionScoped(
 			const evalBound = new Set(initialEvalBoundToolNames);
 			initialToolNames = initialToolNames.filter(name => !evalBound.has(name));
 		}
+		// `prompt.progressive`: a brand-new interactive main session renders the
+		// core prompt and only the core tools on its first request. A resumed
+		// transcript or a prefix-bound model renders the full prompt from the
+		// first request: the provider may bind signed thinking to that prefix,
+		// and a resumed transcript was already sent the full prompt.
+		const progressiveCoreNames: ReadonlySet<string> = new Set<string>(
+			cfgPromptProgressive.get(settings) &&
+				options.hasUI === true &&
+				agentKind === "main" &&
+				!hasExistingSession &&
+				!restrictToolNames &&
+				model?.thinking?.prefixBinding !== true
+				? DEFAULT_SYSTEM_PROMPT_TOOL_NAMES.filter(name => initialToolNames.includes(name))
+				: [],
+		);
 		// Partition the initial enabled set for the command transport. Tool instances
 		// remain in the canonical map; only presentation names move between layers.
 		// Tools run as commands inside the `bash` tool, so mounting engages only
@@ -5407,7 +5446,13 @@ async function createAgentSessionScoped(
 			for (const name of initialToolNames) {
 				const tool = toolRegistry.get(name);
 				const explicitlyRequested = presentationPinnedToolNames?.has(name) === true;
-				if (tool && commandTransportActive && !explicitlyRequested && isMountableAsToolCommand(tool))
+				if (
+					tool &&
+					commandTransportActive &&
+					!explicitlyRequested &&
+					!progressiveCoreNames.has(name) &&
+					isMountableAsToolCommand(tool)
+				)
 					mountedNames.push(name);
 				else topLevelToolNames.push(name);
 			}
@@ -5435,6 +5480,23 @@ async function createAgentSessionScoped(
 			initialToolNames = presentationOrder(initialToolNames, builtInRegistryToolNames);
 		}
 
+		// The enabled selection the first reply's escalation restores: mounted
+		// tool-command and xd:// partitions are re-derived from the names, so
+		// carry them alongside the top-level roster.
+		const progressiveFullToolNames =
+			progressiveCoreNames.size > 0
+				? [
+						...new Set([
+							...initialToolNames,
+							...(toolSession.toolCommands?.mountedNames ?? []),
+							...(toolSession.xdev?.mountedNames ?? []),
+						]),
+					]
+				: undefined;
+		if (progressiveFullToolNames) {
+			initialToolNames = initialToolNames.filter(name => progressiveCoreNames.has(name));
+		}
+
 		setSessionActiveToolNames(initialToolNames);
 		const { systemPrompt, sources: systemPromptSources } = await logger.time(
 			"buildSystemPrompt",
@@ -5442,6 +5504,7 @@ async function createAgentSessionScoped(
 			initialToolNames,
 			toolRegistry,
 			toolSession.toolCommands,
+			progressiveFullToolNames ? "core" : "full",
 		);
 
 		const promptTemplates = await promptTemplatesPromise;
@@ -6207,6 +6270,9 @@ async function createAgentSessionScoped(
 			advisorStreamFn: settingsAwareStreamFn,
 			convertToLlm: convertToLlmFinal,
 			rebuildSystemPrompt,
+			progressivePrompt: progressiveFullToolNames
+				? { coreToolNames: [...progressiveCoreNames], fullToolNames: progressiveFullToolNames }
+				: undefined,
 			contextWatchPaths: () => contextFiles.map(file => file.path),
 			systemPromptSources,
 			getToolCommandEntries: () => (toolSession.toolCommands ? toolCommandEntries(toolSession.toolCommands) : []),

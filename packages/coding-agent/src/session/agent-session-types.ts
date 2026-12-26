@@ -428,6 +428,13 @@ export interface AgentSessionConfig {
 	convertToLlm?: (messages: AgentMessage[], model: Model | undefined) => Message[] | Promise<Message[]>;
 	/** System prompt builder that can consider tool availability. */
 	rebuildSystemPrompt?: SystemPromptRebuilder;
+	/** First-turn progressive prompt state; see {@link SessionToolsOptions.progressivePrompt}. */
+	progressivePrompt?: {
+		/** The core roster the first request exposes. */
+		readonly coreToolNames: readonly string[];
+		/** The enabled selection every later request restores. */
+		readonly fullToolNames: readonly string[];
+	};
 	/** Context files the initial prompt rendered from; the hot-reload watcher seeds from these. */
 	contextWatchPaths?: () => readonly string[];
 	/** Sources of the initial base prompt, as returned by `buildSystemPrompt`. */

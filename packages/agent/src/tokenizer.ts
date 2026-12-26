@@ -15,7 +15,7 @@ import {
 	shouldDropTruncatedThinkingOnlyAssistant,
 } from "@linxiraos/pi-ai/providers/transform-messages";
 import { resolveThinkingReplayTokens, type ThinkingReplayTokens } from "@linxiraos/pi-catalog/compat/thinking-replay";
-import type { ModelTokenizer } from "@linxiraos/pi-catalog/types";
+import { type TokenCountMode, tokenizerEncodingForModel } from "@linxiraos/pi-ai/tokenizer";
 import * as natives from "@linxiraos/pi-natives";
 import { isRecord, materializeString, stringifyJson } from "@linxiraos/pi-utils";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
@@ -25,24 +25,6 @@ import { base64ImageSize, estimateImageTokens, type ImageDetail, type ImageSize 
 import type { AgentMessage } from "./types";
 
 const testEnv = Bun.env.NODE_ENV === "test";
-
-const NATIVE_ENCODING: Record<ModelTokenizer, natives.Encoding> = {
-	"claude-v3": natives.Encoding.ClaudeV3,
-	"claude-v47": natives.Encoding.ClaudeV47,
-	"claude-v5": natives.Encoding.ClaudeV5,
-	"claude-v5-sonnet": natives.Encoding.ClaudeV5Sonnet,
-	qwen3: natives.Encoding.Qwen3,
-	"deepseek-v3": natives.Encoding.DeepSeekV3,
-	"kimi-k2": natives.Encoding.KimiK2,
-	glm5: natives.Encoding.Glm5,
-	cl100k: natives.Encoding.Cl100kBase,
-	o200k: natives.Encoding.O200kBase,
-};
-
-/** Maps the catalog-resolved tokenizer family to its native implementation. */
-export function tokenizerEncodingForModel(model: Pick<Model, "tokenizer"> | null | undefined): natives.Encoding | null {
-	return model?.tokenizer ? NATIVE_ENCODING[model.tokenizer] : null;
-}
 
 type TokenizerModel = Pick<Model, "tokenizer"> &
 	snapcompact.ShapeTarget & {
@@ -142,7 +124,8 @@ export interface TokenizerOptions {
  * Tests (`NODE_ENV=test`) skip the native count outside `strict` and use that
  * fallback.
  */
-export type TokenCountMode = "strict" | "approximate" | "upperbound";
+export type { TokenCountMode } from "@linxiraos/pi-ai/tokenizer";
+export { tokenizerEncodingForModel } from "@linxiraos/pi-ai/tokenizer";
 
 /** Options for {@link Tokenizer.countMessage} / {@link Tokenizer.countMessages}. */
 export interface MessageCountOptions {

@@ -371,6 +371,19 @@ Use these when you want partial control without recreating internal discovery lo
 - `discoverCustomTSCommands(cwd?, agentDir?)`
 - `discoverMCPServers(cwd?)`
 - `buildSystemPrompt(options?)`
+- `countTokens(text, model?, mode?)` — exact local token count under a
+  model's embedded tokenizer family. `model` accepts a `Model` (its
+  `tokenizer`), a family name (`"deepseek-v3"`, `"claude-v47"`, …), or the
+  DeepSeek generation alias `"deepseek-v4"`; omitted means `o200k`. Arrays
+  count their fragments independently. `mode` picks the fallback when the
+  loaded native addon predates that vocabulary: `strict`/`upperbound` count
+  UTF-8 bytes (never undercounts), `approximate` counts bytes/4.
+
+```ts
+import { countTokens } from "@linxiraos/zeta";
+
+countTokens("hello world", "deepseek-v4"); // 2 — shared V3..V4 base BPE
+```
 
 ## Host integration options
 

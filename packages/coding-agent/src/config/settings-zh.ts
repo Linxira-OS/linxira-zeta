@@ -809,6 +809,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "包含工作区树",
 		description: "在系统提示词中渲染工作区目录树。警告：文件被修改时，这可能破坏跨会话的提示词缓存。",
 	},
+	"prompt.progressive": {
+		label: "渐进式首轮提示词",
+		description:
+			"交互式会话的首个请求先使用核心提示词，只暴露 read/bash/edit/write；首个回复后注入技能、AGENTS 文件、规则与完整工具清单。关闭后从第一个 token 起渲染完整提示词",
+	},
 	"workspace.additionalDirectories": {
 		label: "附加工作区目录",
 		description:
@@ -1821,6 +1826,34 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "Present HTML 报告",
 		description:
 			"暴露 `present` 工具以写入自包含 HTML 报告产物并返回紧凑卡片。关闭时仍可通过 html-report 技能写入 local:// 路径",
+	},
+	"present.mode": {
+		label: "Present 默认模式",
+		description: "`present` 调用未指定 `mode` 时使用的报告形态；它决定必备章节与卡片上的模式标签",
+	},
+	"present.mode::audit": {
+		label: "审计",
+		description: "带严重度、热力图与附录的证据化发现",
+	},
+	"present.mode::status": {
+		label: "状态",
+		description: "跨工作流或指标的完成度与健康状态",
+	},
+	"present.mode::roadmap": {
+		label: "路线图",
+		description: "里程碑、排序、依赖与发布门禁",
+	},
+	"present.mode::comparison": {
+		label: "对比",
+		description: "选项矩阵、权衡与推荐结论",
+	},
+	"present.mode::review": {
+		label: "评审",
+		description: "风险、待决事项与负责人",
+	},
+	"present.mode::handoff": {
+		label: "交接",
+		description: "脱离对话记录仍可用的状态、产物与下一步",
 	},
 	"mcp.presets.stylekit": {
 		label: "StyleKit MCP",

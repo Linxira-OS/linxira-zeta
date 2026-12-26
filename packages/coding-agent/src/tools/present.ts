@@ -14,7 +14,8 @@ import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import { resolveLocalRoot } from "../internal-urls/local-protocol";
 import presentDescription from "../prompts/tools/present.md" with { type: "text" };
 import type { ToolSession } from ".";
-import { cfgPresentEnabled } from "./settings";
+import { PRESENT_MODES, type PresentMode, isPresentMode } from "./present-modes";
+import { cfgPresentEnabled, cfgPresentMode } from "./settings";
 import { ToolError } from "./tool-errors";
 
 export const PRESENT_MAX_HTML_CHARS = 2 * 1024 * 1024;
@@ -27,6 +28,9 @@ const presentSchema = type({
 	"summary?": type("string").describe("one- or two-sentence summary shown in the compact card"),
 	html: type("string > 0").describe("complete self-contained HTML report; no scripts or external resources"),
 	"filename?": type("string").describe("optional lowercase-kebab filename ending in .html"),
+	"mode?": type("'audit' | 'status' | 'roadmap' | 'comparison' | 'review' | 'handoff'").describe(
+		"report shape; selects the mandatory sections. Defaults to the present.mode setting",
+	),
 });
 
 export type PresentParams = typeof presentSchema.infer;
@@ -34,6 +38,7 @@ export type PresentParams = typeof presentSchema.infer;
 export interface PresentCard {
 	readonly title: string;
 	readonly summary?: string;
+	readonly mode: PresentMode;
 	readonly url: string;
 	readonly path: string;
 	readonly size: number;
@@ -157,6 +162,10 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 		}
 		const safeHtml = validatePresentHtml(params.html);
 		const filename = presentFilename(params.title, params.filename);
+		// The schema already restricts `mode`; the guard keeps a hand-built
+		// `execute` call honest and narrows the type for the card.
+		const mode = params.mode ?? cfgPresentMode.get(this.session.settings);
+		if (!isPresentMode(mode)) throw new ToolError(`present mode must be one of: ${PRESENT_MODES.join(", ")}.`);
 		const root = path.resolve(
 			resolveLocalRoot({
 				...this.session.localProtocolOptions,
@@ -182,6 +191,7 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 		const card: PresentCard = {
 			title: params.title,
 			...(params.summary ? { summary: params.summary } : {}),
+			mode,
 			url,
 			path: target,
 			size,
@@ -189,7 +199,7 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 			csp: PRESENT_CSP,
 		};
 		const summaryLine = params.summary ? `\n${params.summary}` : "";
-		const text = `**${params.title}**${summaryLine}\nArtifact: [${url}](${url}) · ${size} bytes · sandboxed self-contained HTML`;
+		const text = `**${params.title}**${summaryLine}\nArtifact: [${url}](${url}) · ${mode} · ${size} bytes · sandboxed self-contained HTML`;
 		return {
 			content: [{ type: "text", text }],
 			details: { op: "present", card },
@@ -210,7 +220,7 @@ export function presentCardTsp(card: PresentCard): Record<string, unknown> {
 			{
 				kind: "md",
 				props: {
-					text: `${card.summary ? `${card.summary}\n\n` : ""}[${card.url}](${card.url}) · ${card.size} bytes`,
+					text: `${card.mode} report · ${card.summary ? `${card.summary}\n\n` : ""}[${card.url}](${card.url}) · ${card.size} bytes`,
 				},
 			},
 		],

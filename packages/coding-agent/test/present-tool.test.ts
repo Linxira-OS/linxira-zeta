@@ -127,6 +127,69 @@ describe("present HTML and filename validation", () => {
 	});
 });
 
+describe("present modes", () => {
+	test("defaults to the present.mode setting and lets the call override it", async () => {
+		const tool = new PresentTool(
+			toolSession(Settings.isolated({ "present.enabled": true, "present.mode": "review" })),
+		);
+		const fromSetting = await tool.execute("c1", {
+			title: "Launch Review",
+			html: "<!doctype html><html><body>ok</body></html>",
+		});
+		expect(fromSetting.details?.card.mode).toBe("review");
+
+		const explicit = await tool.execute("c2", {
+			title: "Launch Comparison",
+			mode: "comparison",
+			html: "<!doctype html><html><body>ok</body></html>",
+		});
+		expect(explicit.details?.card.mode).toBe("comparison");
+		expect(explicit.content[0]?.type === "text" ? explicit.content[0].text : "").toContain("comparison");
+	});
+
+	test("defaults to audit when present.mode is unset", async () => {
+		const tool = new PresentTool(toolSession(Settings.isolated({ "present.enabled": true })));
+		const result = await tool.execute("c1", {
+			title: "Full Audit",
+			html: "<!doctype html><html><body>ok</body></html>",
+		});
+		expect(result.details?.card.mode).toBe("audit");
+	});
+
+	test("rejects a mode outside the six-name enum", async () => {
+		const tool = new PresentTool(toolSession(Settings.isolated({ "present.enabled": true })));
+		await expect(
+			tool.execute("c1", {
+				title: "x",
+				html: "<!doctype html><html><body>ok</body></html>",
+				mode: "dashboard" as never,
+			}),
+		).rejects.toThrow(/mode must be one of/);
+	});
+
+	test("keeps the disabled tool refusing even with a mode", async () => {
+		const tool = new PresentTool(toolSession(Settings.isolated({ "present.mode": "status" })));
+		await expect(
+			tool.execute("c1", { title: "x", mode: "status", html: "<!doctype html><html><body>ok</body></html>" }),
+		).rejects.toThrow("present is disabled");
+	});
+
+	test("the prompt and the html-report skill document every mode", async () => {
+		const prompt = await fs.readFile(
+			path.join(import.meta.dir, "..", "src", "prompts", "tools", "present.md"),
+			"utf8",
+		);
+		const skill = await fs.readFile(
+			path.join(import.meta.dir, "..", "..", "..", "skills", "official", "html-report", "SKILL.md"),
+			"utf8",
+		);
+		for (const mode of ["audit", "status", "roadmap", "comparison", "review", "handoff"]) {
+			expect(prompt).toContain(`\`${mode}\``);
+			expect(skill).toContain(`\`${mode}\``);
+		}
+	});
+});
+
 describe("present artifact writing", () => {
 	test("writes under local:// and returns a sandboxed card", async () => {
 		const settings = Settings.isolated({ "present.enabled": true });
