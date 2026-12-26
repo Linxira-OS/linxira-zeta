@@ -22,6 +22,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { resolveAgentModelPatterns } from "../config/model-resolver";
+import { canonicalProjectDir } from "../daemon/paths";
 import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "../config/model-selector";
 import { fuzzyFilter } from "../utils/fuzzy";
 import { formatDuration, isEnoent, prompt } from "@linxiraos/pi-utils";
@@ -102,7 +103,7 @@ function decodeSegment(segment: string): string {
 /** Minimal mesh view consumed by agent:// resolution; injectable for tests. */
 export interface AgentMeshView {
 	readonly project: string | undefined;
-	peers(options?: { allProjects?: boolean }): MeshPeer[];
+	peers(options?: { allProjects?: boolean; project?: string }): MeshPeer[];
 	peer(pid: number): MeshPeer | undefined;
 }
 
@@ -539,7 +540,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			throw new Error("agent:// URL requires an output ID: agent://<id>");
 		}
 		const crossInstance = crossInstanceEnabled(context);
-		if (crossInstance && outputId === "peers") return this.#resolvePeers(url);
+		if (crossInstance && outputId === "peers") return this.#resolvePeers(url, context);
 		const registry = context?.agentRegistry ?? AgentRegistry.global();
 		const pid = crossInstance ? pidTarget(url) : undefined;
 		if (pid && !pid.local) return this.#resolvePeer(url, pid);
@@ -551,12 +552,23 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		});
 	}
 
-	/** Roster of the other zetacode instances, ordered by recent activity. */
-	#resolvePeers(url: InternalUrl): InternalResource {
+	/**
+	 * Roster of the other zetacode instances, ordered by recent activity.
+	 * The caller's own cwd decides the default project: a serve host runs roots
+	 * from several repositories, so the host's advertised anchor is not the
+	 * caller's project.
+	 */
+	async #resolvePeers(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
 		const allProjects = url.searchParams.has("all");
 		const mesh = this.#mesh();
-		const peers = [...(mesh?.peers({ allProjects }) ?? [])].sort(compareMeshPeers);
-		const currentProject = mesh?.project;
+		const callerProject = context?.cwd ? await canonicalProjectDir(context.cwd) : undefined;
+		const currentProject = allProjects ? undefined : (callerProject ?? mesh?.project);
+		const peers = [
+			...(mesh?.peers({
+				...(allProjects ? { allProjects: true } : {}),
+				...(currentProject ? { project: currentProject } : {}),
+			}) ?? []),
+		].sort(compareMeshPeers);
 		const rows = peers.flatMap(peer =>
 			meshRoots(peer).map(root =>
 				formatRootLine(peer.pid, root, isPrimaryMeshRoot(peer, root), currentProject, allProjects),

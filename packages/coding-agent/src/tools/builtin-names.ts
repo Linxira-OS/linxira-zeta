@@ -7,6 +7,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"ast_grep",
 	"ast_edit",
 	"ask",
+	"ask_session",
 	"debug",
 	"eval",
 	"github",
@@ -89,6 +90,10 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	board: { summary: "Read and edit project board cards", defaultState: "off" },
 	tracking_update: { summary: "Update tracking Now/Next/Past timeline", defaultState: "off" },
 	ask: { summary: "Ask the user questions (interactive mode only)", defaultState: "on" },
+	ask_session: {
+		summary: "Ask another session, including closed or past sessions, through zetecode serve",
+		defaultState: "on",
+	},
 	web_search: { summary: "Search the web", defaultState: "on" },
 	lsp: { summary: "Language server queries (code intelligence)", defaultState: "on" },
 	ast_edit: { summary: "Rewrite code with AST patterns", defaultState: "on" },

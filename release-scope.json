@@ -3875,6 +3875,14 @@
 					"reentryTrigger": "The 2.0 npm scope migration is approved and starts."
 				}
 			]
+		},
+		"1.5.43": {
+			"requirements": [
+				"REQ-285"
+			],
+			"adrs": [
+				"0208"
+			]
 		}
 	}
 }

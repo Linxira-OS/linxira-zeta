@@ -5,7 +5,13 @@
  * normalization / sender address preservation.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as fs from "node:fs/promises";
+import { TempDir } from "@linxiraos/pi-utils";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import * as daemonClientModule from "../src/daemon/client";
+import { canonicalProjectDir } from "../src/daemon/paths";
+import { AgentProtocolHandler } from "../src/internal-urls/agent-protocol";
+import { parseInternalUrl } from "../src/internal-urls/parse";
 import type { DaemonClient, DaemonTunnel } from "../src/daemon/protocol";
 import { IrcBus } from "../src/irc/bus";
 import type { IrcMessage } from "../src/irc/irc-types";
@@ -433,5 +439,60 @@ describe("AgentMesh", () => {
 			(message): message is Extract<MeshUp, { t: "receipt" }> => message.t === "receipt",
 		);
 		expect(receipts.map(receipt => receipt.receipt.outcome)).toEqual(["injected", "injected", "injected"]);
+	});
+});
+
+describe("agent://peers project scope", () => {
+	it("uses the calling session's cwd on a serve host, not the host's advertised anchor", async () => {
+		const temp = TempDir.createSync("@zeta-peers-project-");
+		try {
+			await fs.mkdir(temp.join("alpha"), { recursive: true });
+			await fs.mkdir(temp.join("beta"), { recursive: true });
+			const alpha = await canonicalProjectDir(temp.join("alpha"));
+			const beta = await canonicalProjectDir(temp.join("beta"));
+			const hostAnchor = temp.path();
+			const { mesh, tunnel } = await connectMesh(
+				testSource({ project: hostAnchor, sessionFile: null, status: "idle", agents: [] }, hostAnchor),
+				{ publishIntervalMs: 0 },
+			);
+			tunnel.emit({
+				t: "roster",
+				peers: [
+					{
+						pid: 300,
+						project: alpha,
+						sessionFile: null,
+						status: "idle",
+						agents: [],
+						roots: [{ id: "Main", project: alpha, sessionFile: null, status: "idle", agents: [] }],
+					},
+					{
+						pid: 301,
+						project: beta,
+						sessionFile: null,
+						status: "idle",
+						agents: [],
+						roots: [{ id: "Main", project: beta, sessionFile: null, status: "idle", agents: [] }],
+					},
+				],
+			});
+
+			const handler = new AgentProtocolHandler(() => mesh);
+			const settings = Settings.isolated();
+			const alphaPeers = await handler.resolve(parseInternalUrl("agent://peers"), { cwd: alpha, settings });
+			expect(alphaPeers.content).toContain("agent://300");
+			expect(alphaPeers.content).not.toContain("agent://301");
+			expect(alphaPeers.content).toContain(`this project: ${alpha}`);
+
+			const betaPeers = await handler.resolve(parseInternalUrl("agent://peers"), { cwd: beta, settings });
+			expect(betaPeers.content).toContain("agent://301");
+			expect(betaPeers.content).not.toContain("agent://300");
+
+			const allPeers = await handler.resolve(parseInternalUrl("agent://peers?all"), { cwd: alpha, settings });
+			expect(allPeers.content).toContain("agent://300");
+			expect(allPeers.content).toContain("agent://301");
+		} finally {
+			temp.removeSync();
+		}
 	});
 });
