@@ -47,13 +47,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `fix/omp-marketplace-sha` | fix | OMP exact-commit marketplace pinning；worktree `temp/omp-marketplace-sha` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/omp-relay-origin` | fix | Browser relay registered-extension admission；worktree `temp/omp-relay-origin` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/omp-lsp-rename-stale` | fix | LSP rename stale-line guard；worktree `temp/omp-lsp-rename-stale` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/omp-models-config-partial` | fix | models.yml per-provider validation；worktree `temp/omp-models-config-partial` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/omp-compaction-errorid` | fix | Compaction summarization errorId；worktree `temp/omp-compaction-errorid` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/deepseek-search-limit` | fix | DeepSeek search query limit 128→10000；worktree `temp/deepseek-search-limit` | parent | 2026-12-26 | 合入 main 后删 |
-| `fix/tui-sidebar-hosted` | fix | Hosted TUI sidebar close/reopen；worktree `temp/tui-sidebar-hosted` | parent | 2026-12-26 | 合入 main 后删 |
 | `fix/chat-column-ci` | fix | Chat column CI fix；worktree `temp/chat-column-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
@@ -205,6 +198,20 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-layouts` | `31424c7a826d41f8b6c827b694a2282f14a48010` | 2026-12-25 | 已合入 main（ancestor 校验） |
 | `feat/terminal-splits` | `9324cadfdc882ec75440c9a3dcdc20740d0043c6` | 2026-12-25 | 已合入 main（ancestor 校验） |
 | `fix/team-exit-deterministic` | `91e66b07922eebee321c26357571179e9b62da85` | 2026-12-25 | 已合入 main（ancestor 校验） |
+| `fix/telemetry-omp` | `ed1cb7609d22763a7b3e7bd89ade59fef6e21013` | 2026-12-26 | merged in 1.5.43 |
+| `fix/fold-fix` | `f55b160a7fd9d7b37e7d8ca2c8a592997ecdaed0` | 2026-12-26 | merged in 1.5.43 |
+| `feat/unified-components` | `38576633c7dd2828fc0d9d19426319fe9d1e3b65` | 2026-12-26 | merged in 1.5.43 |
+| `fix/subpage-components` | `041de44a4ad7aebda24c99f7047eb00fa9bbfb83` | 2026-12-26 | merged in 1.5.43 |
+| `fix/terminal-fix` | `cef345b2704ae2b91f2324d4e6f610aab4aa82d1` | 2026-12-26 | merged in 1.5.43 |
+| `feat/1.5.43-feature-slices` | `6a07cfc445263e25b47953ca34b9c3b84e36b2f3` | 2026-12-26 | merged in 1.5.43 |
+| `fix/cross-session-ask` | `8ba198da82ae4c6f792441df08c67b5eb82d7102` | 2026-12-26 | merged in 1.5.43 |
+| `fix/omp-marketplace-sha` | `c1d6f4070289f8c9d088682879affbe6cde729a7` | 2026-12-26 | merged in 1.5.42 |
+| `fix/omp-relay-origin` | `0fd45c14104c842451ab259eff2ec897f2f1a791` | 2026-12-26 | merged in 1.5.42 |
+| `fix/omp-lsp-rename-stale` | `bab6ca3092ec0778ad05aaeb24424440f6285aae` | 2026-12-26 | merged in 1.5.42 |
+| `fix/omp-models-config-partial` | `58a0fe4e2475c36897892c6570180c0aa142ae51` | 2026-12-26 | merged in 1.5.42 |
+| `fix/omp-compaction-errorid` | `8db8c469c35da29c5b388139033770093dec4ac7` | 2026-12-26 | merged in 1.5.42 |
+| `fix/deepseek-search-limit` | `ac36988b0f2492bc4eae95b5ce496d95de2144a8` | 2026-12-26 | merged in 1.5.42 |
+| `fix/tui-sidebar-hosted` | `ace19ca3f811b9103b04d9ebc265a94b51dc41be` | 2026-12-26 | merged in 1.5.42 |
 
 ## 2026-11-21 审计快照
 
