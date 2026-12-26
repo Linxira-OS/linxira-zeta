@@ -14,6 +14,7 @@ import { resetSettingsForTest, Settings } from "../../src/config/settings";
 import { SidebarComponent } from "../../src/modes/components/sidebar";
 import { initTheme } from "../../src/ui/theme/service";
 import {
+	SIDEBAR_GUTTER_WIDTH,
 	SIDEBAR_MAX_WIDTH,
 	SIDEBAR_MIN_WIDTH,
 	SIDEBAR_TOGGLE_RIGHT_ROLE,
@@ -216,6 +217,62 @@ describe("sidebar chrome", () => {
 			await term.waitFor(rows => rows.some(row => row.includes(RAIL_TEXT)));
 
 			expect(roles(term.frame.shell.surface.header?.() ?? [])).not.toContain(SIDEBAR_TOGGLE_RIGHT_ROLE);
+			expect(term.frame.sidebarVisible()).toBe(true);
+		} finally {
+			if (previous === undefined) delete process.env.ZETA_TERMINAL;
+			else process.env.ZETA_TERMINAL = previous;
+		}
+	});
+
+	it("keeps a rail-local title, gutter and close/reopen control when the Terminal owns the chrome", async () => {
+		const previous = process.env.ZETA_TERMINAL;
+		process.env.ZETA_TERMINAL = "1";
+		try {
+			await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+			term = createModeTerminal({ columns: 130, rows: 24 });
+			term.frame.screen.set("fullscreen");
+			mountSidebar(term.frame);
+			// An attached tab controller still must not bring the TUI session strip back.
+			term.frame.setSessionTabs(tabsController().controller);
+			await term.start();
+			await term.waitFor(rows => rows.some(row => row.includes(RAIL_TEXT)));
+
+			// The host owns the header: no corner row (nor a session strip below it) returns.
+			const headerRoles = roles(term.frame.shell.surface.header?.() ?? []);
+			expect(headerRoles).not.toContain(SIDEBAR_TOGGLE_RIGHT_ROLE);
+			expect(headerRoles).not.toContain("zeta.session.tabs");
+
+			const width = term.frame.sidebarWidth();
+			const railLeft = 130 - width;
+			const screen = term.screen();
+			const titleRow = screen.findIndex(row => row.includes("Sidebar"));
+			expect(titleRow).toBeGreaterThanOrEqual(0);
+			expect(screen[titleRow]).toContain("×");
+			// The title is rail-local, not a restored TUI header across the content.
+			expect(screen[titleRow]!.indexOf("Sidebar")).toBeGreaterThanOrEqual(railLeft + 2);
+
+			// The panel body is inset from the divider by the rail's local gutter.
+			const bodyRow = screen.findIndex(row => row.includes(RAIL_TEXT));
+			expect(bodyRow).toBeGreaterThan(titleRow);
+			expect(cell(railLeft + 1, bodyRow)).toBe(" ");
+			expect(term.engine.cell(railLeft + 1, bodyRow)?.bg).toEqual({ rgb: panelRgb() });
+			expect(term.engine.cell(railLeft, bodyRow)?.bg).toEqual({ rgb: panelRgb() });
+
+			// Clicking the close control's painted last cell proves its hit moved with the gutter.
+			const close = screen[titleRow]!.lastIndexOf("]");
+			expect(close).toBeGreaterThan(railLeft + 1);
+			term.mouse({ x: close, y: titleRow });
+			await term.waitFor(rows => !rows.some(row => row.includes(RAIL_TEXT)));
+			expect(term.frame.sidebarVisible()).toBe(false);
+
+			// Closed, the rail keeps a local gutter with the reopen control; the TUI header stays gone.
+			const gutterRow = term.screen().findIndex(row => row.includes("◫"));
+			expect(gutterRow).toBeGreaterThanOrEqual(0);
+			expect(roles(term.frame.shell.surface.header?.() ?? [])).not.toContain(SIDEBAR_TOGGLE_RIGHT_ROLE);
+			expect(cell(130 - SIDEBAR_GUTTER_WIDTH, gutterRow)).toBe(currentTheme().symbols.box.vertical);
+			expect(term.engine.cell(130 - SIDEBAR_GUTTER_WIDTH, gutterRow)?.bg).toEqual({ rgb: panelRgb() });
+			term.mouse({ x: term.screen()[gutterRow]!.indexOf("◫"), y: gutterRow });
+			await term.waitFor(rows => rows.some(row => row.includes(RAIL_TEXT)));
 			expect(term.frame.sidebarVisible()).toBe(true);
 		} finally {
 			if (previous === undefined) delete process.env.ZETA_TERMINAL;

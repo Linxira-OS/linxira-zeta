@@ -3522,6 +3522,9 @@ export const zh = {
 	modelsUnknownCompatKeyMoreFmt: (count: number) => `，另有 ${count} 处`,
 	modelsUnknownCompatKeyOmittedFmt: (n: number, file: string) =>
 		`配置文件 ${file} 中还有 ${n} 个未知的 compat 键；完整列表见调试日志。`,
+	sidebarTitle: "侧边栏",
+	sidebarHide: "隐藏侧边栏",
+	sidebarShow: "显示侧边栏",
 	sidebarContext: "上下文",
 	sidebarTodos: "待办",
 	sidebarPlanMode: "计划模式",

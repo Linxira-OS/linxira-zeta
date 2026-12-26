@@ -30,6 +30,7 @@ import {
 import { stack } from "@linxiraos/pi-tui/term/painters/layout";
 import { padTo, truncate } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { M } from "../../i18n";
 
 /** Which edge of the transcript the rail occupies. */
 export type SidebarSide = "left" | "right";
@@ -58,6 +59,24 @@ export const SIDEBAR_TOGGLE_ACTION = "sidebar.toggle";
 /** Role of the top-right toggle. */
 export const SIDEBAR_TOGGLE_RIGHT_ROLE = "zeta.sidebar.toggle.right";
 
+/** Role of the hosted rail's local title row (the TUI header is suppressed there). */
+export const SIDEBAR_HEADER_ROLE = "zeta.sidebar.header";
+
+/** Role of the hosted rail's title text. */
+export const SIDEBAR_TITLE_ROLE = "zeta.sidebar.title";
+
+/** Role of the rail-local close and reopen control (hosted mode). */
+export const SIDEBAR_TOGGLE_RAIL_ROLE = "zeta.sidebar.toggle.rail";
+
+/** Role of the closed hosted rail's gutter (the strip holding the reopen control). */
+export const SIDEBAR_GUTTER_ROLE = "zeta.sidebar.gutter";
+
+/** Width of the closed hosted rail's gutter: its edge column and the reopen glyph. */
+export const SIDEBAR_GUTTER_WIDTH = 3;
+
+/** Body padding between the hosted rail's content and its edges. */
+export const SIDEBAR_BODY_GUTTER = 1;
+
 /** `width` clamped to the range a rail may take, ignoring the terminal. */
 export function clampConfiguredWidth(width: number): number {
 	return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.round(width)));
@@ -83,6 +102,20 @@ function onPanel(theme: Theme, text: string): string {
 	return theme.bgFill(SIDEBAR_BG, text);
 }
 
+/**
+ * Terminal-only look facts the rail's root carries (the `term` node attribute):
+ * the hosted body gutter and which side the gutter's edge sits on. The native
+ * backend never sees them; absent or malformed facts are simply ignored.
+ */
+function railTerm(node: UiNode): { readonly gutter: number; readonly edge: "start" | "end" } {
+	const props = node.props();
+	const term = "term" in props ? props.term : undefined;
+	const facts = term !== null && typeof term === "object" ? term : undefined;
+	const gutter = facts !== undefined && "gutter" in facts && typeof facts.gutter === "number" ? facts.gutter : 0;
+	const edge = facts !== undefined && "edge" in facts && facts.edge === "end" ? "end" : "start";
+	return { gutter: Math.max(0, Math.floor(Number.isFinite(gutter) ? gutter : 0)), edge };
+}
+
 export interface SidebarRailProps {
 	/** Which edge of the transcript the rail occupies; the divider sits on the inner edge. */
 	readonly side: SidebarSide;
@@ -90,23 +123,31 @@ export interface SidebarRailProps {
 	readonly width: Accessor<number>;
 	/** Actions the rail's own controls raise (`sidebar.resize` with the pointer's column). */
 	readonly onAction?: (act: string, value: string | undefined) => void;
+	/**
+	 * Hosted Terminal: the TUI header (and its corner toggle) is suppressed, so
+	 * the rail draws its own title row, body gutters and close control.
+	 */
+	readonly hosted?: boolean;
 	readonly children?: JSXNode;
 }
 
 /** A rail on `side`: its divider on the inner edge, then its body. */
 export function SidebarRail(props: SidebarRailProps): JSXNode {
 	const divider = <col key="sidebar.divider" role={SIDEBAR_DIVIDER_ROLE} basis={1} shrink={0} />;
+	const hosted = props.hosted === true;
 	return (
 		<row
 			role="zeta.sidebar.rail"
 			basis={props.width}
 			shrink={0}
+			term={hosted ? { gutter: SIDEBAR_BODY_GUTTER } : undefined}
 			onAction={(act: string, event: UiEvent) =>
 				props.onAction?.(act, event.type === "action" ? event.value : undefined)
 			}
 		>
 			{props.side === "right" ? divider : undefined}
 			<col key="sidebar.body" grow={1} shrink={1}>
+				{hosted ? <SidebarRailHeader /> : undefined}
 				{props.children}
 			</col>
 			{props.side === "left" ? divider : undefined}
@@ -128,7 +169,7 @@ function SidebarToggle(props: { readonly role: string; readonly shown: Accessor<
 			text={() => (props.shown() ? "×" : "◫")}
 			variant="quiet"
 			size="sm"
-			title={() => (props.shown() ? "Hide sidebar" : "Show sidebar")}
+			title={() => (props.shown() ? M.sidebarHide : M.sidebarShow)}
 			actions={{ click: SIDEBAR_TOGGLE_ACTION }}
 		/>
 	);
@@ -144,6 +185,56 @@ export function SidebarCorners(props: SidebarCornersProps): JSXNode {
 		<row role="zeta.sidebar.corners" gap="sm" onAction={(act: string) => props.onAction(act)}>
 			<row key="sidebar.corners.gap" grow={1} />
 			<SidebarToggle key="sidebar.toggle.right" role={SIDEBAR_TOGGLE_RIGHT_ROLE} shown={props.shown} />
+		</row>
+	);
+}
+
+/**
+ * The hosted rail's local title row: the panel's name and the close control.
+ * The TUI header (and with it the standalone corner toggle) is suppressed in
+ * a hosted Terminal, so this row is the panel's visible chrome there.
+ */
+export function SidebarRailHeader(): JSXNode {
+	return (
+		<col key="sidebar.header" role={SIDEBAR_HEADER_ROLE} gap="xs">
+			<row role="zeta.sidebar.header.title" gap="sm">
+				<text role={SIDEBAR_TITLE_ROLE} text={M.sidebarTitle} tone="muted" truncate="end" />
+				<row key="sidebar.header.gap" grow={1} />
+				<SidebarToggle key="sidebar.toggle.rail" role={SIDEBAR_TOGGLE_RAIL_ROLE} shown={() => true} />
+			</row>
+			<rule role="zeta.sidebar.header.rule" tone="muted" />
+		</col>
+	);
+}
+
+export interface SidebarGutterProps {
+	/** Which edge of the transcript the rail occupies; the panel edge is on the inner side. */
+	readonly side: SidebarSide;
+	readonly onAction?: (act: string) => void;
+}
+
+/**
+ * The rail while the hosted panel is closed: the TUI header (and its corner
+ * toggle) is suppressed, so a slim rail-local gutter keeps the reopen control
+ * on screen instead of leaving the panel unreachable.
+ */
+export function SidebarGutter(props: SidebarGutterProps): JSXNode {
+	return (
+		<row
+			role={SIDEBAR_GUTTER_ROLE}
+			basis={SIDEBAR_GUTTER_WIDTH}
+			shrink={0}
+			term={{ edge: props.side === "right" ? "start" : "end" }}
+			onAction={(act: string) => props.onAction?.(act)}
+		>
+			<text
+				key="sidebar.gutter.toggle"
+				role={SIDEBAR_TOGGLE_RAIL_ROLE}
+				text="◫"
+				tone="muted"
+				title={M.sidebarShow}
+				actions={{ click: SIDEBAR_TOGGLE_ACTION }}
+			/>
 		</row>
 	);
 }
@@ -167,9 +258,13 @@ defineRolePainter("row", "zeta.sidebar.rail", (node: UiNode, cx: PaintContext): 
 	const divider = dividerAt === -1 ? undefined : children[dividerAt];
 	const body = children.filter(child => child !== divider);
 	if (body.length === 0) return EMPTY_BLOCK;
+	// The hosted rail pads its body off the divider and the screen edge; the
+	// standalone rail keeps its content flush (its corner toggle is the chrome).
+	const { gutter } = railTerm(node);
 	const bodyWidth = Math.max(0, cx.width - (divider === undefined ? 0 : 1));
+	const innerWidth = Math.max(0, bodyWidth - 2 * gutter);
 	const bodyBlock = stack(
-		body.map(child => cx.paint(child, bodyWidth)),
+		body.map(child => cx.paint(child, innerWidth)),
 		0,
 	);
 	const dividerBlock = divider === undefined ? undefined : cx.paint(divider, 1, cx.height);
@@ -177,18 +272,41 @@ defineRolePainter("row", "zeta.sidebar.rail", (node: UiNode, cx: PaintContext): 
 	const theme = cx.theme;
 	const dividerLeft = dividerAt === 0;
 	const blank = onPanel(theme, " ");
+	const pad = gutter > 0 ? onPanel(theme, " ".repeat(gutter)) : "";
 	const rows: string[] = [];
 	for (let row = 0; row < height; row++) {
-		const inner = onPanel(theme, padTo(truncate(bodyBlock.rows[row] ?? "", bodyWidth, ""), bodyWidth));
+		const text = onPanel(theme, padTo(truncate(bodyBlock.rows[row] ?? "", innerWidth, ""), innerWidth));
+		const inner = pad === "" ? text : `${pad}${text}${pad}`;
 		if (dividerBlock === undefined) rows.push(inner);
 		else {
 			const edge = dividerBlock.rows[row] ?? blank;
 			rows.push(dividerLeft ? `${edge}${inner}` : `${inner}${edge}`);
 		}
 	}
-	const hits: Hit[] = bodyBlock.hits?.map(hit => ({ ...hit, col: hit.col + (dividerLeft ? 1 : 0) })) ?? [];
+	const contentLeft = (dividerLeft ? 1 : 0) + gutter;
+	const hits: Hit[] = bodyBlock.hits?.map(hit => ({ ...hit, col: hit.col + contentLeft })) ?? [];
 	if (dividerBlock?.hits !== undefined)
 		for (const hit of dividerBlock.hits)
 			hits.push({ ...hit, col: hit.col + (dividerLeft ? 0 : Math.max(0, cx.width - 1)) });
+	return { rows, ...(hits.length > 0 ? { hits } : {}) };
+});
+
+/** The closed hosted rail's gutter: its panel edge on the inner side plus the reopen control. */
+defineRolePainter("row", SIDEBAR_GUTTER_ROLE, (node: UiNode, cx: PaintContext): Block => {
+	const theme = cx.theme;
+	const { edge: edgeAt } = railTerm(node);
+	const bodyWidth = Math.max(0, cx.width - 1);
+	const body = stack(
+		node.children().map(child => cx.paint(child, bodyWidth)),
+		0,
+	);
+	const height = Math.max(cx.height ?? 0, body.rows.length, 1);
+	const edge = onPanel(theme, theme.fg("border", theme.symbols.box.vertical));
+	const rows: string[] = [];
+	for (let row = 0; row < height; row++) {
+		const inner = onPanel(theme, padTo(truncate(body.rows[row] ?? "", bodyWidth, ""), bodyWidth));
+		rows.push(edgeAt === "start" ? `${edge}${inner}` : `${inner}${edge}`);
+	}
+	const hits: Hit[] = body.hits?.map(hit => ({ ...hit, col: hit.col + (edgeAt === "start" ? 1 : 0) })) ?? [];
 	return { rows, ...(hits.length > 0 ? { hits } : {}) };
 });
