@@ -3586,6 +3586,9 @@ export const en = {
 	modelsUnknownCompatKeyMoreFmt: (count: number) => `, +${count} more`,
 	modelsUnknownCompatKeyOmittedFmt: (n: number, file: string) =>
 		`${n} more unknown compat key(s) in ${file}; see the debug log for the full list.`,
+	sidebarTitle: "Sidebar",
+	sidebarHide: "Hide sidebar",
+	sidebarShow: "Show sidebar",
 	sidebarContext: "Context",
 	sidebarTodos: "Todos",
 	sidebarPlanMode: "Plan Mode",

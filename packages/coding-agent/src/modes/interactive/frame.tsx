@@ -79,6 +79,7 @@ import {
 	SIDEBAR_RESIZE_ACTION,
 	SIDEBAR_TOGGLE_ACTION,
 	SidebarCorners,
+	SidebarGutter,
 	SidebarRail,
 	type SidebarSide,
 	sidebarFits,
@@ -406,7 +407,7 @@ export class AppFrame {
 		if (Number.isFinite(width)) this.#sidebarWidth.set(clampConfiguredWidth(width));
 	}
 
-	/** Close or reopen the agent panel from the corner toggle or the hosted agent-panel keybinding. */
+	/** Close or reopen the agent panel from its local control, the corner toggle or the hosted keybinding. */
 	toggleAgentPanel(): void {
 		this.#toggleSidebar();
 	}
@@ -459,8 +460,8 @@ export class AppFrame {
 	 * Mount the header strip while it has content: the agent-panel corner toggle
 	 * (standalone `zeta` and every attached session) and, below it, the
 	 * connected-mode tab bar. A hosted Terminal owns that chrome: the TSP
-	 * surface then carries neither row, and the host's left-rail command plus
-	 * keybindings replace the corners.
+	 * surface then carries neither row; the rail draws its own title and
+	 * close control (and its closed gutter) instead.
 	 */
 	#syncHeader(): void {
 		const mount = !this.#hostedChrome() && (this.#tabs() !== undefined || this.#sidebar() !== undefined);
@@ -536,12 +537,23 @@ export class AppFrame {
 	 * accessor, so `tui.sidebar`, a divider drag and terminal resizes all
 	 * re-evaluate without remounting the rail's root. The rail's whole
 	 * rectangle is a panel on `selectedBg`; the divider on its inner edge is
-	 * the drag handle, and the corner toggles in the header close/reopen it.
+	 * the drag handle. Standalone, the corner toggles in the header close and
+	 * reopen it; a hosted Terminal suppresses that header, so the rail carries
+	 * a local title and close control and leaves a slim gutter with the reopen
+	 * control while closed.
 	 */
 	#sidebarNode(): JSXNode {
 		this.#sidebarRevision();
 		const sidebar = this.#sidebar();
-		if (!sidebar || !this.sidebarVisible()) return undefined;
+		if (!sidebar || !this.#railShown() || this.startScreen.active()) return undefined;
+		const hosted = this.#hostedChrome();
+		if (!this.sidebarVisible()) {
+			// Only a session-local hide collapses the rail while it fits; the
+			// hosted gutter then keeps the reopen control on the rail's edge.
+			return hosted ? (
+				<SidebarGutter side={this.#sidebarSide} onAction={act => this.#sidebarAction(act, undefined)} />
+			) : undefined;
+		}
 		const statusLine = this.#statusLine();
 		if (!statusLine) return undefined;
 		const tree = sidebar.build(sidebarContext(statusLine.facts()));
@@ -550,6 +562,7 @@ export class AppFrame {
 			<SidebarRail
 				side={this.#sidebarSide}
 				width={this.sidebarWidth}
+				hosted={hosted}
 				onAction={(act, value) => this.#sidebarAction(act, value)}
 			>
 				{tree}

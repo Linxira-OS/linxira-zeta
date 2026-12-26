@@ -3566,6 +3566,9 @@ export interface Messages {
 	modelsUnknownCompatKeyMoreFmt: (count: number) => string; // , +<count> more
 	modelsUnknownCompatKeyOmittedFmt: (n: number, file: string) => string; // <n> more unknown compat key(s) in <file>; see the debug log for the full list.
 	// Right sidebar and side-question drawer (Zeta surfaces).
+	sidebarTitle: string; // Panel title the hosted rail draws itself (the TUI header is suppressed)
+	sidebarHide: string; // Hide-sidebar control
+	sidebarShow: string; // Show-sidebar control
 	sidebarContext: string; // Context panel title
 	sidebarTodos: string; // Todos panel title
 	sidebarPlanMode: string; // Plan-mode todo header
