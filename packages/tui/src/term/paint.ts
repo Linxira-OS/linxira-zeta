@@ -146,6 +146,12 @@ export interface PaintContext {
 	 * pointer tracking (`setMouse("any")`).
 	 */
 	hovered(node: UiNode): PointerHover | undefined;
+	/**
+	 * Whether `node` is the control the pointer is pressing right now: a
+	 * button draws its one-frame pressed look. Reading it repaints the block
+	 * when the press starts and when it ends.
+	 */
+	pressed(node: UiNode): boolean;
 	/** Decorative motion is off (blink, fade, pulse, sweeps): such kinds draw their still frame. */
 	readonly reduceMotion: boolean;
 	/** Milliseconds per spinner frame; 0 draws spinners still (see `spinnerIndex`). */
@@ -257,6 +263,8 @@ export interface PaintEnvironment {
 	readonly images?: PaintImages;
 	/** The hit under the pointer; absent: no pointer tracking. */
 	readonly hover?: Accessor<PointerHover | null>;
+	/** The control the pointer pressed; absent: no pressed look. */
+	readonly pressed?: Accessor<UiNode | null>;
 }
 
 const kCache = Symbol("pi-tui.term.paint-cache");
@@ -313,9 +321,11 @@ export function paintNode(env: PaintEnvironment, node: UiNode, width: number, he
 					const painter = painterFor(node);
 					if (!painter) throw new Error(`pi-tui: no terminal painter for <${node.kind}>`);
 					const block = painter(node, cx);
-					const props = node.props() as TspCommonProps;
+					const props = node.props() as TspCommonProps & { disabled?: boolean | string; busy?: boolean };
 					const clickAct = props.actions?.click;
-					if (!clickAct || block.rows.length === 0) return block;
+					// A disabled or busy control is inert: its own painter may draw the state, never a hit.
+					const inert = props.busy === true || (props.disabled !== undefined && props.disabled !== false);
+					if (!clickAct || inert || block.rows.length === 0) return block;
 					if (block.hits?.some(hit => hit.node === node && hit.act === clickAct)) return block;
 					return {
 						...block,
@@ -363,6 +373,7 @@ function createContext(env: PaintEnvironment, width: number, height: number | un
 			const hover = env.hover?.();
 			return hover && hover.node === node ? hover : undefined;
 		},
+		pressed: node => env.pressed?.() === node,
 		get reduceMotion() {
 			return env.reduceMotion();
 		},
@@ -388,6 +399,8 @@ export interface StaticEnvironment extends PaintEnvironment {
 	setSpinnerInterval(interval: number): void;
 	/** Point the hover state at a hit (or clear it), as pointer motion would in a live backend. */
 	setHover(hover: PointerHover | null): void;
+	/** Set the control the pointer pressed (or clear it), as a press would in a live backend. */
+	setPressed(node: UiNode | null): void;
 }
 
 /** A paint environment with fixed inputs, for tests and offline rendering. */
@@ -410,6 +423,7 @@ export function staticEnvironment(
 	const spinnerInterval = signal(options?.spinnerInterval ?? DEFAULT_SPINNER_INTERVAL_MS);
 	const hyperlinks = signal(options?.hyperlinks ?? false);
 	const hover = signal<PointerHover | null>(null);
+	const pressed = signal<UiNode | null>(null);
 	return {
 		theme: themeSignal,
 		clock,
@@ -418,6 +432,7 @@ export function staticEnvironment(
 		spinnerInterval,
 		hyperlinks,
 		hover,
+		pressed,
 		...(options?.textSizing ? { textSizing: () => true } : {}),
 		...(options?.images ? { images: options.images } : {}),
 		setFocus: node => focus.set(node),
@@ -426,5 +441,6 @@ export function staticEnvironment(
 		setReduceMotion: reduce => reduceMotion.set(reduce),
 		setSpinnerInterval: interval => spinnerInterval.set(interval),
 		setHover: next => hover.set(next),
+		setPressed: node => pressed.set(node),
 	};
 }

@@ -9,6 +9,7 @@ import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import {
 	ActionButton,
+	ActionRow,
 	EscCloseButton,
 	IconButton,
 	QuietButton,
@@ -69,13 +70,13 @@ describe("button-like controls in Tern", () => {
 		ui.shell.dock.slot("ask").set(() => controls(acts, tab));
 
 		expect(ui.node("button", "plain").p).toEqual({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Plain",
 			title: "Plain",
 			actions: { click: "plain" },
 		});
 		expect(ui.node("button", "save").p).toEqual({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Save",
 			title: "Save  ⏎",
 			keys: ["enter"],
@@ -86,16 +87,16 @@ describe("button-like controls in Tern", () => {
 		expect(ui.node("button", "kill").p).toMatchObject({ variant: "danger", tone: "error", keys: ["ctrl", "c"] });
 		// A disabled button is muted, loses its variant and says why; the reason is the tooltip Tern shows.
 		expect(ui.node("button", "commit").p).toEqual({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Commit",
-			title: "Commit the staged changes",
+			title: "Nothing to commit",
 			tone: "muted",
 			disabled: "Nothing to commit",
 			actions: { click: "commit" },
 		});
 		expect(ui.node("button", "generate").p).toMatchObject({ busy: true, disabled: true, tone: "muted" });
 		expect(ui.node("button", "openLink").p).toEqual({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Open",
 			title: "Open example.com",
 			icon: "open",
@@ -103,14 +104,15 @@ describe("button-like controls in Tern", () => {
 			actions: { click: "open" },
 		});
 		expect(ui.node("button", "esc-close").p).toEqual({
-			role: "zeta.btn",
-			keys: ["escape"],
+			role: "zeta.ui.close",
+			variant: "quiet",
+			icon: "x",
 			title: "Close  esc",
 			aria: "Close",
 			actions: { click: "close" },
 		});
 		expect(ui.node("button", "wrap").p).toEqual({
-			role: "zeta.app.ibtn.set",
+			role: "zeta.ui.icon.set",
 			variant: "quiet",
 			icon: "corner-down-right",
 			title: "Wrap lines (W)",
@@ -119,7 +121,7 @@ describe("button-like controls in Tern", () => {
 			actions: { click: "wrap" },
 		});
 		expect(ui.node("button", "quit").p).toEqual({
-			role: "zeta.app.ibtn",
+			role: "zeta.ui.icon",
 			variant: "quiet",
 			icon: "x",
 			title: "Quit  q",
@@ -127,7 +129,7 @@ describe("button-like controls in Tern", () => {
 			actions: { click: "quit" },
 		});
 		expect(ui.node("button", "stage-all").p).toEqual({
-			role: "zeta.app.qbtn",
+			role: "zeta.ui.button",
 			variant: "quiet",
 			size: "sm",
 			text: "Stage all",
@@ -154,16 +156,16 @@ describe("button-like controls in Tern", () => {
 			if (typeof root !== "object" || root === null || !("children" in root)) throw new Error("no controls");
 			const kinds = root.children().map(child => `${child.kind}:${String(child.props().role ?? "")}`);
 			expect(kinds).toEqual([
-				"button:zeta.btn",
-				"button:zeta.btn",
-				"button:zeta.btn",
-				"button:zeta.btn",
-				"button:zeta.btn",
-				"button:zeta.btn",
-				"row:zeta.btn",
-				"icon:zeta.app.ibtn.set",
-				"icon:zeta.app.ibtn",
-				"row:zeta.app.qbtn",
+				"button:zeta.ui.button",
+				"button:zeta.ui.button",
+				"button:zeta.ui.button",
+				"button:zeta.ui.button",
+				"button:zeta.ui.button",
+				"button:zeta.ui.button",
+				"button:zeta.ui.close",
+				"button:zeta.ui.icon.set",
+				"button:zeta.ui.icon",
+				"button:zeta.ui.button",
 				"tabs:zeta.app.seg",
 			]);
 			const commit = root.children()[3]!;
@@ -181,6 +183,25 @@ describe("button-like controls in Tern", () => {
 		}
 	});
 
+	it("groups actions in an ActionRow with the contract role", async () => {
+		await using ui = await nativeShell();
+		ui.shell.dock.slot("ask").set(() => (
+			<col key="rows" onAction={() => {}}>
+				<ActionRow variant="joined" label="Choices">
+					<ActionButton id="alpha" label="Alpha" />
+					<ActionButton id="beta" label="Beta" />
+				</ActionRow>
+			</col>
+		));
+		expect(ui.node("buttons", "actions").p).toEqual({
+			role: "zeta.ui.actions",
+			variant: "joined",
+			label: "Choices",
+		});
+		expect(ui.node("button", "alpha").p).toMatchObject({ role: "zeta.ui.button", text: "Alpha" });
+		expect(ui.node("button", "beta").p).toMatchObject({ role: "zeta.ui.button", text: "Beta" });
+	});
+
 	it("closes a report from its Close button", async () => {
 		await using ui = await nativeShell();
 		let closed = 0;
@@ -190,7 +211,7 @@ describe("button-like controls in Tern", () => {
 				ReportPanel({ title: "Tools", body: <text text="body" />, closeKey: "Esc", onClose: () => closed++ }),
 			);
 		expect(ui.node("button", "close").p).toEqual({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Close",
 			title: "Close  esc",
 			keys: ["escape"],
@@ -211,7 +232,7 @@ describe("button-like controls in Tern", () => {
 			}),
 		);
 		expect(ui.node("button", "resume").p).toMatchObject({
-			role: "zeta.btn",
+			role: "zeta.ui.button",
 			text: "Resume",
 			variant: "primary",
 			tone: "accent",

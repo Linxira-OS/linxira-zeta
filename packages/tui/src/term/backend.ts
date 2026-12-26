@@ -76,6 +76,9 @@ import "./painters";
 /** Tick of a block drawing smooth motion (a shimmer sweep), ms. */
 const SMOOTH_TICK_MS = 1000 / 20;
 
+/** How long a press keeps the pressed look (cleared earlier by the release). */
+const PRESSED_FRAME_MS = 120;
+
 /**
  * Where a session draws: `inline` on the normal screen (settled blocks retire into terminal
  * history), or `fullscreen` on the alternate screen (`main` scrolls in an app-owned window above
@@ -453,6 +456,9 @@ export class TermBackend {
 	readonly #clock: Signal<number> = signal(Date.now(), { equals: false });
 	/** The hit under the pointer, from the last mouse report. */
 	readonly #hover: Signal<PointerHover | null> = signal<PointerHover | null>(null);
+	/** The control under a left press (a button's one-frame pressed look). */
+	readonly #pressedNode: Signal<UiNode | null> = signal<UiNode | null>(null);
+	#pressedTimer: Timer | undefined;
 	readonly #hyperlinks: Signal<boolean>;
 	readonly #textSizing: Signal<boolean>;
 	#tick: Timer | undefined;
@@ -551,6 +557,7 @@ export class TermBackend {
 			reduceMotion: options.reduceMotion ?? (() => false),
 			spinnerInterval: () => read(options.spinnerInterval ?? DEFAULT_SPINNER_INTERVAL_MS),
 			hover: this.#hover,
+			pressed: this.#pressedNode,
 			hyperlinks,
 			...(allowTextSizing ? { textSizing: () => allowTextSizing() && terminalTextSizing() } : {}),
 			...(options.images ? { images: options.images } : {}),
@@ -597,8 +604,10 @@ export class TermBackend {
 		this.#closeSearch();
 		clearTimeout(this.#frame);
 		clearTimeout(this.#tick);
+		clearTimeout(this.#pressedTimer);
 		this.#frame = undefined;
 		this.#tick = undefined;
+		this.#pressedTimer = undefined;
 		this.#frameRequested = false;
 		for (const off of this.#unsubscribe.splice(0)) off();
 		this.#disposeWatch?.();
@@ -2036,6 +2045,7 @@ export class TermBackend {
 			this.clearHover();
 			return;
 		}
+		if (mouse.action === "release" && this.#pressedNode.peek() !== null) this.#clearPressed();
 		const grabbed = this.#drag;
 		if (grabbed !== undefined) {
 			// A press captured a drag hit: motion anywhere resizes, and the release ends the grab.
@@ -2094,6 +2104,7 @@ export class TermBackend {
 			if (row < 0 || col < 0 || row >= hit.height || col >= hit.width) continue;
 			const path = pathTo(this.#regions(), hit.node);
 			if (path.length === 0) continue;
+			if (mouse.action === "press" && mouse.button === "left") this.#markPressed(hit.node);
 			const widget = widgetFor(hit.node);
 			if (widget?.mouse?.(hit.node, mouse, { row, col }, this.#widgetContext(path), hit)) {
 				if (mouse.action === "press" && mouse.button === "left") pointer?.reset();
@@ -2176,6 +2187,29 @@ export class TermBackend {
 		this.#drag = undefined;
 		if (this.#pointer?.blur()) this.requestRender();
 		if (this.#hover.peek() !== null) this.#hover.set(null);
+		this.#clearPressed();
+	}
+
+	/** Mark `node` as pressed for one frame; the release or the timeout clears it. */
+	#markPressed(node: UiNode): void {
+		if (this.#pressedNode.peek() !== node) this.#pressedNode.set(node);
+		if (this.#pressedTimer !== undefined) clearTimeout(this.#pressedTimer);
+		this.#pressedTimer = setTimeout(() => {
+			this.#pressedTimer = undefined;
+			this.#clearPressed();
+		}, PRESSED_FRAME_MS);
+		this.requestRender();
+	}
+
+	/** Clear the pressed look and repaint the control that had it. */
+	#clearPressed(): void {
+		if (this.#pressedTimer !== undefined) {
+			clearTimeout(this.#pressedTimer);
+			this.#pressedTimer = undefined;
+		}
+		if (this.#pressedNode.peek() === null) return;
+		this.#pressedNode.set(null);
+		this.requestRender();
 	}
 
 	/** The paint environment (for previews rendering through the same caches). */

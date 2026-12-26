@@ -23,6 +23,8 @@ import "./input";
 // Field kinds come with their input behaviour (the terminal edits them natively).
 import "../widgets/editor";
 import "../widgets/input";
+import "../widgets/card";
+import "../widgets/tool";
 import "./tabs";
 import "./prefs";
 import "./picker";

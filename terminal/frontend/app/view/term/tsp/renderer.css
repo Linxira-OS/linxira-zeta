@@ -2032,6 +2032,36 @@ input.tsp-input {
     border-color: var(--accent-color);
 }
 
+.tsp-button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
+}
+
+.tsp-button:active:not(:disabled) {
+    filter: brightness(1.25);
+}
+
+/* The shared components' role classes (ADR-0207): an icon-only `zeta.ui.icon`
+   draws borderless on the button rules; `zeta.ui.actions` sets the row gap. */
+.tsp-iconbtn {
+    min-width: 22px;
+    padding: 0 4px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary-text-color);
+    justify-content: center;
+}
+
+.tsp-iconbtn:hover:not(:disabled),
+.tsp-iconbtn[aria-pressed="true"] {
+    background: var(--hover-bg-color);
+    border-color: transparent;
+}
+
+.tsp-actionrow {
+    gap: var(--tsp-gap-sm);
+}
+
 .tsp-button-spinner {
     color: var(--accent-color);
     animation: tsp-spin 1s linear infinite;

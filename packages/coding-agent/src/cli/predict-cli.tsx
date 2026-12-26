@@ -173,7 +173,7 @@ function ActionButton(props: {
 		nativeSupports("button") ? (
 			<button
 				key={props.act}
-				role="zeta.btn"
+				role="zeta.ui.button"
 				text={props.label}
 				actions={{ click: props.act }}
 				title={`${props.label}  ${formatTooltipKey(props.keys)}`}
@@ -184,7 +184,7 @@ function ActionButton(props: {
 		) : (
 			<row
 				key={props.act}
-				role="zeta.btn"
+				role="zeta.ui.button"
 				align="center"
 				gap="xs"
 				actions={{ click: props.act }}

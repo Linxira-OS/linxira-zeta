@@ -166,10 +166,10 @@ export function PlanReview(props: { readonly model: PlanReviewModel }): JSXNode 
 				/>
 			)}
 			<spacer grow={1} />
-			{model.callbacks.onSave && <button key="save" role="zeta.btn" text="Save" actions={{ click: "save" }} />}
+			{model.callbacks.onSave && <button key="save" role="zeta.ui.button" text="Save" actions={{ click: "save" }} />}
 			<button
 				key="cancel"
-				role="zeta.btn"
+				role="zeta.ui.button"
 				text="Cancel"
 				keys={keysOf(model.cancelKey)}
 				actions={{ click: "cancel" }}

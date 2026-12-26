@@ -660,18 +660,7 @@ function JobOutput(props: { shown: ShownOutput; running: boolean; now: number })
 				)}
 				<spacer grow={1} />
 				{shown.pinned ? (
-					<QuietButton label="Follow live" act="follow" title="Show what the command writes now">
-						<row
-							key="follow"
-							role="zeta.btn"
-							gap="xs"
-							align="center"
-							title="Show what the command writes now"
-							actions={{ click: "follow" }}
-						>
-							<text text="Follow live" />
-						</row>
-					</QuietButton>
+					<QuietButton label="Follow live" act="follow" title="Show what the command writes now" />
 				) : (
 					running && (
 						<text

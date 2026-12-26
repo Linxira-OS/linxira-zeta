@@ -20,6 +20,7 @@ import "./apps/shell-visualizer/look";
 import "./apps/viewer/frame";
 import "./apps/viewer/standalone-picker";
 import "./composer";
+import "./components";
 import "./dock";
 import "./figures";
 import "./forms";

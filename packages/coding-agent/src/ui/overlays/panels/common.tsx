@@ -1,8 +1,10 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * Building blocks the overlay panels share: buttons (`zeta.btn`, `zeta.app.ibtn`, `zeta.app.qbtn`),
- * key hints (a `kbd` beside a muted label) and the hint strip
- * (`zeta.overlay.hints`).
+ * Building blocks the overlay panels share: the semantic controls (`button`
+ * role `zeta.ui.button`, `zeta.ui.icon`/`.set`, `zeta.ui.close`, `buttons`
+ * role `zeta.ui.actions`), key hints (a `kbd` beside a muted label) and the
+ * hint strip (`zeta.overlay.hints`). Each control emits its one contract
+ * role; its look lives in `ui/styles/components/`, never here.
  */
 import {
 	type JSXNode,
@@ -36,7 +38,7 @@ export interface ActionButtonProps {
 	readonly href?: Reactive<string | undefined>;
 	/** Icon beside the label. */
 	readonly icon?: string;
-	/** Why the action cannot run now: the button dims (tone `muted`) and a click on the row sends nothing. */
+	/** Why the action cannot run now: the button dims and its title carries the reason. */
 	readonly disabled?: string;
 	/** The button's work is running: a spinner leads the label. */
 	readonly busy?: boolean;
@@ -45,8 +47,9 @@ export interface ActionButtonProps {
 }
 
 /**
- * A clickable action (role `zeta.btn`): a `button` where the terminal draws
- * that kind, else the `row` (label, icon, keycap) older terminals style by role.
+ * A clickable action (role `zeta.ui.button`): a `button` in its variant's
+ * color; a disabled button shows the reason as its title and a busy one
+ * carries a spinner in the icon slot.
  */
 export function ActionButton(props: ActionButtonProps): JSXNode {
 	const key = props.nodeKey ?? props.id;
@@ -57,10 +60,10 @@ export function ActionButton(props: ActionButtonProps): JSXNode {
 	return () => (
 		<button
 			key={key}
-			role="zeta.btn"
+			role="zeta.ui.button"
 			text={props.label}
 			actions={{ click: props.id }}
-			title={title}
+			title={disabled ?? read(title)}
 			keys={keycap}
 			icon={props.icon}
 			variant={() => (tone() === "accent" ? "primary" : tone() === "error" ? "danger" : undefined)}
@@ -73,24 +76,32 @@ export function ActionButton(props: ActionButtonProps): JSXNode {
 	);
 }
 
-/** A bare `esc` keycap button for a view's corner: a click sends `act`. */
+/**
+ * The quiet `×` a page puts in its corner (role `zeta.ui.close`): a click
+ * sends `act` (default `close`), and Escape runs the same action through the
+ * page's key map. The tooltip names the key.
+ */
 export function EscCloseButton(props: { readonly act?: string; readonly nodeKey?: string }): JSXNode {
 	const key = props.nodeKey ?? "esc-close";
 	const actions = { click: props.act ?? "close" };
 	const label = M.adCloseItem;
-	return () =>
-		nativeSupports("button") ? (
-			<button key={key} role="zeta.btn" keys={["escape"]} actions={actions} title={`${label}  esc`} aria={label} />
-		) : (
-			<row key={key} role="zeta.btn" align="center" actions={actions} title={`${label}  esc`}>
-				<kbd keys={["escape"]} />
-			</row>
-		);
+	return () => (
+		<button
+			key={key}
+			role="zeta.ui.close"
+			variant="quiet"
+			icon="x"
+			actions={actions}
+			title={`${label}  esc`}
+			aria={label}
+		/>
+	);
 }
 
 /**
- * A quiet icon-only button (role `zeta.app.ibtn`, `.set` while a toggle is on):
- * a `button` where the terminal draws that kind, else an `icon` with a click action.
+ * A quiet icon-only button (role `zeta.ui.icon`, `.set` while a toggle is
+ * on): always a `button`, so both hosts give it the same hit, hover band and
+ * pressed frame; `aria` (default: the title) names it.
  */
 export function IconButton(props: {
 	readonly name: string;
@@ -102,56 +113,58 @@ export function IconButton(props: {
 	readonly on?: boolean;
 	readonly nodeKey?: string;
 }): JSXNode {
-	const role = props.on ? "zeta.app.ibtn.set" : "zeta.app.ibtn";
+	const role = props.on ? "zeta.ui.icon.set" : "zeta.ui.icon";
 	const aria = props.aria ?? props.title;
 	const actions = { click: props.act };
-	return () =>
-		nativeSupports("button") ? (
-			<button
-				key={props.nodeKey}
-				role={role}
-				variant="quiet"
-				icon={props.name}
-				title={props.title}
-				aria={aria}
-				actions={actions}
-				on={props.on ? true : undefined}
-			/>
-		) : (
-			<icon key={props.nodeKey} name={props.name} role={role} title={props.title} aria={aria} actions={actions} />
-		);
+	return () => (
+		<button
+			key={props.nodeKey}
+			role={role}
+			variant="quiet"
+			icon={props.name}
+			title={props.title}
+			aria={aria}
+			actions={actions}
+			on={props.on ? true : undefined}
+		/>
+	);
 }
 
 /**
- * A quiet text button (role `zeta.app.qbtn`) keyed by its action: a small quiet
- * `button` where the terminal draws that kind, else `children` (default: a row of the label).
+ * A quiet small text button (role `zeta.ui.button`, variant `quiet`) keyed by
+ * its action.
  */
-export function QuietButton(props: {
-	readonly label: string;
-	readonly act: string;
-	readonly title: string;
-	/** What older terminals and rows get instead of the default row. */
-	readonly children?: JSXNode;
-}): JSXNode {
+export function QuietButton(props: { readonly label: string; readonly act: string; readonly title: string }): JSXNode {
 	const actions = { click: props.act };
-	return () =>
-		nativeSupports("button") ? (
-			<button
-				key={props.act}
-				role="zeta.app.qbtn"
-				variant="quiet"
-				size="sm"
-				text={props.label}
-				actions={actions}
-				title={props.title}
-			/>
-		) : (
-			(props.children ?? (
-				<row key={props.act} role="zeta.app.qbtn" actions={actions} title={props.title}>
-					<text text={props.label} />
-				</row>
-			))
-		);
+	return () => (
+		<button
+			key={props.act}
+			role="zeta.ui.button"
+			variant="quiet"
+			size="sm"
+			text={props.label}
+			actions={actions}
+			title={props.title}
+		/>
+	);
+}
+
+/**
+ * A row of actions (role `zeta.ui.actions`, kind `buttons`): the children sit
+ * side by side at the variant's gap, each keeping its own hit and states.
+ */
+export function ActionRow(props: {
+	readonly children?: JSXNode;
+	readonly variant?: "joined" | "split" | "toolbar";
+	/** Accessible name of the group. */
+	readonly label?: string;
+	readonly nodeKey?: string;
+}): JSXNode {
+	return () => (
+		<buttons key={props.nodeKey ?? "actions"} role="zeta.ui.actions" variant={props.variant} label={props.label}>
+			{props.children}
+		</buttons>
+	);
 }
 
 /** The `variant` of a segmented `tabs` control: `segmented` where the terminal draws it, else unset (styled by role). */

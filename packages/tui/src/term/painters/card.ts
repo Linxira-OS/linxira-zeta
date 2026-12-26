@@ -1,9 +1,11 @@
 /**
  * `card`: its children in a rounded box with the head in the top edge
- * (border in the tone's or status's color; `variant:"bare"` drops the box);
- * collapsed, a card with a `preview` keeps that many body rows under a
- * `… N more lines` row, without one it shows its head only. Also the
- * disclosure helpers `section` and the generic `tool` share.
+ * (border in the tone's, status's or selection's color; `variant:"bare"`
+ * drops the box); collapsed, a card with a `preview` keeps that many body
+ * rows under a `… N more lines` row, without one it shows its head only.
+ * A collapsible card's header is its only hit: hovering it bands the head and
+ * accents the disclosure glyph, while the body never intercepts selection.
+ * Also the disclosure helpers `section` and the generic `tool` share.
  */
 import type { TspCardProps, TspCardStatus, TspPreview, TspTone } from "@linxiraos/pi-wire";
 import type { UiNode } from "../../node";
@@ -11,6 +13,9 @@ import { padTo, truncate, visibleWidth } from "../../text/width";
 import type { Theme } from "../../theme/contract";
 import { type Block, definePainter, EMPTY_BLOCK, type PaintContext } from "../paint";
 import { styledText } from "./layout";
+
+/** The action a click on a collapsible card's header runs: fold or unfold it. */
+export const CARD_TOGGLE_ACTION = "card.toggle";
 
 /** Children painted at `width`, stacked. */
 export function bodyRows(node: UiNode, cx: PaintContext, width: number): string[] {
@@ -34,9 +39,16 @@ export function disclosed(
 	return [...rows.slice(0, keep), theme.style("dim", `… ${hidden} more line${hidden === 1 ? "" : "s"}`)];
 }
 
-export function marker(theme: Theme, collapsible: boolean | undefined, collapsed: boolean | undefined): string {
+/** The disclosure marker of a collapsible head; accented while its header is hovered. */
+export function marker(
+	theme: Theme,
+	collapsible: boolean | undefined,
+	collapsed: boolean | undefined,
+	accented = false,
+): string {
 	if (!collapsible) return "";
-	return `${theme.style("dim", theme.symbols.symbol(collapsed ? "nav.expand" : "nav.collapse"))} `;
+	const symbol = theme.symbols.symbol(collapsed ? "nav.expand" : "nav.collapse");
+	return `${accented ? theme.fg("accent", symbol) : theme.style("dim", symbol)} `;
 }
 
 /** A rounded box around `rows` at `width`, `head` in the top edge, borders in `border`. */
@@ -62,11 +74,14 @@ export function borderOf(tone: TspTone | undefined, status: TspCardStatus | unde
 	return "dim";
 }
 
-definePainter("card", (node, cx): Block => {
+/** A card's block: its head (banded while its header is hovered), its body, and the header hit that folds it. */
+export function cardBlock(node: UiNode, cx: PaintContext): Block {
 	const props = node.props() as TspCardProps & { tone?: TspTone };
 	const theme = cx.theme;
 	if (cx.width <= 0) return EMPTY_BLOCK;
-	const head = `${marker(theme, props.collapsible, props.collapsed)}${styledText(theme, props.head)}`;
+	const hovered = cx.hovered(node) !== undefined;
+	const head = `${marker(theme, props.collapsible, props.collapsed, hovered)}${styledText(theme, props.head)}`;
+	const shown = hovered && head !== "" ? theme.bgFill("selectedBg", head) : head;
 	const bare = props.variant === "bare";
 	const body = disclosed(
 		theme,
@@ -74,12 +89,21 @@ definePainter("card", (node, cx): Block => {
 		props.collapsed === true,
 		props.preview,
 	);
+	const hits =
+		props.collapsible === true
+			? [{ row: 0, col: 0, width: cx.width, height: 1, node, act: CARD_TOGGLE_ACTION }]
+			: undefined;
 	if (bare) {
-		const rows = head ? [truncate(head, cx.width, theme.symbols.ellipsis)] : [];
+		const rows = shown ? [truncate(shown, cx.width, theme.symbols.ellipsis)] : [];
 		for (const row of body) rows.push(truncate(row, cx.width, ""));
-		return { rows };
+		return hits === undefined ? { rows } : { rows, hits };
 	}
-	return {
-		rows: boxRows(theme, body, cx.width, head, borderOf(props.tone, props.status)),
-	};
+	const border = props.selected === true ? "accent" : borderOf(props.tone, props.status);
+	const rows = boxRows(theme, body, cx.width, shown, border);
+	return hits === undefined ? { rows } : { rows, hits };
+}
+
+definePainter("card", (node, cx): Block => {
+	if (cx.width <= 0) return EMPTY_BLOCK;
+	return cardBlock(node, cx);
 });
