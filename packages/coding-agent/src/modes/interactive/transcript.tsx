@@ -72,14 +72,15 @@ import {
 import { ReadGroup, ReadGroupBlock, type ReadResult } from "../../ui/transcript/read-group";
 import { ToolBlock, ToolCall, type ToolCallResult, type ToolPresentation } from "../../ui/transcript/tool-block";
 import { type MessageFaceEnv, type MessageFaceOptions, messageFace } from "./messages";
-import type {
-	AssistantView,
-	ExecRunPresentation,
-	PendingTool,
-	PresentAssistantOptions,
-	ToolCallSpec,
-	TranscriptEntry,
+import {
+	type AssistantView,
+	type ExecRunPresentation,
+	type PendingTool,
+	type PresentAssistantOptions,
+	type ToolCallSpec,
+	type TranscriptEntry,
 } from "../types";
+import type { TurnFooterFields } from "../view-model/overlays/usage-row";
 
 /** The view's display flags, as signals every block reads. */
 export interface DisplayFlags {
@@ -108,6 +109,8 @@ export interface DisplayFlags {
 	readonly mcpMarkdown: Signal<boolean>;
 	/** `read.toolResultPreview`. */
 	readonly readPreview: Signal<boolean>;
+	/** `display.turnFooter.*`: which footer fields and actions show. */
+	readonly turnFooter: Signal<TurnFooterFields>;
 }
 
 /** What the presenter needs from the interactive mode. */
@@ -317,6 +320,7 @@ export class TranscriptPresenter {
 			cacheInvalidation: signals.cacheInvalidation,
 			servedModelMismatch: signals.servedModelMismatch,
 			turnUsage: signals.turnUsage,
+			turnFooter: display.turnFooter,
 			rewound: signals.rewound,
 			actions: this.#host.onAssistantAction !== undefined,
 			textRenderers: () => {

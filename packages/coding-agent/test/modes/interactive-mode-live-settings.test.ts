@@ -117,6 +117,17 @@ describe("InteractiveMode live settings", () => {
 		expect(mode.toolActivity).toBe("hidden");
 	});
 
+	it("rebuilds the transcript when a turn-footer field is toggled", async () => {
+		const rebuild = vi.spyOn(mode, "rebuildChatFromMessages");
+		const host = createSettingsHost();
+		expect(host.entries.filter(entry => entry.path.startsWith("display.turnFooter"))).toHaveLength(14);
+
+		host.set("display.turnFooter.time", false);
+		await Promise.resolve();
+
+		expect(rebuild).toHaveBeenCalledTimes(1);
+	});
+
 	it("starts from the configured display.toolActivity mode", async () => {
 		cfgDisplayToolActivity.set(session.settings, "concise");
 		await Promise.resolve();

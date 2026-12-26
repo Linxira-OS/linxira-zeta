@@ -1,14 +1,12 @@
 /**
- * Per-turn telemetry (TTFT / TPS / duration / tokens / cost) extracted from the
- * trailing assistant message. Shared by the `turn_stats` status-line segment
- * and the transient post-turn line in the event controller, so both surfaces
- * render identical numbers from one code path.
+ * Per-response telemetry (TTFT / duration / tokens / cost / throughput)
+ * extracted from the trailing assistant message. The turn footer reads its
+ * turn-scoped totals from `TurnUsageSummary` instead; this extractor stays the
+ * one place that derives single-request numbers from a message tail (its
+ * throughput matches the footer's final-request `⚡`).
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { formatNumber } from "@linxiraos/pi-utils";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { formatUsdCost } from "../../../utils/cost-format";
 
 export interface TurnStats {
 	/** Time to first token in milliseconds. */
@@ -46,21 +44,4 @@ export function extractLastTurnStats(messages: readonly AgentMessage[]): TurnSta
 		};
 	}
 	return null;
-}
-
-/** `⚡42.5/s ⇄1.2s ⏱29.7s ⤵567 ⤴1.2K $0.08` — unstyled; callers apply color. */
-export function formatTurnStats(stats: TurnStats): string {
-	const symbols = currentTheme().symbols;
-	const parts: string[] = [];
-	parts.push(withIcon(symbols.symbol("icon.throughput"), `${stats.tokensPerSecond.toFixed(1)}/s`));
-	parts.push(`⇄${(stats.ttftMs / 1000).toFixed(1)}s`);
-	parts.push(withIcon(symbols.symbol("icon.time"), `${(stats.durationMs / 1000).toFixed(1)}s`));
-	parts.push(`${symbols.symbol("icon.input")}${formatNumber(stats.inputTokens)}`);
-	parts.push(`${symbols.symbol("icon.output")}${formatNumber(stats.outputTokens)}`);
-	parts.push(formatUsdCost(stats.costTotal) ?? "$0.00");
-	return parts.join(" ");
-}
-
-function withIcon(icon: string, text: string): string {
-	return icon ? `${icon} ${text}` : text;
 }

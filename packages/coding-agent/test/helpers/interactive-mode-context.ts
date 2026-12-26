@@ -53,6 +53,7 @@ import { AppFrame } from "../../src/modes/interactive/frame";
 import { TranscriptPresenter } from "../../src/modes/interactive/transcript";
 import { OAuthManualInputManager } from "@linxiraos/zeta/modes/oauth-manual-input";
 import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/zeta/modes/settings";
+import { DEFAULT_TURN_FOOTER_FIELDS } from "@linxiraos/zeta/modes/view-model/overlays/usage-row";
 import type { InteractiveModeContext, PresentOptions, StatusLineModel, WorkingKind } from "@linxiraos/zeta/modes/types";
 import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
@@ -482,6 +483,7 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 				shellVisualization: signal(true),
 				mcpMarkdown: signal(false),
 				readPreview: signal(false),
+				turnFooter: signal(DEFAULT_TURN_FOOTER_FIELDS),
 			},
 			pendingShellRuns: new ViewList(),
 			linkTargets: () => getAssistantMessageLinkTargets(built),

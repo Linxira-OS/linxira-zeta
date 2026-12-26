@@ -258,7 +258,18 @@ describe("extension transcript presenters", () => {
 			usage: USAGE,
 			timestamp: 10,
 		});
-		view.turnUsage.set({ elapsedMs: 50, input: 1, output: 2, cost: 0, requests: 1, tokensPerSecond: 40 });
+		view.turnUsage.set({
+			elapsedMs: 50,
+			input: 1,
+			output: 2,
+			cost: 0,
+			requests: 1,
+			contextTokens: 3,
+			requestMs: 50,
+			requestOutput: 2,
+			tokensPerSecond: 40,
+			turnTokensPerSecond: 40,
+		});
 		await using ui = await nativeShell(mode.shell);
 		ui.click("icon", "copy");
 		expect(copied).toHaveBeenCalledWith("Checking the config\n\nThe config is valid.");

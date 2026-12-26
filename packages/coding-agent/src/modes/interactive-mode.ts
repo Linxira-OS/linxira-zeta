@@ -116,6 +116,7 @@ import type { AgentHubRegistry } from "../registry/agent-hub-types";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { registerPersistedSubagents } from "../registry/persisted-agents";
 import type { AgentCostSnapshot } from "./view-model/overlays/agent-hub-projection";
+import { DEFAULT_TURN_FOOTER_FIELDS } from "./view-model/overlays/usage-row";
 import { sumSubagentTreeCost } from "./agent-hub-runtime";
 import { summarizeUsageSubagents } from "./view-model/overlays/usage-dashboard-subagents";
 import type { AiuTotals } from "../session/aiu-billing";
@@ -322,6 +323,7 @@ import {
 	cfgDisplayAdvisorCollapsedLines,
 	cfgDisplayCacheMissMarker,
 	cfgDisplayCollapseCompacted,
+	cfgDisplayTurnFooterFields,
 	cfgDisplayPinnedAgents,
 	cfgDisplayShellVisualization,
 	cfgDisplaySubagentLivePreview,
@@ -544,6 +546,7 @@ const cfgLiveUiSettings = combine({
 	"display.advisorCollapsedLines": cfgDisplayAdvisorCollapsedLines,
 	"display.cacheMissMarker": cfgDisplayCacheMissMarker,
 	"display.collapseCompacted": cfgDisplayCollapseCompacted,
+	"display.turnFooter.fields": cfgDisplayTurnFooterFields,
 	"tui.colorfulMarkdown": cfgTuiColorfulMarkdown,
 	"tui.renderMermaid": cfgTuiRenderMermaid,
 	"tui.renderSvg": cfgTuiRenderSvg,
@@ -766,6 +769,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		shellVisualization: signal(true),
 		mcpMarkdown: signal(false),
 		readPreview: signal(true),
+		turnFooter: signal(DEFAULT_TURN_FOOTER_FIELDS),
 	};
 
 	isInitialized = false;
@@ -3983,6 +3987,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		display.shellVisualization.set(cfgDisplayShellVisualization.get(this.settings));
 		display.mcpMarkdown.set(cfgMcpRenderMarkdownResults.get(this.settings));
 		display.readPreview.set(cfgReadToolResultPreview.get(this.settings));
+		display.turnFooter.set(cfgDisplayTurnFooterFields.get(this.settings));
 		setMarkdownLook({
 			colorful: cfgTuiColorfulMarkdown.get(this.settings),
 			mermaid: cfgTuiRenderMermaid.get(this.settings),
@@ -4079,6 +4084,10 @@ export class InteractiveMode implements InteractiveModeContext {
 				"display.collapseCompacted",
 			)
 		) {
+			rebuildChat = true;
+		}
+		if (any("display.turnFooter.fields")) {
+			this.#display.turnFooter.set(cfgDisplayTurnFooterFields.get(this.settings));
 			rebuildChat = true;
 		}
 		if (any("tui.colorfulMarkdown", "tui.renderMermaid", "tui.renderSvg", "tui.renderEmbeds")) {

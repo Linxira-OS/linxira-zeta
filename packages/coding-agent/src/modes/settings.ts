@@ -840,6 +840,136 @@ export const cfgDisplayCollapseCompacted = register({
 	},
 });
 
+// Turn footer: the OMP telemetry row under a finished answer. Every field and
+// action has its own switch; the master row hides it outright. Each default is
+// on in this batch, and the row reads them where it is built (a change replays
+// the transcript).
+const turnFooterUi = { tab: "appearance", group: "Turn Footer" } as const;
+
+export const cfgDisplayTurnFooter = register({
+	id: "display.turnFooter",
+	type: "boolean",
+	default: true,
+	ui: {
+		...turnFooterUi,
+		label: "Turn Footer",
+		description: "Show the telemetry and action row under a finished answer",
+	},
+});
+
+export const cfgDisplayTurnFooterTime = register({
+	id: "display.turnFooter.time",
+	type: "boolean",
+	default: true,
+	ui: {
+		...turnFooterUi,
+		label: "End Time",
+		description: "The turn's end time (local, `YYYY-MM-DD HH:mm:ss`)",
+	},
+});
+
+export const cfgDisplayTurnFooterElapsed = register({
+	id: "display.turnFooter.elapsed",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Elapsed (Δ)", description: "Prompt-to-yield wall time, tool time included" },
+});
+
+export const cfgDisplayTurnFooterInput = register({
+	id: "display.turnFooter.input",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Input Tokens (↓)", description: "Prompt tokens billed this turn" },
+});
+
+export const cfgDisplayTurnFooterOutput = register({
+	id: "display.turnFooter.output",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Output Tokens (↑)", description: "Output tokens this turn" },
+});
+
+export const cfgDisplayTurnFooterContext = register({
+	id: "display.turnFooter.context",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Context Tokens (💾)", description: "Prompt tokens in the last request" },
+});
+
+export const cfgDisplayTurnFooterRequestTime = register({
+	id: "display.turnFooter.requestTime",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Request Time (⏱)", description: "The last request's duration" },
+});
+
+export const cfgDisplayTurnFooterThroughput = register({
+	id: "display.turnFooter.throughput",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Throughput (⚡)", description: "The last request's generation rate" },
+});
+
+export const cfgDisplayTurnFooterCost = register({
+	id: "display.turnFooter.cost",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Cost", description: "Billed cost of the turn" },
+});
+
+export const cfgDisplayTurnFooterSteps = register({
+	id: "display.turnFooter.steps",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Steps", description: "Assistant requests the turn made" },
+});
+
+export const cfgDisplayTurnFooterCopy = register({
+	id: "display.turnFooter.copy",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Copy Button", description: "Show Copy (the answer text) at the row's left" },
+});
+
+export const cfgDisplayTurnFooterRetry = register({
+	id: "display.turnFooter.retry",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Retry Button", description: "Show Retry for the finished turn" },
+});
+
+export const cfgDisplayTurnFooterRewind = register({
+	id: "display.turnFooter.rewind",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Rewind Button", description: "Show Rewind for the finished turn" },
+});
+
+export const cfgDisplayTurnFooterFork = register({
+	id: "display.turnFooter.fork",
+	type: "boolean",
+	default: true,
+	ui: { ...turnFooterUi, label: "Fork Button", description: "Show Fork from this answer into a new session" },
+});
+
+/** The footer's field/action switches, as the transcript blocks read them. */
+export const cfgDisplayTurnFooterFields = combine({
+	enabled: cfgDisplayTurnFooter,
+	time: cfgDisplayTurnFooterTime,
+	elapsed: cfgDisplayTurnFooterElapsed,
+	input: cfgDisplayTurnFooterInput,
+	output: cfgDisplayTurnFooterOutput,
+	context: cfgDisplayTurnFooterContext,
+	requestTime: cfgDisplayTurnFooterRequestTime,
+	throughput: cfgDisplayTurnFooterThroughput,
+	cost: cfgDisplayTurnFooterCost,
+	steps: cfgDisplayTurnFooterSteps,
+	copy: cfgDisplayTurnFooterCopy,
+	retry: cfgDisplayTurnFooterRetry,
+	rewind: cfgDisplayTurnFooterRewind,
+	fork: cfgDisplayTurnFooterFork,
+});
+
 export const cfgShowHardwareCursor = register({
 	id: "showHardwareCursor",
 	type: "boolean",

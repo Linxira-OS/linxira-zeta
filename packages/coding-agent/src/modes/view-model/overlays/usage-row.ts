@@ -18,8 +18,7 @@ export function turnElapsedMs(
 
 /**
  * A finished turn's totals. The `zeta.turn.usage` row under its last answer
- * marks the turn's end (the row itself is icon-only; the status line owns
- * runtime metrics).
+ * marks the turn's end and carries the OMP turn telemetry.
  */
 export interface TurnUsageSummary {
 	/** Prompt→yield wall time; undefined when either end is unknown. */
@@ -36,8 +35,12 @@ export interface TurnUsageSummary {
 	readonly cost: number;
 	/** Assistant requests the turn made (tool-loop steps). */
 	readonly requests: number;
-	/** Output tokens per second over the turn's wall time; 0 without a span. */
+	/** Final request's output tokens (the `⚡` numerator). */
+	readonly requestOutput: number;
+	/** Final request's generation rate: `requestOutput × 1000 / requestMs`, else 0. */
 	readonly tokensPerSecond: number;
+	/** Turn-average output rate: `output × 1000 / elapsedMs`, else 0. */
+	readonly turnTokensPerSecond: number;
 	/** The turn-ending message's completion time (epoch ms). */
 	readonly completedAt?: number;
 	/** Prompt tokens in the last request (input + cache read + cache write). */
@@ -45,6 +48,43 @@ export interface TurnUsageSummary {
 	/** The last request's duration (ms). */
 	readonly requestMs: number;
 }
+
+/** Which `display.turnFooter.*` fields and actions the turn footer shows. */
+export interface TurnFooterFields {
+	/** Master switch (`display.turnFooter`); false hides the row outright. */
+	readonly enabled: boolean;
+	readonly time: boolean;
+	readonly elapsed: boolean;
+	readonly input: boolean;
+	readonly output: boolean;
+	readonly context: boolean;
+	readonly requestTime: boolean;
+	readonly throughput: boolean;
+	readonly cost: boolean;
+	readonly steps: boolean;
+	readonly copy: boolean;
+	readonly retry: boolean;
+	readonly rewind: boolean;
+	readonly fork: boolean;
+}
+
+/** This batch's defaults: every footer field and action on. */
+export const DEFAULT_TURN_FOOTER_FIELDS: TurnFooterFields = {
+	enabled: true,
+	time: true,
+	elapsed: true,
+	input: true,
+	output: true,
+	context: true,
+	requestTime: true,
+	throughput: true,
+	cost: true,
+	steps: true,
+	copy: true,
+	retry: true,
+	rewind: true,
+	fork: true,
+};
 
 interface ToolResultUsageCarrier {
 	readonly toolName?: string;
@@ -78,6 +118,7 @@ export class TurnUsageTally {
 	#requests = 0;
 	#context = 0;
 	#requestMs = 0;
+	#requestOutput = 0;
 
 	/** Drop a partial turn (a new prompt, a fresh run). */
 	reset(): void {
@@ -87,6 +128,7 @@ export class TurnUsageTally {
 		this.#requests = 0;
 		this.#context = 0;
 		this.#requestMs = 0;
+		this.#requestOutput = 0;
 	}
 
 	/** Billed subagent work routed through `task` belongs to the turn that spawned it. */
@@ -105,7 +147,8 @@ export class TurnUsageTally {
 		this.#cost += usage.cost.total;
 		this.#requests++;
 		this.#context = usage.input + usage.cacheRead + usage.cacheWrite;
-		this.#requestMs = message.duration ?? 0;
+		this.#requestMs = Number.isFinite(message.duration) ? Math.max(0, message.duration!) : 0;
+		this.#requestOutput = Number.isFinite(usage.output) ? Math.max(0, usage.output) : 0;
 		if (message.stopReason === "toolUse") return undefined;
 		const elapsedMs = turnElapsedMs(turnStartedAt, message);
 		const summary =
@@ -118,8 +161,13 @@ export class TurnUsageTally {
 						requests: this.#requests,
 						contextTokens: this.#context,
 						requestMs: this.#requestMs,
+						requestOutput: this.#requestOutput,
 						completedAt: message.completedAt,
-						tokensPerSecond: elapsedMs && this.#output > 0 ? (this.#output * 1000) / elapsedMs : 0,
+						tokensPerSecond: this.#requestMs > 0 ? (this.#requestOutput * 1000) / this.#requestMs : 0,
+						turnTokensPerSecond:
+							elapsedMs !== undefined && elapsedMs > 0 && this.#output > 0
+								? (this.#output * 1000) / elapsedMs
+								: 0,
 					}
 				: undefined;
 		this.reset();

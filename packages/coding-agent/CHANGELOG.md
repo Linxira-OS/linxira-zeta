@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+## [1.5.43] - 2026-12-26
+
+### Added
+
+- A finished turn's footer now carries OMP telemetry between Copy and Fork: the end time in local `YYYY-MM-DD HH:mm:ss`, `Δ` elapsed, `↓` input, `↑` output, `💾` context, `⏱` final-request time, `⚡` final-request throughput, plus cost and steps. Retry and Rewind are visible beside Fork and run the same turn actions as the hold menu. Every field and button has its own `display.turnFooter.*` switch (all on by default), and the master `display.turnFooter` hides the row.
+
+### Removed
+
+- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
+- `statusLine.turnTelemetry` and the never-rendered `turn_stats` status-line segment; the per-turn numbers now live in the turn footer.
+
 ## [1.5.42] - 2026-12-26
 
 ### Changed
@@ -16,10 +27,6 @@
 - Compaction failures keep their `errorId` in the persisted error status, so the error remains traceable after the failed turn.
 - DeepSeek web search accepts queries up to 10,000 characters, matching the documented provider limit.
 - The hosted TUI sidebar keeps its screenshot rail, open/close controls, and title row when the host supplies its own chrome.
-
-### Removed
-
-- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
 
 ## [19.3.0] - 2026-11-28
 

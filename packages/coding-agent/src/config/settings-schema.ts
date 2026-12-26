@@ -964,17 +964,6 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
-	"statusLine.turnTelemetry": {
-		type: "boolean",
-		default: true,
-		ui: {
-			tab: "appearance",
-			group: "Status Line",
-			label: "Turn Telemetry",
-			description: "Show a transient TPS/TTFT/duration/cost line after each turn",
-		},
-	},
-
 	"statusLine.leftSegments": { type: "array", default: CUSTOM_STATUS_LINE_DEFAULTS.left },
 
 	"statusLine.rightSegments": { type: "array", default: CUSTOM_STATUS_LINE_DEFAULTS.right },
