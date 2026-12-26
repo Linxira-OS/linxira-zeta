@@ -472,15 +472,16 @@ describe("interactive /usage account visibility", () => {
 			anchor: "center",
 			size: "lg",
 			modal: true,
+			closeAction: "overlay.close",
 		});
 		const body = ui.node("col", "overview");
-		const footer = ui.node("row", "actions");
+		const footer = ui.node("buttons", "actions");
 		// The renderer pads the direct content column and pins its last action row.
 		expect(sheet.c).toHaveLength(1);
 		expect(body.parent).toBe(sheet.c[0] ?? null);
 		expect(body.p.role).toBe("zeta.usage.body");
 		expect(footer.parent).toBe(body.parent);
-		expect(footer.p.role).toBe("zeta.actions");
+		expect(footer.p.role).toBe("zeta.ui.actions");
 		expect(mounted()?.children()[0]?.children().at(-1)?.key()).toBe("actions");
 		expect(ui.node("button", "close").parent).toBe(footer.id);
 

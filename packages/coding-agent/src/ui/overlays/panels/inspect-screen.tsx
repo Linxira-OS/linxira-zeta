@@ -27,10 +27,11 @@ import type { TspText } from "@linxiraos/pi-wire";
 import { M } from "../../../i18n";
 import type { TrajectoryData } from "../../../session/trajectory";
 import type { TurnAct } from "../../../session/transcript/transcript-actions";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import type { RewindSelectorController } from "../pickers/rewind-selector";
 import type { SessionSelectorController } from "../pickers/session-selector";
 import type { TreeSelectorController } from "../pickers/tree-selector";
-import { ActionButton } from "./common";
+import { ActionButton, ActionRow, EscCloseButton } from "./common";
 import { ContextViewer, type ContextViewerModel } from "./context-viewer";
 import { TrajectoryViewer, TrajectoryViewerModel, type TrajectoryTurnActionMessage } from "./trajectory-viewer";
 
@@ -341,7 +342,7 @@ export class InspectController {
 
 	/** Shared dock actions; child views handle their own actions first. */
 	action(act: string): void {
-		if (act === "inspect-close") {
+		if (act === "inspect-close" || act === OVERLAY_CLOSE_ACTION) {
 			this.close();
 			return;
 		}
@@ -468,29 +469,32 @@ function InspectDock(props: { readonly controller: InspectController }): JSXNode
 	return () => {
 		props.controller.rev();
 		return (
-			<row key="inspect-dock" role="zeta.inspect.actions" align="center" gap="sm">
-				<spacer grow={1} />
+			<ActionRow nodeKey="inspect-dock-actions" variant="split">
 				<ActionButton id="inspect-back" label={M.adBack} title={M.adBack} />
 				<ActionButton id="inspect-close" label={M.adCloseItem} title={M.adCloseItem} />
-			</row>
+			</ActionRow>
 		);
 	};
 }
 
 const InspectTabs = (props: { readonly controller: InspectController }): JSXNode => (
-	<tabs
-		key="tabs"
-		role="zeta.inspect.tabs"
-		items={props.controller.tabItems()}
-		active={() => props.controller.tabSignal()}
-		variant="segmented"
-		onSelect={item => {
-			if (isInspectTab(item)) props.controller.setTab(item);
-		}}
-		onActivate={item => {
-			if (isInspectTab(item)) props.controller.setTab(item);
-		}}
-	/>
+	<row key="inspect-head" role="zeta.inspect.head" align="center" gap="sm">
+		<tabs
+			key="tabs"
+			role="zeta.inspect.tabs"
+			items={props.controller.tabItems()}
+			active={() => props.controller.tabSignal()}
+			variant="segmented"
+			onSelect={item => {
+				if (isInspectTab(item)) props.controller.setTab(item);
+			}}
+			onActivate={item => {
+				if (isInspectTab(item)) props.controller.setTab(item);
+			}}
+		/>
+		<spacer grow={1} />
+		<EscCloseButton act={OVERLAY_CLOSE_ACTION} />
+	</row>
 );
 
 export function InspectScreen(props: { readonly controller: InspectController }): JSXNode {
@@ -686,6 +690,7 @@ export function inspectPageView(controller: InspectController): JSXNode {
 			size="full"
 			role="zeta.app.screen"
 			page={page}
+			closeAction={OVERLAY_CLOSE_ACTION}
 			onKey={key => controller.key(key)}
 			onAction={act => controller.action(act)}
 		>

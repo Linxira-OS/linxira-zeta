@@ -983,6 +983,11 @@ export interface Messages {
 	ccTrajectoryRewindFocused: string;
 	ccTrajectoryNoRewind: string;
 	ccTrajectoryActionsFocused: string;
+	ccTrajectoryEditAction: string;
+	ccTrajectoryRetryAction: string;
+	ccTrajectoryRewindAction: string;
+	ccTrajectoryForkAction: string;
+	ccTrajectoryNoSteps: string;
 	ccCannotCreateDirFmt: string; // Cannot create dir, %s = basename
 	ccCreateDirectoryConfirmFmt: string; // Create dir confirm, %s = path
 	ccSessionRenamedToFmt: string; // Rename status, %s = name

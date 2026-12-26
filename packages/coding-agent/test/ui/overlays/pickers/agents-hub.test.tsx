@@ -290,6 +290,32 @@ test("deleting the active user group calls host deps and reloads", async () => {
 	expect(deleted).toEqual(["user:frontend"]);
 });
 
+test("native /agents closes through overlay.close and Escape", async () => {
+	await using ui = await nativeShell();
+	let cancelled = 0;
+	let loaded!: Promise<void>;
+	ui.shell.overlays.show(
+		() =>
+			fullscreenMenuView(
+				"agents-dashboard",
+				<AgentsHub
+					deps={deps("normal")}
+					rows={() => 30}
+					onCancel={() => cancelled++}
+					ref={hub => {
+						loaded = hub.reload();
+					}}
+				/>,
+			),
+		{ onClose: () => cancelled++ },
+	);
+	await loaded;
+	const picker = ui.node("picker");
+	expect(picker.p.closeAction).toBe("overlay.close");
+	ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: "overlay.close" });
+	expect(cancelled).toBe(1);
+});
+
 pickerSuite({
 	dir: "overlays/agents-hub",
 	mount(caseName) {

@@ -74,6 +74,7 @@ import {
 	selectKeyId,
 } from "../../../config/keybindings/matchers";
 import { shortenPath } from "../../../utils/render-utils";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { replaceTabs } from "../../../utils/text-width";
 import { actionKbd, confirmKbd, formatKeyHint, formatKeyHints, interruptKbd, kbdOf } from "../../keys/hints";
 import { pickerAction } from "./select-sheet";
@@ -1022,7 +1023,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		<card
 			head={`● ${liveCount()} live`}
 			role="zeta.overlay.live-roster"
-			closeAction="close"
+			closeAction={OVERLAY_CLOSE_ACTION}
 			onAction={handleAction}
 			onKey={onKey}
 		>
@@ -1258,6 +1259,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 
 	const handleAction = (act: string): void => {
 		if (props.locked?.()) return;
+		if (act === OVERLAY_CLOSE_ACTION) act = "close";
 		errorOpen.set(false);
 		if (act === "rename-submit") {
 			if (rename()) void submitRename();
@@ -1315,7 +1317,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			<card
 				head={props.title ?? (props.scopeLabel ? `${M.ssTitleResume} (${props.scopeLabel})` : M.ssTitleResume)}
 				role="zeta.overlay.sessions"
-				closeAction="close"
+				closeAction={OVERLAY_CLOSE_ACTION}
 				onAction={handleAction}
 				term={term}
 				onKey={onKey}
@@ -1403,7 +1405,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				selected={() => selectedRow()?.id ?? null}
 				current={props.currentSessionPath ? [props.currentSessionPath] : []}
 				total={() => all().length}
-				closeAction="close"
+				closeAction={props.embedded ? undefined : OVERLAY_CLOSE_ACTION}
 				actions={actions}
 				state={state}
 				message={() => (state() !== "ready" ? message()?.text : undefined)}

@@ -7,6 +7,7 @@
 import * as os from "node:os";
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+import { withPickerClose } from "@linxiraos/pi-tui/term/painters/picker";
 import { inputLine } from "@linxiraos/pi-tui/term/painters/prefs";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
@@ -750,7 +751,10 @@ defineRolePainter("picker", "zeta.extensions", (node, cx): Block => {
 	if (!model || cx.width <= 0) return { rows: [] };
 	model.rev();
 	const layout = dashboardLayout(model, cx.width, cx.height ?? model.terminal.size().rows, cx.theme);
-	return { rows: layout.rows, hits: [{ row: 0, col: 0, width: cx.width, height: layout.rows.length, node }] };
+	return withPickerClose(node, cx, {
+		rows: layout.rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: layout.rows.length, node }],
+	});
 });
 
 defineRoleWidget("picker", "zeta.extensions", {

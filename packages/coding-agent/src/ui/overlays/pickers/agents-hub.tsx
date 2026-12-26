@@ -58,6 +58,7 @@ import type {
 	AgentsSidebarEntry,
 } from "../../styles/pickers/agents-hub";
 import { span } from "./agent-hub-model";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { ModelBrowser } from "./model-browser";
 import { ModelBrowserState } from "./model-browser-state";
 import { closeAction, pickerKeys } from "./select-sheet";
@@ -1069,7 +1070,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	};
 
 	const onAction = (act: string, event: Extract<UiEvent, { type: "action" }>): void => {
-		if (act === "close") props.onCancel();
+		if (act === "close" || act === OVERLAY_CLOSE_ACTION) props.onCancel();
 		else if (strip?.kind === "chips") {
 			if (act === "strip") pickChip(String(event.value), true);
 			else if (act === "apply") activateChip();
@@ -1855,6 +1856,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				message={() => pickerProps().message}
 				strip={() => pickerProps().strip}
 				actions={() => pickerProps().actions}
+				closeAction={OVERLAY_CLOSE_ACTION}
 				focus={() => pickerProps().focus}
 			>
 				{() => {
@@ -1863,7 +1865,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				}}
 			</picker>
 		) : (
-			<card {...handlers} head="Agents" role="zeta.hub.agents">
+			<card {...handlers} head="Agents" role="zeta.hub.agents" closeAction={OVERLAY_CLOSE_ACTION}>
 				{() => {
 					revision();
 					return untrack(cardChildren);

@@ -28,6 +28,7 @@ import { isUserRequestEntry, type TranscriptEntryLike } from "../../../session/t
 import { resolveAssistantErrorPresentation } from "../../../session/transcript/transcript-render-helpers";
 import { fuzzyMatch } from "../../../utils/fuzzy";
 import { replaceTabs } from "../../../utils/text-width";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import "../../styles/pickers/tree";
 import type { TreeLookRow, TreeLookTerm } from "../../styles/pickers/tree";
 import { editLine, type LineState } from "../settings/line-edit";
@@ -633,6 +634,7 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 					closeAction(),
 				];
 	const onAction = (act: string, value?: string): void => {
+		if (act === OVERLAY_CLOSE_ACTION) act = "close";
 		if (labelEditor()) {
 			if (act === "label-save") saveLabel();
 			else if (act === "close") labelEditor.set(null);
@@ -710,6 +712,7 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 				empty={empty}
 				focus={() => (labelEditor() ? "preview" : "list")}
 				actions={actions}
+				closeAction={props.embedded ? undefined : OVERLAY_CLOSE_ACTION}
 				term={term}
 				onKey={onKey}
 				onSelect={id => {

@@ -100,6 +100,7 @@ import {
 	treeSegments,
 } from "./agent-hub-model";
 import { stableKey } from "./format";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { confirmKbd } from "../../keys/hints";
 import { closeAction } from "./select-sheet";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
@@ -939,6 +940,7 @@ export function AgentHub<T extends AgentRecordLike>(
 				}
 				return;
 			case "close":
+			case OVERLAY_CLOSE_ACTION:
 				props.onDone();
 				return;
 			case "clear": {
@@ -1454,6 +1456,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			state={() => pickerProps().state}
 			empty={() => pickerProps().empty}
 			actions={() => pickerProps().actions}
+			closeAction={OVERLAY_CLOSE_ACTION}
 			focus="list"
 			term={term}
 			ref={node => {

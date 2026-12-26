@@ -28,8 +28,9 @@ import "../../styles/panels/update-page";
 import { keyTitle } from "../../styles/panels/common";
 import { cancelKbd, kbdOf } from "../../keys/hints";
 import { matchesSelectCancel } from "../../../config/keybindings/matchers";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { rowsRole, type SheetAttributes } from "../sheet";
-import { ActionButton } from "./common";
+import { ActionButton, ActionRow } from "./common";
 
 /** Tern's sheet: a centered medium one titled Update (the transcript stays visible behind it). */
 export const UPDATE_PAGE_SHEET: SheetAttributes = {
@@ -38,6 +39,7 @@ export const UPDATE_PAGE_SHEET: SheetAttributes = {
 	anchor: "center",
 	head: M.upTitle,
 	modal: true,
+	closeAction: OVERLAY_CLOSE_ACTION,
 };
 
 export interface UpdatePageProps {
@@ -252,8 +254,7 @@ export function UpdatePage(props: UpdatePageProps): JSXNode {
 				/>
 			</row>
 			<Show when={() => snapshot().view.primary !== undefined || snapshot().view.restartRequired}>
-				<row key="actions" role="zeta.actions" align="center" gap="sm" wrap>
-					<spacer grow={1} />
+				<ActionRow nodeKey="actions" variant="split">
 					{() => {
 						const view = snapshot().view;
 						switch (view.primary) {
@@ -293,7 +294,7 @@ export function UpdatePage(props: UpdatePageProps): JSXNode {
 						title={`${M.upCloseAction}  ${keyTitle("escape")}`}
 						keys={cancelKbd()}
 					/>
-				</row>
+				</ActionRow>
 			</Show>
 		</col>
 	);

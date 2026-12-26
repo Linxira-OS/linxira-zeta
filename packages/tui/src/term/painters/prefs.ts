@@ -42,7 +42,7 @@ import {
 	selectedRow,
 } from "./prefs-model";
 import { styledText } from "./layout";
-import { keyCapsFor } from "./picker";
+import { keyCapsFor, withPickerClose } from "./picker";
 import { type TabStripItem, tabBar } from "./tabs";
 
 /** Role of the child previewing the status line (drawn under the Appearance rows). */
@@ -854,4 +854,4 @@ function activeSearchPage(props: TspPrefsProps, term: PrefsTerm | undefined, the
 	return items.find(item => !item.heading && item.id === id)?.page ?? props.page;
 }
 
-definePainter("prefs", paintWindow);
+definePainter("prefs", (node, cx) => withPickerClose(node, cx, paintWindow(node, cx)));

@@ -13,7 +13,7 @@ import { formatNumber } from "@linxiraos/pi-utils";
 import type { TrajectoryData, TrajectoryStep, TrajectoryTurn } from "../../../session/trajectory";
 import type { TurnAct } from "../../../session/transcript/transcript-actions";
 import { M } from "../../../i18n";
-import { ActionButton } from "./common";
+import { ActionButton, ActionRow } from "./common";
 import "../../styles/panels/trajectory-viewer";
 
 export type TrajectoryViewState = "list" | "detail";
@@ -280,7 +280,7 @@ function TrajectoryDetail(props: { readonly model: TrajectoryViewerModel }): JSX
 			</row>
 			<col key="steps" gap="xs" role="zeta.trajectory.steps">
 				{turn.steps.length === 0 ? (
-					<text spans={[{ s: "muted", t: "No steps recorded for this turn." }]} />
+					<text spans={[{ s: "muted", t: M.ccTrajectoryNoSteps }]} />
 				) : (
 					turn.steps.map((step, index) => (
 						<col key={step.id} gap="none" role="zeta.trajectory.step">
@@ -298,19 +298,38 @@ function TrajectoryDetail(props: { readonly model: TrajectoryViewerModel }): JSX
 					spans={[{ s: "muted", t: M.ccTrajectoryActionsFocused }]}
 				/>
 			) : null}
-			<row role="zeta.actions" align="center" gap="sm" wrap={true}>
+			<ActionRow nodeKey="actions" variant="split">
 				<ActionButton id="trajectory-back" label={M.adBack} title={M.adBack} />
 				{actionsEnabled ? (
 					<>
-						<ActionButton id="trajectory-edit" label="Edit & resend" title="Edit & resend" keys={["e"]} />
-						<ActionButton id="trajectory-retry" label="Retry turn" title="Retry turn" keys={["r"]} />
-						<ActionButton id="trajectory-rewind" label="Rewind to here" title="Rewind to here" keys={["w"]} />
-						<ActionButton id="trajectory-fork" label="Fork from here" title="Fork from here" keys={["f"]} />
+						<ActionButton
+							id="trajectory-edit"
+							label={M.ccTrajectoryEditAction}
+							title={M.ccTrajectoryEditAction}
+							keys={["e"]}
+						/>
+						<ActionButton
+							id="trajectory-retry"
+							label={M.ccTrajectoryRetryAction}
+							title={M.ccTrajectoryRetryAction}
+							keys={["r"]}
+						/>
+						<ActionButton
+							id="trajectory-rewind"
+							label={M.ccTrajectoryRewindAction}
+							title={M.ccTrajectoryRewindAction}
+							keys={["w"]}
+						/>
+						<ActionButton
+							id="trajectory-fork"
+							label={M.ccTrajectoryForkAction}
+							title={M.ccTrajectoryForkAction}
+							keys={["f"]}
+						/>
 					</>
 				) : null}
-				<spacer grow={1} />
 				<ActionButton id="inspect-close" label={M.adCloseItem} title={M.adCloseItem} />
-			</row>
+			</ActionRow>
 		</col>
 	);
 }

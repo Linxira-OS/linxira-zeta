@@ -33,6 +33,7 @@ import type {
 	ScopedModelItem,
 } from "../../../modes/view-model/overlays/model-hub";
 import { getConfiguredThinkingLevelMetadata } from "../../../thinking/levels";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import "../../styles/pickers/model-hub";
 import { compactionNotice, type ModelHubTerm } from "../../styles/pickers/model-hub";
 import { modelPreview } from "./model-browser";
@@ -670,7 +671,7 @@ export function ModelHub(props: ModelHubProps): JSXNode {
 			scopes={prop("scopes")}
 			scope={prop("scope")}
 			actions={prop("actions")}
-			closeAction="dismiss"
+			closeAction={OVERLAY_CLOSE_ACTION}
 			strip={prop("strip")}
 			focus={prop("focus")}
 			tabs={prop("tabs")}
@@ -692,7 +693,7 @@ export function ModelHub(props: ModelHubProps): JSXNode {
 			onSelect={item => hub.handleEvent({ type: "select", item })}
 			onActivate={item => hub.handleEvent({ type: "activate", item })}
 			onAction={(act, event) => {
-				if (act === "dismiss") props.callbacks.onCancel();
+				if (act === "dismiss" || act === OVERLAY_CLOSE_ACTION) props.callbacks.onCancel();
 				else hub.handleEvent({ type: "action", act, value: event.value });
 			}}
 		>
