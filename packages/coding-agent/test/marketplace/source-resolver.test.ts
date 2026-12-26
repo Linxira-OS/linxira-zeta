@@ -153,7 +153,8 @@ describe("resolvePluginSource", () => {
 		try {
 			fs.symlinkSync("loop", path.join(root, "loop"), "dir");
 		} catch (err) {
-			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES") return;
+			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES")
+				return;
 			throw err;
 		}
 		await expect(
@@ -171,7 +172,8 @@ describe("resolvePluginSource", () => {
 		try {
 			fs.symlinkSync(real, link, "dir");
 		} catch (err) {
-			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES") return;
+			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES")
+				return;
 			throw err;
 		}
 		const resolved = await validatePluginSource(makeEntry("./foo"), {

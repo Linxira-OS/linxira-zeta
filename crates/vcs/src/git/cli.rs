@@ -806,7 +806,11 @@ pub async fn clone(
 		let fetch = run_checked(
 			&absolute,
 			&["fetch".to_owned(), url.to_owned(), requested.clone()],
-			&RunOptions { timeout: Some(options.timeout.unwrap_or(NETWORK_TIMEOUT)), cancel: cancel.clone(), ..RunOptions::default() },
+			&RunOptions {
+				timeout: Some(options.timeout.unwrap_or(NETWORK_TIMEOUT)),
+				cancel: cancel.clone(),
+				..RunOptions::default()
+			},
 		)
 		.await;
 		if fetch.is_err() {

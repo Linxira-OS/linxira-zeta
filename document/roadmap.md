@@ -1770,9 +1770,7 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   event/invalidation reverse control, shared tokens/theme with default
   `system`, REQ-259/267). Cross-agent collaboration features beyond Team mode
   and the full stronger TSP upgrade remain 2.0 candidates per ADR-0162.
-- **2.0:** starts after 1.6.0 acceptance and further Zeta-feature hardening;
-  ships Team enhancements and the complete stronger, better-looking TSP. No 2.0
-  work runs on the archived predecessor history.
+- **2.0 release-train replan (2026-12-26):** The 1.5.x line continues as the product line. The owner moved ADR-0128, ADR-0092, ADR-0094, ADR-0114 and ADR-0147 into the next 1.5 batches instead of holding them for 2.0; Team projects/modules/roles, identity layers, persona packs, private-DM memory scopes and the preset roles land behind 1.5 tests and docs. Rich agent output (safe rich Markdown, unified media attachments, the opt-in `present` HTML report) also lands on 1.5. 1.6.0 remains the MyGo/TSP completion plus the clean-history gate (ADR-0161/0162); 2.0 starts after 1.6.0 acceptance and ships the complete stronger TSP and cross-agent collaboration. Release cadence is evidence-driven: the 2026-11/12 sample averages roughly 36 lines per commit and 40 commits per release, so 1.5.x patch trains stay small (fixes + one coherent feature slice) and 2.0 is planned from the measured line rate, not from a fixed date.
 - The root `check` job is **Lint & type check**. It runs the release guards and
   ordinary-run workspace checks without building the retired renderer. See
   [the workflow](../.github/workflows/ci.yml).

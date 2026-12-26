@@ -6678,7 +6678,8 @@ describe("lsp regressions", () => {
 			try {
 				fs.symlinkSync(realDir, linkDir);
 			} catch (err) {
-				if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES") return;
+				if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES")
+					return;
 				throw err;
 			}
 			const aliasPath = path.join(linkDir, "f.ts");
