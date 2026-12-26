@@ -42,6 +42,7 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
 	Theme: "主题",
 	"Status Line": "状态栏",
 	Display: "显示",
+	"Turn Footer": "回合页脚",
 	Images: "图片",
 	Thinking: "思考",
 	Sampling: "采样",
@@ -533,11 +534,6 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"statusLine.showHookStatus": {
 		label: "显示钩子状态",
 		description: "在状态栏下方显示钩子状态消息",
-	},
-
-	"statusLine.turnTelemetry": {
-		label: "回合遥测",
-		description: "每回合结束后显示一行临时的 TPS/TTFT/耗时/费用信息",
 	},
 	"terminal.showImages": {
 		label: "显示内联图片",
@@ -2722,6 +2718,62 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"display.tspToolCards": {
 		label: "Zeta Terminal 工具卡片",
 		description: "将连续的工具调用收进可展开的摘要，或逐条显示工具卡片。",
+	},
+	"display.turnFooter": {
+		label: "回合页脚",
+		description: "在已完成的回复下方显示遥测与操作行",
+	},
+	"display.turnFooter.time": {
+		label: "结束时间",
+		description: "本回合结束时间（本地时间，`YYYY-MM-DD HH:mm:ss`）",
+	},
+	"display.turnFooter.elapsed": {
+		label: "耗时（Δ）",
+		description: "从提示到让出的实际耗时，包含工具执行时间",
+	},
+	"display.turnFooter.input": {
+		label: "输入 token（↓）",
+		description: "本回合计费的提示 token",
+	},
+	"display.turnFooter.output": {
+		label: "输出 token（↑）",
+		description: "本回合的输出 token",
+	},
+	"display.turnFooter.context": {
+		label: "上下文 token（💾）",
+		description: "最后一次请求的提示 token",
+	},
+	"display.turnFooter.requestTime": {
+		label: "请求耗时（⏱）",
+		description: "最后一次请求的时长",
+	},
+	"display.turnFooter.throughput": {
+		label: "吞吐（⚡）",
+		description: "最后一次请求的生成速率",
+	},
+	"display.turnFooter.cost": {
+		label: "费用",
+		description: "本回合计费的费用",
+	},
+	"display.turnFooter.steps": {
+		label: "步数",
+		description: "本回合发起的助手请求次数",
+	},
+	"display.turnFooter.copy": {
+		label: "复制按钮",
+		description: "在行首显示复制（回复文本）",
+	},
+	"display.turnFooter.retry": {
+		label: "重试按钮",
+		description: "为已完成的回合显示重试",
+	},
+	"display.turnFooter.rewind": {
+		label: "回退按钮",
+		description: "为已完成的回合显示回退",
+	},
+	"display.turnFooter.fork": {
+		label: "分叉按钮",
+		description: "从该回复分叉到新会话",
 	},
 	"git.childRepoDiscovery": {
 		label: "发现子仓库",

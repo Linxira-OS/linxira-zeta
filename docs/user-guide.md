@@ -256,7 +256,7 @@ exits with an error listing the locations it probed when no desktop install is
 found. The desktop app updates itself; running `zetacode update` from the bundled
 binary is refused on purpose.
 
-## CLI sidebar and turn telemetry
+## CLI sidebar and turn footer
 
 Interactive TUI displays:
 
@@ -282,14 +282,13 @@ Interactive TUI displays:
   100 terminal columns; narrower terminals hide it automatically and
   scrolled-back history never contains sidebar text.
 - **Transcript actions**: click a tool card header to expand or collapse it; a
-  finished assistant answer ends in one footer row with a **Copy** icon at its
-  left, the turn's tokens/cost/time in the middle, and a **Fork** icon at its
-  right edge; right-click a text selection in the transcript to copy it (a
-  short "copied" toast confirms).
-- **Turn telemetry** (`statusLine.turnTelemetry`, on by default): a dim line
-  above the editor after each turn showing throughput (tokens/s), time to
-  first token, duration, tokens, and cost. Add the `turn_stats` status-line
-  segment to see the same numbers persistently.
+  finished assistant answer ends in one footer row: **Copy** at its left, the
+  turn's OMP telemetry in the middle (local end time, Δ elapsed, ↓ input,
+  ↑ output, 💾 context, ⏱ final-request time, ⚡ final-request throughput,
+  cost and steps), then **Retry**, **Rewind** and **Fork**. Every field and
+  action is a `display.turnFooter.*` switch, all on by default; right-click a
+  text selection in the transcript to copy it (a short "copied" toast
+  confirms).
 
 ## Updating
 

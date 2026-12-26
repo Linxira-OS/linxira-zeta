@@ -135,7 +135,7 @@ async function run(
 
 const shown = (fixture: Fixture, tool: PendingTool) => fixture.ctx.shell.transcript.blocks().includes(tool.block);
 
-/** Every `zeta.turn.usage` node in the transcript (the icon-only turn footer). */
+/** Every `zeta.turn.usage` node in the transcript (the turn telemetry footer). */
 function turnFooters(ctx: InteractiveModeContext): number {
 	const walk = (node: UiNode): number =>
 		(node.props().role === "zeta.turn.usage" ? 1 : 0) + node.children().reduce((sum, child) => sum + walk(child), 0);

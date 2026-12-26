@@ -17,13 +17,15 @@
  *   (hidden while the same error is pinned and collapsed); the abort label;
  *   or the recovered-retry note, each after a blank row.
  * - Markers draw as dividers; the rewound tag is native-only. The turn
- *   footer (`⧉ · ⑂`) paints on both surfaces.
+ *   footer paints on both surfaces: Copy, the OMP telemetry text, Retry,
+ *   Rewind and Fork in the order its children declare.
  * - While a block streams, the rows before it and its finished head are
  *   reported stable.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { paintImage } from "@linxiraos/pi-tui/term/painters/image";
+import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { routedLinkSchemes } from "@linxiraos/pi-tui/term/painters/md";
 import {
 	type MarkdownLook,
@@ -31,7 +33,7 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@linxiraos/pi-tui/text/markdown/index";
-import { padTo, replaceTabs, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
@@ -176,44 +178,71 @@ function pulseRow(cx: PaintContext, dots: { tokens: number }): string {
 }
 
 /**
- * The turn footer: one row with Copy leading and Fork at the row's end. Both
- * surfaces show it; this is the terminal painter, which composes the glyph gap
- * itself.
+ * The turn footer, painted from its own children: each icon in row order and
+ * the metrics text between them. Icons and their action hits always keep their
+ * cells; the metrics text truncates into the width left over, so a narrow
+ * terminal never drops Copy, Retry, Rewind or Fork.
  */
 function turnUsageRows(cx: PaintContext, node: UiNode): Block {
-	const children = node.children();
-	const roleOf = (child: UiNode): string | undefined => propsOf<{ role?: string }>(child).role;
-	const copy = children.find(child => roleOf(child) === "zeta.turn.copy");
-	const fork = children.find(child => roleOf(child) === "zeta.turn.fork");
-	const glyphOf = (child: UiNode | undefined, fallback: string): string =>
-		child === undefined ? "" : cx.theme.symbols.icon(propsOf<{ name?: string }>(child).name ?? fallback);
-	const copyGlyph = glyphOf(copy, "copy");
-	const forkGlyph = glyphOf(fork, "fork");
-	if (copyGlyph === "" && forkGlyph === "") return { rows: [] };
+	const theme = cx.theme;
 	const paddingX = terminalPaddingX();
-	const paintGlyph = (child: UiNode | undefined, glyph: string): string => {
-		if (glyph === "") return "";
-		const painted = cx.theme.fg("text", glyph);
-		return child !== undefined && cx.hovered(child) ? cx.theme.bgFill("selectedBg", painted) : painted;
+	type Piece = {
+		readonly child: UiNode;
+		readonly icon: boolean;
+		content: string;
+		readonly width: number;
+		readonly act?: string;
 	};
-	const leadText = paintGlyph(copy, copyGlyph);
-	const tailText = paintGlyph(fork, forkGlyph);
-	const leadWidth = visibleWidth(leadText);
-	const parts = [leadText, tailText].filter(part => part !== "");
-	// One compact run: Copy, then Fork. No space-between: a full-width row left
-	// a dead gap between the glyphs.
-	const row = padTo(`${" ".repeat(paddingX)}${parts.join(" ")}`, cx.width);
-	const hits: Hit[] = [];
+	const pieces: Piece[] = [];
+	for (const child of node.children()) {
+		if (child.kind === "icon") {
+			const glyph = theme.symbols.icon(propsOf<{ name?: string }>(child).name ?? "");
+			if (glyph === "") continue;
+			const props = propsOf<{ actions?: { click?: string } }>(child);
+			pieces.push({ child, icon: true, content: glyph, width: visibleWidth(glyph), act: props.actions?.click });
+		} else if (child.kind === "text") {
+			const props = propsOf<{ spans?: Parameters<typeof styledText>[1]; text?: string }>(child);
+			const content = replaceTabs(styledText(theme, props.spans ?? props.text));
+			if (content === "") continue;
+			pieces.push({ child, icon: false, content, width: visibleWidth(content) });
+		}
+	}
+	if (pieces.length === 0) return { rows: [] };
+	// Reserve every icon and one gap per child; the text gets what remains.
+	const gaps = Math.max(0, pieces.length - 1);
+	const reserved = pieces.reduce((sum, piece) => sum + (piece.icon ? piece.width : 0), 0) + gaps;
+	let textBudget = Math.max(0, cx.width - paddingX - reserved);
+	for (const piece of pieces) {
+		if (piece.icon) continue;
+		piece.content = truncate(piece.content, textBudget, theme.symbols.ellipsis);
+		textBudget -= visibleWidth(piece.content);
+	}
+	let row = " ".repeat(paddingX);
 	let col = paddingX;
-	if (copy !== undefined && leadText !== "") {
-		hits.push({ row: 0, col, width: leadWidth, height: 1, node: copy, act: "copy-answer" });
-		col += leadWidth + 1;
+	const hits: Hit[] = [];
+	let written = 0;
+	for (const piece of pieces) {
+		if (!piece.icon && piece.content === "") continue;
+		if (written > 0) {
+			row += " ";
+			col += 1;
+		}
+		written++;
+		const start = col;
+		if (piece.icon) {
+			const painted = theme.fg("text", piece.content);
+			row += cx.hovered(piece.child) ? theme.bgFill("selectedBg", painted) : painted;
+			if (piece.act !== undefined)
+				hits.push({ row: 0, col: start, width: piece.width, height: 1, node: piece.child, act: piece.act });
+		} else {
+			row += piece.content;
+		}
+		col += piece.width;
 	}
-	if (fork !== undefined && tailText !== "") {
-		const tailWidth = visibleWidth(tailText);
-		hits.push({ row: 0, col, width: tailWidth, height: 1, node: fork, act: "fork-turn" });
-	}
-	return { rows: [row], ...(hits.length > 0 ? { hits } : {}) };
+	return {
+		rows: [padTo(truncate(row, cx.width, theme.symbols.ellipsis), cx.width)],
+		...(hits.length > 0 ? { hits } : {}),
+	};
 }
 
 function imageRows(cx: PaintContext, image: UiNode): readonly string[] {

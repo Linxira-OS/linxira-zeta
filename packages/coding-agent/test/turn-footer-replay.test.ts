@@ -1,7 +1,7 @@
 /**
  * A rebuilt transcript (resume, compaction, focus attach) draws each turn's
  * native footer under its answer as the live turn did: the footer is where
- * the answer's Copy lives.
+ * the answer's Copy lives and where the turn's telemetry shows.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
@@ -70,7 +70,7 @@ beforeAll(async () => {
 afterAll(() => resetSettingsForTest());
 
 describe("rebuilt transcript turn footers", () => {
-	it("gives every turn's answer its icon-only footer", () => {
+	it("gives every turn's answer its telemetry footer", () => {
 		const ctx = createInteractiveModeContext();
 		const helpers = new UiHelpers(ctx);
 		ctx.addMessageToChat = (message, options) => helpers.addMessageToChat(message, options);
@@ -104,8 +104,8 @@ describe("rebuilt transcript turn footers", () => {
 			],
 		} as unknown as SessionContext);
 
-		// Each footer sits in the block of the answer that ended its turn; turn
-		// totals live on the status line now, so the footer carries only the actions.
+		// Each footer sits in the block of the answer that ended its turn; it
+		// carries the turn's telemetry and actions.
 		const footers = ctx.shell.transcript.blocks().flatMap(block =>
 			withRole(block.node, "zeta.turn.usage").map(footer => ({
 				title: (footer.props() as { title?: unknown }).title,

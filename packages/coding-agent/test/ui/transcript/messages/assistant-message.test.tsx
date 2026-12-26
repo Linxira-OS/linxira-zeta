@@ -7,7 +7,8 @@ import { driverImages } from "@linxiraos/pi-tui/term/backend";
 import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
-import type { TurnUsageSummary } from "../../../../src/modes/view-model/overlays/usage-row";
+import type { TurnFooterFields, TurnUsageSummary } from "../../../../src/modes/view-model/overlays/usage-row";
+import { DEFAULT_TURN_FOOTER_FIELDS } from "../../../../src/modes/view-model/overlays/usage-row";
 import type { CacheInvalidation } from "../../../../src/session/transcript/cache-invalidation-marker";
 import type { ServedModelMismatch } from "../../../../src/session/transcript/served-model-marker";
 import { Transcript } from "../../../../src/ui/shell/transcript";
@@ -41,7 +42,19 @@ const TS = 1_700_000_000_000;
 const MARKERS = {
 	cacheInvalidation: { reprocessedTokens: 50000 },
 	servedModelMismatch: { requested: "a", served: "b", provider: "p" },
-	turnUsage: { elapsedMs: 12400, input: 19000, output: 500, cost: 0, requests: 3, tokensPerSecond: 40.3 },
+	turnUsage: {
+		elapsedMs: 12400,
+		input: 19000,
+		output: 500,
+		cost: 0,
+		requests: 3,
+		contextTokens: 24000,
+		requestMs: 2100,
+		requestOutput: 500,
+		tokensPerSecond: 238.1,
+		turnTokensPerSecond: 40.3,
+		completedAt: TS,
+	},
 };
 
 function assistant(content: Content[], out: number, extra: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -213,23 +226,30 @@ screenSuite("assistant-message", (corpusCase, env) => {
 	};
 });
 
-test("the turn footer paints its Copy and Fork glyphs without metrics", () => {
+test("the turn footer paints OMP telemetry between Copy, Retry, Rewind and Fork", () => {
 	const message = assistant([{ type: "text", text: "done" }], 0);
 	const transcript = new Transcript();
+	const completedAt = new Date(2026, 11, 26, 15, 3, 21).getTime();
+	const summary: TurnUsageSummary = {
+		elapsedMs: 12_400,
+		input: 19_000,
+		output: 500,
+		cost: 0.08,
+		requests: 3,
+		contextTokens: 24_000,
+		requestMs: 2_100,
+		requestOutput: 500,
+		tokensPerSecond: 238.1,
+		turnTokensPerSecond: 40.3,
+		completedAt,
+	};
 	const block = transcript.append(() => (
 		<AssistantMessageBlock
 			model={{
 				message,
 				finalized: true,
 				actions: signal(true),
-				turnUsage: signal({
-					elapsedMs: 12_400,
-					input: 19_000,
-					output: 500,
-					cost: 0,
-					requests: 3,
-					tokensPerSecond: 40.3,
-				}),
+				turnUsage: signal(summary),
 			}}
 		/>
 	));
@@ -237,16 +257,98 @@ test("the turn footer paints its Copy and Fork glyphs without metrics", () => {
 		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
 			.rows.map(row => stripEscapes(row).trimEnd())
 			.join("\n");
-		// One footer row: Copy at the left, Fork at the row's end, no metrics between.
+		// One footer row: Copy, the turn's OMP telemetry, Retry, Rewind, Fork.
 		const footer = text.split("\n").at(-1)!;
 		expect(footer.trimStart().startsWith("⧉")).toBe(true);
 		expect(footer.trimEnd().endsWith("⑂")).toBe(true);
-		expect(footer).not.toContain("tok");
-		expect(footer).not.toContain("Δ");
-		expect(footer).not.toContain("steps");
+		expect(footer).toContain("2026-12-26 15:03:21");
+		expect(footer).toContain("Δ 12.4s");
+		expect(footer).toContain("↓19K");
+		expect(footer).toContain("↑500");
+		expect(footer).toContain("💾24K");
+		expect(footer).toContain("⏱2.1s");
+		expect(footer).toContain("⚡238.1 tok/s");
+		expect(footer).toContain("$0.08");
+		expect(footer).toContain("3 steps");
+		expect(footer).toContain("↻");
+		expect(footer).toContain("↶");
+		// Copy → metrics → Retry → Rewind → Fork.
+		const order = ["⧉", "Δ 12.4s", "↻", "↶", "⑂"].map(part => footer.indexOf(part));
+		expect(order).toEqual([...order].sort((a, b) => a - b));
 	} finally {
 		transcript.clear();
 	}
+});
+
+test("the turn footer follows its per-field settings", () => {
+	const message = assistant([{ type: "text", text: "done" }], 0);
+	const transcript = new Transcript();
+	const summary: TurnUsageSummary = {
+		elapsedMs: 12_400,
+		input: 19_000,
+		output: 500,
+		cost: 0.08,
+		requests: 3,
+		contextTokens: 24_000,
+		requestMs: 2_100,
+		requestOutput: 500,
+		tokensPerSecond: 238.1,
+		turnTokensPerSecond: 40.3,
+		completedAt: new Date(2026, 11, 26, 15, 3, 21).getTime(),
+	};
+	const paint = (turnFooter: TurnFooterFields): string => {
+		const block = transcript.append(() => (
+			<AssistantMessageBlock
+				model={{ message, finalized: true, actions: signal(true), turnUsage: signal(summary), turnFooter }}
+			/>
+		));
+		try {
+			return paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
+				.rows.map(row => stripEscapes(row).trimEnd())
+				.join("\n")
+				.split("\n")
+				.at(-1)!;
+		} finally {
+			transcript.clear();
+		}
+	};
+
+	// Master off: no row, no glyphs.
+	expect(paint({ ...DEFAULT_TURN_FOOTER_FIELDS, enabled: false }).trim()).toBe("done");
+
+	const gated = paint({
+		...DEFAULT_TURN_FOOTER_FIELDS,
+		time: false,
+		steps: false,
+		cost: false,
+		copy: false,
+		retry: false,
+		rewind: false,
+	});
+	expect(gated).not.toContain("2026-");
+	expect(gated).not.toContain("step");
+	expect(gated).not.toContain("$");
+	expect(gated).not.toContain("⧉");
+	expect(gated).not.toContain("↻");
+	expect(gated).not.toContain("↶");
+	expect(gated.trimEnd().endsWith("⑂")).toBe(true);
+	expect(gated).toContain("Δ 12.4s");
+	expect(gated).toContain("⚡238.1 tok/s");
+
+	// Metrics off but actions on: the action row still paints.
+	const actionsOnly = paint({
+		...DEFAULT_TURN_FOOTER_FIELDS,
+		time: false,
+		elapsed: false,
+		input: false,
+		output: false,
+		context: false,
+		requestTime: false,
+		throughput: false,
+		cost: false,
+		steps: false,
+	});
+	expect(actionsOnly.trim()).toBe("⧉ ↻ ↶ ⑂");
 });
 
 test("a recovered turn shows a compact model and error reason without terminal formatting", () => {

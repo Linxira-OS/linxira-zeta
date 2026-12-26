@@ -99,7 +99,7 @@ describe("turn states", () => {
 		mode.presentAssistant(message);
 		await using ui = await nativeShell(mode.shell);
 		const reply = parentOf(ui.node("section"));
-		// The finished reply also carries its Copy/Fork action row (1.5.39);
+		// The finished reply also carries its Copy/telemetry/Retry/Rewind/Fork row;
 		// this test is about the thinking block, so compare content nodes.
 		const kinds = () =>
 			ui

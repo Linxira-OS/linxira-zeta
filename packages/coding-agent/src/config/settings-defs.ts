@@ -30,7 +30,7 @@ export const SETTING_TABS: SettingTab[] = [
  * Ungrouped settings render first, before any section heading.
  */
 export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
-	appearance: ["General", "Theme", "Composer", "Status Line", "Display", "Images"],
+	appearance: ["General", "Theme", "Composer", "Status Line", "Display", "Turn Footer", "Images"],
 	model: ["Thinking", "Sampling", "Prompt", "Catalog", "Roles", "Retry & Fallback", "Advisor", "Prewalk", "Vision"],
 	interaction: [
 		"Input",

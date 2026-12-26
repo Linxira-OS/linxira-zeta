@@ -15,8 +15,9 @@
  *   card with the status chip and Retry / Copy error / Switch model, the
  *   abort label, or the recovered-retry note).
  * - Markers (served model, cache miss), the `↺ rewound` tag and the turn's
- *   Copy/Fork footer close the turn (`zeta.turn.usage`; the status line owns
- *   runtime metrics).
+ *   footer close the turn (`zeta.turn.usage`): OMP telemetry (end time, Δ,
+ *   ↓, ↑, 💾, ⏱, ⚡, cost, steps) between Copy and Fork, with Retry and
+ *   Rewind beside them. `display.turnFooter.*` gates each field and action.
  * - A reply that opens with an emoji reacts on the prompt before it: the
  *   emoji leaves the prose (`onReaction`).
  *
@@ -41,7 +42,11 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { FleetView } from "../../fleet/types";
 import { formatDuration, formatNumber, logger } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
-import type { TurnUsageSummary } from "../../../modes/view-model/overlays/usage-row";
+import {
+	DEFAULT_TURN_FOOTER_FIELDS,
+	type TurnFooterFields,
+	type TurnUsageSummary,
+} from "../../../modes/view-model/overlays/usage-row";
 import type { CacheInvalidation } from "../../../session/transcript/cache-invalidation-marker";
 import { chartFence, hasChartTable, lookupTableChart, splitTableCharts } from "../../../session/transcript/table-chart";
 import { splitReaction } from "../../../session/transcript/reaction";
@@ -53,6 +58,7 @@ import {
 } from "../../../session/transcript/thinking-display";
 import { resolveAssistantErrorPresentation } from "../../../session/transcript/transcript-render-helpers";
 import type { AssistantTextRenderer, AssistantThinkingRenderer } from "../../../extensibility/extensions/render-types";
+import { formatTurnTimestamp } from "../../../utils/time-format";
 import { extensionTheme, renderExtension } from "../../extensions/render-output";
 import { type EmbedHost, EmbedFigure, parseEmbed } from "../figures/embed";
 import { figureSegments, mightHaveFigures, SvgFence } from "../figures/figure-markdown";
@@ -117,8 +123,10 @@ export interface AssistantMessageModel {
 	readonly errorPinned?: Reactive<boolean>;
 	readonly cacheInvalidation?: Reactive<CacheInvalidation | undefined>;
 	readonly servedModelMismatch?: Reactive<ServedModelMismatch | undefined>;
-	/** The turn's totals; the Copy/Fork footer under the answer. */
+	/** The turn's totals; the telemetry footer under the answer. */
 	readonly turnUsage?: Reactive<TurnUsageSummary | undefined>;
+	/** Which `display.turnFooter.*` fields and actions the footer shows (default: all). */
+	readonly turnFooter?: Reactive<TurnFooterFields>;
 	/** A TTSR rule rewound this partial answer. */
 	readonly rewound?: Reactive<boolean>;
 	/** Whether a host handles transcript actions (controls are only shown when one does). */
@@ -585,25 +593,26 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			}}
 			{() => rewound() && <badge key="rewound" text="↺ rewound" tone="muted" role="zeta.assistant.rewound-tag" />}
 			{() => {
-				if (!usage()) return undefined;
-				// One footer row: Copy at the left, Fork at the row's end. The hold menu
-				// keeps Retry, Rewind and the rest; this row only advertises the two.
-				const controls = answered() && flag(model.finalized, false) && actions() && !rewound();
 				const summary = usage();
-				const metrics = summary
-					? [
-							summary.elapsedMs === undefined ? undefined : `Δ ${formatDuration(summary.elapsedMs)}`,
-							summary.input + summary.output === 0
-								? undefined
-								: `${formatNumber(summary.input + summary.output)} tok`,
-							summary.cost === 0 ? undefined : `$${summary.cost.toFixed(2)}`,
-							`${summary.requests} steps this turn`,
-							summary.tokensPerSecond > 0 ? `${summary.tokensPerSecond.toFixed(1)} tok/s` : undefined,
-						].filter((part): part is string => part !== undefined)
-					: [];
+				if (!summary) return undefined;
+				const fields = read(model.turnFooter) ?? DEFAULT_TURN_FOOTER_FIELDS;
+				if (!fields.enabled) return undefined;
+				// Metrics mark any finished turn (a read-only turn has no final prose);
+				// Copy still needs an answer, and every action needs a host.
+				const settled = flag(model.finalized, false) && !rewound();
+				if (!settled) return undefined;
+				const controls = settled && actions();
+				const showCopy = controls && answered() && fields.copy;
+				const showRetry = controls && fields.retry;
+				const showRewind = controls && fields.rewind;
+				const showFork = controls && fields.fork;
+				const metrics = turnFooterMetrics(summary, fields, summary.completedAt ?? reply()?.answer.completedAt);
+				if (metrics.length === 0 && !showCopy && !showRetry && !showRewind && !showFork) return undefined;
+				// One row: Copy at the left, OMP telemetry, Retry/Rewind, Fork at the
+				// end. Each field and icon is its own `display.turnFooter.*` switch.
 				return (
 					<row key="turn-usage" role="zeta.turn.usage" gap="xs" align="center">
-						{controls && (
+						{showCopy && (
 							<icon
 								key="copy"
 								name="copy"
@@ -613,28 +622,30 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 								actions={{ click: "copy-answer" }}
 							/>
 						)}
-						{controls && <text key="metrics" spans={[{ t: metrics.join(" · "), s: "muted" }]} wrap="none" />}
-						{controls && (
+						{metrics.length > 0 && (
+							<text key="metrics" spans={[{ t: metrics.join(" "), s: "muted" }]} wrap="none" />
+						)}
+						{showRetry && (
 							<icon
 								key="retry"
 								name="retry"
 								role="zeta.turn.retry"
 								title="Retry this turn"
 								aria="Retry"
-								actions={{ click: "retry" }}
+								actions={{ click: "retry-turn" }}
 							/>
 						)}
-						{controls && (
+						{showRewind && (
 							<icon
 								key="rewind"
 								name="rewind"
 								role="zeta.turn.rewind"
 								title="Rewind this turn"
 								aria="Rewind"
-								actions={{ click: "rewind" }}
+								actions={{ click: "rewind-turn" }}
 							/>
 						)}
-						{controls && (
+						{showFork && (
 							<icon
 								key="fork"
 								name="branch"
@@ -649,6 +660,25 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			}}
 		</col>
 	);
+}
+
+/** The footer's OMP telemetry fields, in order, for the enabled switches. */
+export function turnFooterMetrics(
+	summary: TurnUsageSummary,
+	fields: TurnFooterFields,
+	completedAt: number | undefined,
+): string[] {
+	const parts: string[] = [];
+	if (fields.time && completedAt !== undefined) parts.push(formatTurnTimestamp(completedAt));
+	if (fields.elapsed && summary.elapsedMs !== undefined) parts.push(`Δ ${formatDuration(summary.elapsedMs)}`);
+	if (fields.input && summary.input > 0) parts.push(`↓${formatNumber(summary.input)}`);
+	if (fields.output && summary.output > 0) parts.push(`↑${formatNumber(summary.output)}`);
+	if (fields.context && summary.contextTokens > 0) parts.push(`💾${formatNumber(summary.contextTokens)}`);
+	if (fields.requestTime && summary.requestMs > 0) parts.push(`⏱${(summary.requestMs / 1000).toFixed(1)}s`);
+	if (fields.throughput && summary.tokensPerSecond > 0) parts.push(`⚡${summary.tokensPerSecond.toFixed(1)} tok/s`);
+	if (fields.cost && summary.cost > 0) parts.push(`$${summary.cost.toFixed(2)}`);
+	if (fields.steps && summary.requests > 0) parts.push(`${summary.requests} step${summary.requests === 1 ? "" : "s"}`);
+	return parts;
 }
 
 function sameSlots(a: readonly string[], b: readonly string[]): boolean {

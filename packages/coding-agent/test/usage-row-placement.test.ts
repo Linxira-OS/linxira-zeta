@@ -1,8 +1,8 @@
 /**
  * A turn's usage is one footer under its last answer: the tool loop's
  * requests sum into `zeta.turn.usage`, and no per-request `zeta.usage` or
- * `zeta.usage.turn` node is emitted live or on replay. The footer itself is
- * icon-only; runtime metrics live on the status line.
+ * `zeta.usage.turn` node is emitted live or on replay. The footer carries the
+ * turn's OMP telemetry.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
@@ -142,7 +142,7 @@ function footerTitle(node: UiNode): unknown {
 }
 
 describe("turn footer placement", () => {
-	it("renders one summed footer with icons only for a three-step tool turn", () => {
+	it("renders one summed footer with the turn's telemetry for a three-step tool turn", () => {
 		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
 
@@ -151,9 +151,14 @@ describe("turn footer placement", () => {
 		expect(rows).toHaveLength(1);
 		expect(emptyUsageNodes(ctx)).toHaveLength(0);
 		expect(footerTitle(rows[0]!)).toBeUndefined();
+		// Prompt 6K (1K + 2K + 3K), output 60, context 3K, one wall-clock minute,
+		// three requests; the fixture stamps no per-request duration, so no ⏱/⚡.
+		expect(rendered).toContain("Δ 1m");
+		expect(rendered).toContain("↓6K");
+		expect(rendered).toContain("↑60");
+		expect(rendered).toContain("💾3K");
+		expect(rendered).toContain("3 steps");
 		expect(rendered).not.toContain(" tok");
-		expect(rendered).not.toContain("steps this turn");
-		expect(rendered).not.toContain("Δ ");
 	});
 
 	it("suppresses the footer when a clipped replay opens partway through the run", () => {
@@ -175,10 +180,11 @@ describe("turn footer placement", () => {
 		expect(footers(ctx)).toHaveLength(1);
 		expect(emptyUsageNodes(ctx)).toHaveLength(0);
 		expect(rendered).toContain("src/foo.ts");
+		expect(rendered).toContain("↓1K");
 		expect(rendered).not.toContain(" tok");
 	});
 
-	it("draws the same icon-only footer live as on replay", async () => {
+	it("draws the same footer live as on replay", async () => {
 		await Settings.init({ inMemory: true });
 		const { ctx, helpers } = replayHarness();
 		helpers.renderSessionContext({ messages: threeStepTurn() } as SessionContext);
