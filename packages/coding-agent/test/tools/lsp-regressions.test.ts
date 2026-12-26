@@ -24,6 +24,7 @@ import {
 	LSP_UNRESERVE_METHOD,
 } from "@linxiraos/zeta/lsp/mux/protocol";
 import {
+	applyEditsThenRename,
 	applyTextEditsToString,
 	applyWorkspaceEdit,
 	type ExecutedWorkspaceChange,
@@ -3876,11 +3877,14 @@ describe("lsp regressions", () => {
 				timeout: 5,
 			});
 
-			expect(willRenameRequests).toHaveLength(1);
+			// The reference file was not open, so the client opens it from disk and
+			// asks again: the applied ranges must come from the file's current text.
+			expect(willRenameRequests).toHaveLength(2);
 			expect(willRenameRequests[0]?.method).toBe("workspace/willRenameFiles");
 			expect(willRenameRequests[0]?.params).toEqual({
 				files: [{ oldUri: sourceUri, newUri: destUri }],
 			});
+			expect(willRenameRequests[1]?.params).toEqual(willRenameRequests[0]?.params);
 
 			// Filesystem actually moved
 			expect(fs.existsSync(sourceFile)).toBe(false);
@@ -3906,6 +3910,191 @@ describe("lsp regressions", () => {
 			vi.restoreAllMocks();
 			tempDir.removeSync();
 		}
+	});
+
+	describe("rename_file reference freshness", () => {
+		/** Ready client with no server process: `openFiles` records what the fake server was sent. */
+		function makeRenameClient(cwd: string, serverConfig: ServerConfig): LspClient {
+			return {
+				name: serverConfig.command,
+				cwd,
+				config: serverConfig,
+				proc: {
+					stdin: { write() {}, flush: async () => {} },
+				} as unknown as LspClient["proc"],
+				requestId: 0,
+				diagnostics: new Map(),
+				publishedDiagnostics: new Map(),
+				pulledDiagnostics: new Map(),
+				diagnosticsVersion: 0,
+				openFiles: new Map(),
+				pendingRequests: new Map(),
+				isReading: false,
+				status: "ready",
+				lastActivity: Date.now(),
+				writeQueue: Promise.resolve(),
+				activeProgressTokens: new Set(),
+				projectLoaded: Promise.resolve(),
+				resolveProjectLoaded: () => {},
+			};
+		}
+
+		// `import { value } from './old';` — the specifier occupies 22..29.
+		const importEdit = (line: number): TextEdit => ({
+			range: { start: { line, character: 22 }, end: { line, character: 29 } },
+			newText: "'./new'",
+		});
+
+		it("opens an unopened reference file before applying willRenameFiles ranges", async () => {
+			const tempDir = TempDir.createSync("@zeta-lsp-rename-stale-");
+			try {
+				const sourceFile = path.join(tempDir.path(), "src", "old.ts");
+				const destFile = path.join(tempDir.path(), "src", "new.ts");
+				const referencingFile = path.join(tempDir.path(), "src", "consumer.ts");
+				await Bun.write(sourceFile, "export const value = 42;\n");
+				// Four comments were prepended outside OMP. The server's index still
+				// starts at the import, so its first answer addresses line 0.
+				const comments = ["// one", "// two", "// three", "// four"].join("\n");
+				const consumerText = `${comments}\nimport { value } from './old';\nconsole.log(value);\n`;
+				await Bun.write(referencingFile, consumerText);
+
+				const server: ServerConfig = { command: "test-lsp", fileTypes: ["ts"], rootMarkers: [] };
+				const client = makeRenameClient(tempDir.path(), server);
+				vi.spyOn(lspConfig, "loadConfig").mockReturnValue({
+					servers: { "test-lsp": server },
+					idleTimeoutMs: undefined,
+				});
+				vi.spyOn(lspClient, "getOrCreateClient").mockResolvedValue(client);
+
+				const consumerUri = fileToUri(referencingFile);
+				const renameRequests: unknown[] = [];
+				vi.spyOn(lspClient, "sendRequest").mockImplementation(async (_client, method, params) => {
+					if (method !== "workspace/willRenameFiles") return null;
+					renameRequests.push(params);
+					const line = renameRequests.length === 1 ? 0 : 4;
+					return { changes: { [consumerUri]: [importEdit(line)] } };
+				});
+				const notifications: Array<{ method: string; params: unknown }> = [];
+				vi.spyOn(lspClient, "sendNotification").mockImplementation(async (_client, method, params) => {
+					notifications.push({ method, params });
+				});
+
+				const result = await new LspTool(makeLspSession(tempDir.path())).execute("rename-stale-open", {
+					action: "rename_file",
+					file: sourceFile,
+					new_name: destFile,
+					timeout: 5,
+				});
+
+				// The first answer was computed from a stale index; before applying it the
+				// client opens the reference file and asks the server again.
+				expect(renameRequests).toHaveLength(2);
+				const didOpen = notifications.find(notification => notification.method === "textDocument/didOpen");
+				expect(didOpen?.params).toMatchObject({
+					textDocument: { uri: consumerUri, text: consumerText },
+				});
+				expect(await Bun.file(referencingFile).text()).toBe(
+					`${comments}\nimport { value } from './new';\nconsole.log(value);\n`,
+				);
+				expect(fs.existsSync(sourceFile)).toBe(false);
+				expect(fs.existsSync(destFile)).toBe(true);
+				expect(result.details).toMatchObject({ action: "rename_file", success: true });
+			} finally {
+				vi.restoreAllMocks();
+				tempDir.removeSync();
+			}
+		});
+
+		it("aborts before writing when a reference file changes after willRenameFiles", async () => {
+			const tempDir = TempDir.createSync("@zeta-lsp-rename-raced-");
+			try {
+				const sourceFile = path.join(tempDir.path(), "src", "old.ts");
+				const destFile = path.join(tempDir.path(), "src", "new.ts");
+				const referencingFile = path.join(tempDir.path(), "src", "consumer.ts");
+				await Bun.write(sourceFile, "export const value = 42;\n");
+				const consumerText = "import { value } from './old';\nconsole.log(value);\n";
+				await Bun.write(referencingFile, consumerText);
+				const editedText = `// changed outside omp\n${consumerText}`;
+
+				const server: ServerConfig = { command: "test-lsp", fileTypes: ["ts"], rootMarkers: [] };
+				const client = makeRenameClient(tempDir.path(), server);
+				vi.spyOn(lspConfig, "loadConfig").mockReturnValue({
+					servers: { "test-lsp": server },
+					idleTimeoutMs: undefined,
+				});
+				vi.spyOn(lspClient, "getOrCreateClient").mockResolvedValue(client);
+
+				const consumerUri = fileToUri(referencingFile);
+				let renameRequests = 0;
+				vi.spyOn(lspClient, "sendRequest").mockImplementation(async (_client, method) => {
+					if (method !== "workspace/willRenameFiles") return null;
+					renameRequests++;
+					// The external write lands after the client opened the file from its
+					// pre-edit text, so the server's range no longer addresses it.
+					if (renameRequests === 2) await Bun.write(referencingFile, editedText);
+					return { changes: { [consumerUri]: [importEdit(0)] } };
+				});
+				vi.spyOn(lspClient, "sendNotification").mockResolvedValue();
+
+				const result = await new LspTool(makeLspSession(tempDir.path())).execute("rename-stale-raced", {
+					action: "rename_file",
+					file: sourceFile,
+					new_name: destFile,
+					timeout: 5,
+				});
+
+				const output = result.content
+					.filter(block => block.type === "text")
+					.map(block => block.text)
+					.join("\n");
+				expect(output).toContain("aborted rename");
+				expect(output).toContain("changed on disk");
+				expect(result.details).toMatchObject({ action: "rename_file", success: false });
+				expect(await Bun.file(referencingFile).text()).toBe(editedText);
+				expect(fs.existsSync(sourceFile)).toBe(true);
+				expect(fs.existsSync(destFile)).toBe(false);
+			} finally {
+				vi.restoreAllMocks();
+				tempDir.removeSync();
+			}
+		});
+
+		it("applyEditsThenRename refuses a stale snapshot before writing any reference", async () => {
+			const tempDir = TempDir.createSync("@zeta-lsp-rename-snapshot-");
+			try {
+				const source = path.join(tempDir.path(), "old.ts");
+				const dest = path.join(tempDir.path(), "new.ts");
+				const fresh = path.join(tempDir.path(), "fresh.ts");
+				const changed = path.join(tempDir.path(), "changed.ts");
+				const freshText = "import { value } from './old';\n";
+				const changedText = "// edited outside omp\nimport { value } from './old';\n";
+				await Bun.write(source, "export const value = 42;\n");
+				await Bun.write(fresh, freshText);
+				await Bun.write(changed, changedText);
+				const edit: TextEdit[] = [importEdit(0)];
+
+				await expect(
+					applyEditsThenRename(
+						[
+							{ filePath: fresh, edits: edit, expectedText: freshText },
+							{ filePath: changed, edits: edit, expectedText: freshText },
+						],
+						source,
+						dest,
+					),
+				).rejects.toThrow("changed on disk");
+
+				// The batch is refused as a whole: the fresh reference is not written
+				// and the source was never moved.
+				expect(await Bun.file(fresh).text()).toBe(freshText);
+				expect(await Bun.file(changed).text()).toBe(changedText);
+				expect(fs.existsSync(source)).toBe(true);
+				expect(fs.existsSync(dest)).toBe(false);
+			} finally {
+				vi.restoreAllMocks();
+				tempDir.removeSync();
+			}
+		});
 	});
 
 	it("rename_file rejects a snippet edit before writing any file", async () => {
