@@ -19,16 +19,16 @@
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { anchoredRise } from "@linxiraos/pi-tui/driver/images/anchor";
-import { coveredCells, hasGraphics } from "@linxiraos/pi-tui/driver/output/ansi";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
-import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration } from "@linxiraos/pi-utils";
 import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
 import { imageLabel, paintImage } from "@linxiraos/pi-tui/term/painters/image";
 import { terminalPaddingX } from "../terminal-padding";
 import { tint, tintRow } from "./default";
+import { moreLinesHint } from "./frame";
 import { imageLink, resultPictures } from "./file-common";
 import { bodySpans, paintPresenterRows } from "../figures/presented";
 import { type HubRecentLine, recentActivityRow } from "../pickers/agent-hub";
@@ -111,7 +111,7 @@ function paintAllocated(node: UiNode, cx: PaintContext, rows: number): Block {
 	// The look's own rows when they fit (margins dropped), else its head over its newest rows, else the compact rows.
 	const own = paintLook(node, withContext(cx, { height: undefined }));
 	if (own.rows.length > 0 && own.rows.length <= rows) return own;
-	const cut = rows >= 3 ? headAndTail(own, rows) : undefined;
+	const cut = rows >= 3 ? headWindow(own, rows, cx, !isExpanded(toolProps(node))) : undefined;
 	if (cut) return cut;
 	const props = toolProps(node);
 	const theme = cx.theme;
@@ -144,65 +144,65 @@ function paintConcise(node: UiNode, props: ToolProps, line: HubRecentLine, cx: P
 	const tail = elapsed ? cx.theme.fg("dim", ` ${elapsed}`) : "";
 	if (cx.height === 0) return { rows: [] };
 	const row = recentActivityRow(cx.theme, line, Math.max(1, cx.width - visibleWidth(tail)));
+	const text = truncate(`${row}${tail}`, cx.width);
 	return {
-		rows: [truncate(`${row}${tail}`, cx.width)],
+		// A folded row bands under the pointer: the only surface that says it opens.
+		rows: [cx.hovered(node) ? cx.theme.bgFill("selectedBg", padTo(text, cx.width)) : text],
 		hits: [{ row: 0, col: 0, width: cx.width, height: 1, node, act: TOOL_TOGGLE_ACTION }],
 	};
 }
 
 /**
- * `block` cut to `rows` rows: its heading (the look's `heading` rows, else
- * through its first non-blank row: a framed look's titled edge) over the
- * newest rows that fit. An image is kept whole or dropped: its draw rides on
- * its last row and moves up over the reserved rows above it (`anchoredRise`,
- * which a look's tint or indent does not hide), so a cut image would paint
- * over the rows above it; older rows fill the room a dropped image leaves.
- * Rows that draw nothing (blank rows, a pending or demoted image's reserved
- * rows, tinted or not, the separator above a dropped image) spend no room,
- * but a row under a scaled (OSC 66) glyph above it is that glyph's and stays.
- * Hits are clipped to the rows kept; a cursor in a dropped row goes.
- * Undefined when the heading leaves no room or no row fits.
+ * `block` cut to `rows` rows, growing downward: its heading (`block.heading`,
+ * else through its first non-blank row) and then the first rows that fit,
+ * under a dim `… N more lines` marker for the rest. An image is kept whole or
+ * dropped: its draw rides on its last row and moves up over the reserved rows
+ * above it (`anchoredRise`), so a cut image would paint over the rows above
+ * it. Rows after a dropped image fill the room it leaves. Hits are clipped to
+ * the rows kept; a cursor in a dropped row goes. Undefined when the heading
+ * leaves no room for a body row and the marker, or no row fits.
  */
-function headAndTail(block: Block, rows: number): Block | undefined {
+function headWindow(block: Block, rows: number, cx: PaintContext, foldable: boolean): Block | undefined {
 	const total = block.rows.length;
 	const head = block.heading ?? block.rows.findIndex(row => Bun.stripANSI(row).trim().length > 0) + 1;
-	if (head <= 0 || head >= rows) return undefined;
-	// Newest first, one row or one whole image at a time.
-	const tail: number[] = [];
-	let room = rows - head;
-	for (let end = total; end > head && room > 0;) {
-		const row = block.rows[end - 1]!;
-		const start = end - 1 - anchoredRise(row);
-		const drawsNothing =
-			!hasGraphics(row) && Bun.stripANSI(row).trim().length === 0 && coveredCells(block.rows, end - 1) === 0;
-		if (!drawsNothing && start >= head && end - start <= room) {
-			for (let source = end - 1; source >= start; source--) tail.push(source);
-			room -= end - start;
+	if (head <= 0 || head >= rows - 1) return undefined;
+	// The marker takes the viewport's last row; the body keeps the rows between.
+	let end = Math.min(total, head + (rows - head - 1));
+	if (end < total) {
+		// Do not cut through an image: pull `end` back to the image's first row.
+		for (let index = head; index < end; index++) {
+			const rise = anchoredRise(block.rows[index]!);
+			if (rise === 0) continue;
+			end = Math.min(end, index - rise);
 		}
-		end = start;
 	}
-	if (tail.length === 0) return undefined;
-	tail.reverse();
-	// Where each source row lands; -1 when dropped.
+	if (end <= head) return undefined;
+	const hidden = total - end;
+	const kept: number[] = [];
+	for (let source = 0; source < head; source++) kept.push(source);
+	for (let source = head; source < end; source++) kept.push(source);
 	const to = new Int32Array(total).fill(-1);
-	for (let source = 0; source < head; source++) to[source] = source;
-	tail.forEach((source, at) => {
-		to[source] = head + at;
+	kept.forEach((source, at) => {
+		to[source] = at;
 	});
 	const hits = block.hits?.flatMap(hit => {
-		const kept: Hit[] = [];
+		const keptHits: Hit[] = [];
 		for (let source = hit.row; source < hit.row + hit.height; source++) {
 			const row = to[source] ?? -1;
 			if (row < 0) continue;
-			const last = kept.at(-1);
-			if (last && last.row + last.height === row) kept[kept.length - 1] = { ...last, height: last.height + 1 };
-			else kept.push({ ...hit, row, height: 1 });
+			const last = keptHits.at(-1);
+			if (last && last.row + last.height === row)
+				keptHits[keptHits.length - 1] = { ...last, height: last.height + 1 };
+			else keptHits.push({ ...hit, row, height: 1 });
 		}
-		return kept;
+		return keptHits;
 	});
 	const cursorRow = block.cursor ? (to[block.cursor.row] ?? -1) : -1;
+	const marker = foldable
+		? moreLinesHint(cx.theme, hidden)
+		: cx.theme.fg("dim", `… ${hidden} more ${hidden === 1 ? "line" : "lines"}`);
 	return {
-		rows: [...block.rows.slice(0, head), ...tail.map(source => block.rows[source]!)],
+		rows: [...kept.map(source => block.rows[source]!), truncate(marker, cx.width)],
 		...(hits && hits.length > 0 ? { hits } : {}),
 		...(block.cursor && cursorRow >= 0 ? { cursor: { row: cursorRow, col: block.cursor.col } } : {}),
 	};
@@ -263,12 +263,23 @@ function linkImagePlaceholders(node: UiNode, cx: PaintContext, block: Block): Bl
 	return { ...block, rows };
 }
 
+/** The rows `[row, row + height)` filled with the hover band (survives the rows' own resets). */
+function bandRows(cx: PaintContext, block: Block, row: number, height: number): Block {
+	const rows = [...block.rows];
+	for (let index = row; index < row + height && index < rows.length; index++)
+		rows[index] = cx.theme.bgFill("selectedBg", padTo(rows[index] ?? "", cx.width));
+	return { ...block, rows };
+}
+
 /** The look's rows (a boxed look in its tinted box), without margins; image placeholders linked. */
 function paintLook(node: UiNode, cx: PaintContext): Block {
-	const block = linkImagePlaceholders(node, cx, withPictures(node, cx, paintLookRows(node, cx)));
-	if (toolProps(node).collapsible !== true) return block;
+	const props = toolProps(node);
+	let block = linkImagePlaceholders(node, cx, withPictures(node, cx, paintLookRows(node, cx)));
+	if (props.collapsible !== true) return block;
 	const header = headerRows(block);
 	if (!header) return block;
+	// A folded card's header bands under the pointer (an expanded body is not a fold affordance).
+	if (!isExpanded(props) && cx.hovered(node)) block = bandRows(cx, block, header.row, header.height);
 	return {
 		...block,
 		hits: [

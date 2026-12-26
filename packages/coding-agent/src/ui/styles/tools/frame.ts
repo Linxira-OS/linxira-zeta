@@ -239,32 +239,34 @@ export function statusIcon(
 }
 
 /**
- * A collapsed command preview: at most `max` rows, the end kept behind a dim
- * marker for how many rows were clipped and how to expand them.
+ * A collapsed command preview: the first `max - 1` rows, then a dim marker
+ * for how many rows were clipped and how to expand them. The hidden rows stay
+ * below the visible ones (a card grows downward; it never inserts rows above
+ * its head).
  */
 export function capLines(theme: Theme, lines: readonly string[], max: number): string[] {
 	if (lines.length <= max) return [...lines];
-	const visible = max <= 1 ? [] : lines.slice(lines.length - (max - 1));
+	const visible = max <= 1 ? [] : lines.slice(0, max - 1);
 	const hidden = lines.length - visible.length;
-	const marker = theme.fg("dim", `… ${hidden} earlier ${hidden === 1 ? "line" : "lines"}`);
-	return [`${marker} ${expandHint(theme)}`, ...visible];
+	const marker = theme.fg("dim", `… ${hidden} more ${hidden === 1 ? "line" : "lines"}`);
+	return [...visible, `${marker} ${expandHint(theme)}`];
 }
 
 /**
- * The tail of an output pane at `width`: lines wrapped, the last `limit`
- * rows kept below the hidden line count and the tool expansion hint.
+ * The head of an output pane at `width`: lines wrapped, the first `limit`
+ * rows kept above the hidden line count and the tool expansion hint.
  */
-export function tailRows(theme: Theme, lines: readonly string[], limit: number, width: number): string[] {
+export function headRows(theme: Theme, lines: readonly string[], limit: number, width: number): string[] {
 	const rows: string[] = [];
 	for (const line of lines) {
 		const wrapped = wrap(line, Math.max(1, width));
 		rows.push(...(wrapped.length > 0 ? wrapped : [""]));
 	}
 	if (rows.length <= limit) return rows;
-	const shown = limit <= 0 ? [] : rows.slice(rows.length - limit);
+	const shown = limit <= 0 ? [] : rows.slice(0, limit);
 	const hidden = rows.length - shown.length;
-	const marker = theme.fg("dim", `… (${hidden} earlier lines, showing ${shown.length} of ${rows.length})`);
-	return [`${marker} ${expandHint(theme)}`, ...shown];
+	const marker = theme.fg("dim", `… (${hidden} more lines, showing ${shown.length} of ${rows.length})`);
+	return [...shown, `${marker} ${expandHint(theme)}`];
 }
 
 /** `⟦text⟧` with the theme's brackets. */

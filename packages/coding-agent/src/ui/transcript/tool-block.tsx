@@ -599,6 +599,15 @@ type ToolPreviewProp = { lines: number } | { tail: number } | "none" | "children
 /** Lines a collapsed body shows when the view sets no clamp. */
 const DEFAULT_PREVIEW_LINES = 10;
 
+/**
+ * Tools whose card starts expanded (a write shows the file it wrote until the
+ * user folds it). Read and search cards start in their compact preview: their
+ * views clamp code, results and item lists while folded; bash and the rest
+ * start folded. Ctrl+O expands every card; a click on a card's header toggles
+ * its own default.
+ */
+const DEFAULT_EXPANDED_TOOLS: Readonly<Record<string, true>> = { write: true };
+
 /** The `tool` node props a call shows (everything but children). */
 export interface ToolNodeProps {
 	readonly name: string;
@@ -733,11 +742,15 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
 			: undefined;
 	const collapsible = hasBody || compact;
 	const live = status === "pending" || status === "running";
+	// A view's own `open`/`folded` wins over the tool's default; a native fold wins over both.
+	const startsExpanded = view?.open === true || (view?.folded !== true && DEFAULT_EXPANDED_TOOLS[input.name] === true);
 	const collapsed = collapsible
 		? view?.open === true && !compact
 			? false
 			: (input.fold ??
-				(view?.folded === true ? true : !(input.expanded || (live && input.streamsBody === true && !compact))))
+				(view?.folded === true
+					? true
+					: !(input.expanded || startsExpanded || (live && input.streamsBody === true && !compact))))
 		: undefined;
 	const settled = status !== "pending" && status !== "running";
 	const tone: TspTone | undefined = input.interruptSkip ? "info" : view?.tone;

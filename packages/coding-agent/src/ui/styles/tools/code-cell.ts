@@ -27,8 +27,6 @@ export interface CodeCell {
 	readonly output?: string;
 	readonly outputMaxLines?: number;
 	readonly codeMaxLines?: number;
-	/** Show the last `codeMaxLines` rows (the streaming edge) under an `… N earlier lines` marker. */
-	readonly codeTail?: boolean;
 	readonly expanded: boolean;
 	/** Lead the head with the language icon. */
 	readonly showLanguage?: boolean;
@@ -129,13 +127,11 @@ export function codeCellLines(cx: PaintContext, cell: CodeCell, width: number): 
 	const raw = terminalLines(replaceTabs(cell.code ?? ""));
 	const shownCount = cell.expanded ? raw.length : Math.min(raw.length, codeMax);
 	const hidden = raw.length - shownCount;
-	const tail = cell.codeTail === true && !cell.expanded && hidden > 0;
-	const start = tail ? raw.length - shownCount : 0;
-	const code = highlightCode(raw.slice(start, start + shownCount).join("\n"), cell.language, theme);
+	const code = highlightCode(raw.slice(0, shownCount).join("\n"), cell.language, theme);
 	let numbers: readonly (number | null)[] | undefined;
-	if (cell.codeLineNumbers) numbers = cell.codeLineNumbers.slice(start, start + shownCount);
+	if (cell.codeLineNumbers) numbers = cell.codeLineNumbers.slice(0, shownCount);
 	else if (cell.codeStartLine !== undefined)
-		numbers = Array.from({ length: shownCount }, (_, i) => cell.codeStartLine! + start + i);
+		numbers = Array.from({ length: shownCount }, (_, i) => cell.codeStartLine! + i);
 	let gutter = 0;
 	if (numbers) {
 		let max = 0;
@@ -153,8 +149,7 @@ export function codeCellLines(cx: PaintContext, cell: CodeCell, width: number): 
 	if (hidden > 0) {
 		const pad = gutter > 0 ? " ".repeat(gutter + 1) : "";
 		const hint = cell.expanded ? "" : ` ${expandHint(theme)}`;
-		if (tail) lines.unshift(theme.fg("dim", `${pad}… ${hidden} earlier ${hidden === 1 ? "line" : "lines"}${hint}`));
-		else lines.push(theme.fg("dim", `${pad}${moreLines(hidden)}${hint}`));
+		lines.push(theme.fg("dim", `${pad}${moreLines(hidden)}${hint}`));
 	}
 	return lines;
 }

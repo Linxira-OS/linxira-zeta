@@ -29,7 +29,7 @@ import {
 	untrack,
 } from "@linxiraos/pi-tui";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
-import { isRecord } from "@linxiraos/pi-utils";
+import { formatDuration, isRecord } from "@linxiraos/pi-utils";
 import type { TspText } from "@linxiraos/pi-wire";
 import type {
 	TranscriptPresentation,
@@ -71,6 +71,7 @@ import {
 } from "../../ui/transcript/messages/assistant-message";
 import { ReadGroup, ReadGroupBlock, type ReadResult } from "../../ui/transcript/read-group";
 import { ToolBlock, ToolCall, type ToolCallResult, type ToolPresentation } from "../../ui/transcript/tool-block";
+import { TurnFoldBlock, type TurnFoldModel } from "../../ui/transcript/turn-fold";
 import { type MessageFaceEnv, type MessageFaceOptions, messageFace } from "./messages";
 import {
 	type AssistantView,
@@ -134,6 +135,12 @@ export interface PresenterHost {
 	readonly fleet?: FleetView;
 	/** What message faces read (prompts, custom messages, summaries). */
 	readonly messages: MessageFaceEnv;
+	/**
+	 * Fold each completed turn's intermediate steps into one header after its
+	 * final answer (default on). Off for offscreen replicas that lay blocks out
+	 * themselves.
+	 */
+	readonly turnFolds?: boolean;
 }
 
 const kEntry = Symbol("zeta.transcriptEntry");
@@ -147,6 +154,14 @@ interface EntryTagged extends TranscriptBlock {
 interface PendingRun {
 	readonly run: ExecRun;
 	readonly message: Signal<BashExecutionMessage | PythonExecutionMessage>;
+}
+
+/** One turn's folded step range: its header block and what it hides while folded. */
+interface TurnFold {
+	header: TranscriptBlock;
+	blocks: TranscriptBlock[];
+	readonly folded: Signal<boolean>;
+	readonly label: Signal<string>;
 }
 
 /** See the module docs. */
@@ -166,9 +181,18 @@ export class TranscriptPresenter {
 	#pendingRuns: PendingRun[] = [];
 	/** The last prompt drawn with no reply after it yet: the next reply's opening emoji reacts on it. */
 	#reactionTarget: Signal<string | undefined> | undefined;
+	/** Whether completed turns fold their steps into one header. */
+	readonly #turnFolds: boolean;
+	/** The standard user prompt that opened the current turn (the fold's anchor). */
+	#turnPrompt: TranscriptBlock | undefined;
+	/** The current turn's folded steps, once it has any. */
+	#turnFold: TurnFold | undefined;
+	/** The current turn's last reply settled into a final body (a new prompt starts a new turn). */
+	#turnComplete = true;
 
 	constructor(host: PresenterHost) {
 		this.#host = host;
+		this.#turnFolds = host.turnFolds !== false;
 	}
 
 	/** Install the extension transcript presenters; true when the set changed. */
@@ -275,6 +299,125 @@ export class TranscriptPresenter {
 		(block as EntryTagged)[kEntry] = entry;
 	}
 
+	// ─── Turn folds ─────────────────────────────────────────────────────────
+
+	/**
+	 * A transcript rebuild starts folding over: the old headers and hidden ranges
+	 * are about to be replaced by the replay's own blocks.
+	 */
+	resetTurnFolds(): void {
+		this.#turnPrompt = undefined;
+		this.#turnFold = undefined;
+		this.#turnComplete = true;
+		this.#host.shell.transcript.clearStowed();
+	}
+
+	/**
+	 * Remember the prompt that opened a turn: the fold's left edge. A user
+	 * message delivered while the turn's reply is still live is a step of that
+	 * turn, not a new anchor; one after its final body starts the next turn.
+	 */
+	#notePrompt(block: TranscriptBlock): void {
+		if (!this.#turnFolds || !this.#turnComplete) return;
+		this.#turnPrompt = block;
+		this.#turnFold = undefined;
+		this.#turnComplete = false;
+	}
+
+	/** What the fold header says: its steps, its tool calls and the turn's elapsed time. */
+	#turnFoldLabel(steps: readonly TranscriptBlock[], elapsedMs: number | undefined): string {
+		let tools = 0;
+		for (const block of steps) if (this.transcriptEntry(block)?.kind === "tool") tools++;
+		const count = steps.length;
+		const parts = [`${count} ${count === 1 ? "step" : "steps"}`];
+		if (tools > 0) parts.push(`${tools} ${tools === 1 ? "tool" : "tools"}`);
+		if (elapsedMs !== undefined && elapsedMs > 0) parts.push(formatDuration(elapsedMs));
+		return parts.join(" · ");
+	}
+
+	/**
+	 * The turn's final body arrived: fold the steps between its prompt and this
+	 * block into one header. Called again when a later body extends the same
+	 * turn (a background continuation), growing the same fold.
+	 */
+	#foldCompletedTurn(finalBlock: TranscriptBlock, summary: { readonly elapsedMs?: number }): void {
+		if (!this.#turnFolds) return;
+		const prompt = this.#turnPrompt;
+		if (!prompt) return;
+		const transcript = this.#host.shell.transcript;
+		const blocks = transcript.blocks();
+		const promptIndex = blocks.indexOf(prompt);
+		const finalIndex = blocks.indexOf(finalBlock);
+		if (promptIndex < 0 || finalIndex < 0 || finalIndex <= promptIndex + 1) return;
+		let fold = this.#turnFold;
+		if (fold && !blocks.includes(fold.header)) fold = this.#turnFold = undefined;
+		const steps = blocks.slice(promptIndex + 1, finalIndex).filter(block => block !== fold?.header);
+		if (steps.length === 0) return;
+		if (fold) {
+			fold.blocks = steps;
+			fold.label.set(this.#turnFoldLabel(steps, summary.elapsedMs));
+		} else {
+			fold = this.#mountTurnFold(steps, summary.elapsedMs);
+		}
+		this.#applyTurnFold(fold, fold.folded.peek());
+	}
+
+	/** Mount the fold's header before its first step and settle it. */
+	#mountTurnFold(steps: readonly TranscriptBlock[], elapsedMs: number | undefined): TurnFold {
+		const display = this.#host.display;
+		const folded = signal(!display.toolOutputExpanded.peek());
+		const label = signal(this.#turnFoldLabel(steps, elapsedMs));
+		const fold: TurnFold = {
+			header: undefined as unknown as TranscriptBlock,
+			blocks: [...steps],
+			folded,
+			label,
+		};
+		const model: TurnFoldModel = {
+			folded,
+			label,
+			onToggle: next => this.#applyTurnFold(fold, next),
+		};
+		let first = true;
+		const header = this.#mount(
+			() => {
+				// Ctrl+O is the full-expansion gesture: an open flag opens turn folds too. The first
+				// run is skipped; the caller applies the initial state once the header is in place.
+				effect(() => {
+					const expanded = display.toolOutputExpanded();
+					untrack(() => {
+						if (first) {
+							first = false;
+							return;
+						}
+						this.#applyTurnFold(fold, !expanded);
+					});
+				});
+				return <TurnFoldBlock model={model} />;
+			},
+			{ before: steps[0]! },
+		);
+		fold.header = header;
+		this.#settle(header);
+		this.#turnFold = fold;
+		return fold;
+	}
+
+	/** Show or hide `fold`'s steps (and its header's state). */
+	#applyTurnFold(fold: TurnFold, folded: boolean): void {
+		if (fold.folded.peek() !== folded) fold.folded.set(folded);
+		const transcript = this.#host.shell.transcript;
+		const shown = transcript.blocks();
+		let replay = false;
+		for (const block of fold.blocks) {
+			if (!shown.includes(block) || transcript.stowed(block) === folded) continue;
+			// Rows already in scrollback can only change through a rebuild.
+			if (transcript.retired(block)) replay = true;
+			transcript.setStowed(block, folded);
+		}
+		if (replay && !transcript.staged) this.#oweReplay();
+	}
+
 	// ─── Assistant replies ──────────────────────────────────────────────────
 
 	presentAssistant(message?: AssistantMessage, options?: PresentAssistantOptions): AssistantView {
@@ -344,14 +487,32 @@ export class TranscriptPresenter {
 					}
 				: {}),
 		};
+		const mounted = signal<TranscriptBlock | undefined>(undefined);
 		const factory = () => {
 			// The reply settles once nothing streams into it any more.
 			effect(() => {
 				if (signals.finalized()) this.#settleSoon(() => view.block);
 			});
+			// A final body (no pending tool call) closes the turn; the next prompt opens the next one.
+			effect(() => {
+				if (!signals.finalized()) return;
+				const message = signals.message();
+				if (message === undefined) return;
+				untrack(() => {
+					this.#turnComplete = message.stopReason !== "toolUse";
+				});
+			});
+			// The tally only lands on a model loop's final body: fold the turn's steps above it.
+			effect(() => {
+				const usage = signals.turnUsage();
+				const finalBlock = mounted();
+				if (usage === undefined || finalBlock === undefined) return;
+				untrack(() => this.#foldCompletedTurn(finalBlock, usage));
+			});
 			return <AssistantMessageBlock model={model} />;
 		};
 		const block = this.#mount(factory, { before: options?.before });
+		mounted.set(block);
 		const view: AssistantView = {
 			block,
 			model,
@@ -405,6 +566,7 @@ export class TranscriptPresenter {
 			prompt: message.role === "user" && !message.synthetic && !message.parentIrc,
 			...(compact ? { compact } : {}),
 		});
+		if (block.prompt) this.#notePrompt(block);
 		this.register(block, { kind: "message", message });
 		if (!options?.live) this.#settle(block);
 		return block;

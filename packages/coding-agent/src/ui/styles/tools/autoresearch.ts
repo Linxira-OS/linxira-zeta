@@ -2,7 +2,7 @@
  * The `autoresearch` look (init/log/run_experiment, update_notes): a call is
  * its header (`log_experiment keep faster parse`, the argument cut to 100
  * characters); a run is `PASS 3.2s ms=12.50ms` in its tone over the output's
- * tail (five lines collapsed, all plus the full-output path expanded); a
+ * head (five lines collapsed, all plus the full-output path expanded); a
  * running benchmark `Running 3s...`; a logged experiment one paragraph of
  * status, description and metrics. Other results paint their text.
  */
@@ -14,13 +14,16 @@ import { defineToolLook, toolProps } from "./look";
 
 /** Characters of a header argument shown. */
 const ARG_CHARS = 100;
-/** Output lines a collapsed run shows (its tail). */
-const COLLAPSED_TAIL = 5;
+/** Output lines a collapsed run shows (its head). */
+const COLLAPSED_HEAD = 5;
 
-function outputRows(cx: PaintContext, output: string, tail?: number): string[] {
+function outputRows(cx: PaintContext, output: string, head?: number): string[] {
 	const lines = output.split("\n");
-	const shown = tail !== undefined && lines.length > tail ? lines.slice(-tail) : lines;
-	return shown.flatMap(line => wrap(cx.theme.fg("dim", replaceTabs(line)), cx.width));
+	const shown = head !== undefined && lines.length > head ? lines.slice(0, head) : lines;
+	const rows = shown.flatMap(line => wrap(cx.theme.fg("dim", replaceTabs(line)), cx.width));
+	if (shown.length < lines.length)
+		rows.push(wrap(cx.theme.fg("dim", `… ${lines.length - shown.length} more lines`), cx.width)[0]!);
+	return rows;
 }
 
 function paintAutoresearch(node: UiNode, cx: PaintContext): Block {
@@ -40,7 +43,7 @@ function paintAutoresearch(node: UiNode, cx: PaintContext): Block {
 		const run = term.run;
 		rows.push(...wrap(theme.style(run.tone, `${run.status}${run.facts ? ` ${run.facts}` : ""}`), cx.width));
 		const expanded = props.collapsed === false;
-		if (run.output) rows.push(...outputRows(cx, run.output, expanded ? undefined : COLLAPSED_TAIL));
+		if (run.output) rows.push(...outputRows(cx, run.output, expanded ? undefined : COLLAPSED_HEAD));
 		if (expanded && run.fullOutputPath)
 			rows.push(...wrap(theme.fg("warning", `Full output: ${run.fullOutputPath}`), cx.width));
 		return { rows };
