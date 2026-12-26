@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.42] - 2026-12-26
+
 ### Changed
 
 - The composer's prompt field paints the theme's `selectedBg` in the status-band, Claude Code, Pi, borderless, and top-rule shapes; the filled `field` and `rail` shapes use the same gray. The rounded box keeps its framed surface. The input no longer blends into an arbitrary terminal background.
@@ -18,19 +20,6 @@
 ### Removed
 
 - The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
-
-## [1.5.41] - 2026-12-25
-
-### Added
-
-- `/history` opens one Session history page with Sessions, Tree, Context, Trajectory and Rewind tabs over the existing pickers and viewers. Rewind states that it creates a new session; Tree stays in the current file; `/resume` and `Ctrl+R` keep their standalone behavior.
-- Hosted TUI chrome yields to Zeta Terminal: the TUI suppresses its header corners and session tabs when the host advertises `host-chrome`, `q host rail.toggle` toggles the native left rail, and `app.host.leftRail` / `app.host.agentPanel` provide keybindings.
-
-### Fixed
-
-- A partial npm/bun self-update can no longer leave an install whose split bundle references a missing `dist/chunks/<name>-<hash>.js`. Packaging verifies the emitted entries before promotion, and the updater checks the installed manifest version and every chunk reference without running the new launcher; on failure it reports the missing path and rolls back to the running version when possible instead of repairing the launcher with the standalone binary. Previously the install failed at the next launch with `Cannot find module './<name>-<hash>.js'` until a second update.
-- A Team/Vibe worker teardown that failed once no longer ignores the workers after a later compaction rotates the transcript segment: the pending mode exit and its workers are anchored to the conversation id, a deferred rotation still runs after the failed exit, and the next `/team on` retries the teardown against the rotated segment. A `/team off` also appends one `mode_change: none` instead of two.
-- The sidebar's subagent panel now mirrors the main HUD: only running agents are listed and counted, and rows use the agent display id instead of per-batch `Subagent #N` labels.
 
 ## [19.3.0] - 2026-11-28
 
@@ -190,6 +179,19 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.41] - 2026-12-25
+
+### Added
+
+- `/history` opens one Session history page with Sessions, Tree, Context, Trajectory and Rewind tabs over the existing pickers and viewers. Rewind states that it creates a new session; Tree stays in the current file; `/resume` and `Ctrl+R` keep their standalone behavior.
+- Hosted TUI chrome yields to Zeta Terminal: the TUI suppresses its header corners and session tabs when the host advertises `host-chrome`, `q host rail.toggle` toggles the native left rail, and `app.host.leftRail` / `app.host.agentPanel` provide keybindings.
+
+### Fixed
+
+- A partial npm/bun self-update can no longer leave an install whose split bundle references a missing `dist/chunks/<name>-<hash>.js`. Packaging verifies the emitted entries before promotion, and the updater checks the installed manifest version and every chunk reference without running the new launcher; on failure it reports the missing path and rolls back to the running version when possible instead of repairing the launcher with the standalone binary. Previously the install failed at the next launch with `Cannot find module './<name>-<hash>.js'` until a second update.
+- A Team/Vibe worker teardown that failed once no longer ignores the workers after a later compaction rotates the transcript segment: the pending mode exit and its workers are anchored to the conversation id, a deferred rotation still runs after the failed exit, and the next `/team on` retries the teardown against the rotated segment. A `/team off` also appends one `mode_change: none` instead of two.
+- The sidebar's subagent panel now mirrors the main HUD: only running agents are listed and counted, and rows use the agent display id instead of per-batch `Subagent #N` labels.
 
 ## [1.5.40] - 2026-12-24
 

@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.42] - 2026-12-26
+
 - No user-visible changes.
-
-## [1.5.41] - 2026-12-25
-
-- No user-visible changes in this release.
 
 ## [19.3.0] - 2026-11-28
 
@@ -657,6 +655,10 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.41] - 2026-12-25
+
+- No user-visible changes in this release.
 
 ## [1.5.40] - 2026-12-24
 

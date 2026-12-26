@@ -193,9 +193,9 @@
     url = "https://registry.npmjs.org/@huggingface/hub/-/hub-2.19.0.tgz";
     hash = "sha512-9wJ6joHwJJ7PnG/LBfuIJ7MDE46hilwQt18Z0F1EkHR8gcjNawYsS8fD9HQViTjL3LEayYlPhiwS/Rcws2Hccw==";
   };
-  "@huggingface/tasks@0.22.74" = fetchurl {
-    url = "https://registry.npmjs.org/@huggingface/tasks/-/tasks-0.22.74.tgz";
-    hash = "sha512-3fGmyx1Ubp/WfkT+OoF3OzHn2jpzdD34EmWO/Xlfh/jLw+5jLtYvxEqHV/wgR9Y3PncnqZPmTM2KN7FBsHvjTQ==";
+  "@huggingface/tasks@0.22.77" = fetchurl {
+    url = "https://registry.npmjs.org/@huggingface/tasks/-/tasks-0.22.77.tgz";
+    hash = "sha512-DB/UdxXJ4U9XVL8O5dEtH5BJiclIBK5FFtPfQW08OKXFFQZMh+EI50IjQLOSXBQvkEjva+LDdn7pmTT7lB3THQ==";
   };
   "@huggingface/xetchunk-wasm@0.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@huggingface/xetchunk-wasm/-/xetchunk-wasm-0.2.0.tgz";
@@ -269,9 +269,9 @@
     url = "https://registry.npmjs.org/@isaacs/fs-minipass/-/fs-minipass-4.0.1.tgz";
     hash = "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==";
   };
-  "@isaacs/nonrecursive-glob-match@1.1.9" = fetchurl {
-    url = "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.9.tgz";
-    hash = "sha512-uXuV6TxU6czn7KUFnzIMwFCv4WJjOQWFViuBHIagewb5IVG4wvziEE6PIecZ68onEFrvfIRFoI1CqsQrKnC3tA==";
+  "@isaacs/nonrecursive-glob-match@1.1.10" = fetchurl {
+    url = "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.10.tgz";
+    hash = "sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==";
   };
   "@jridgewell/gen-mapping@0.3.13" = fetchurl {
     url = "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz";
@@ -1159,9 +1159,9 @@
     url = "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz";
     hash = "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==";
   };
-  "axios@1.22.0" = fetchurl {
-    url = "https://registry.npmjs.org/axios/-/axios-1.22.0.tgz";
-    hash = "sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==";
+  "axios@1.23.0" = fetchurl {
+    url = "https://registry.npmjs.org/axios/-/axios-1.23.0.tgz";
+    hash = "sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==";
   };
   "babel-plugin-jsx-dom-expressions@0.40.14" = fetchurl {
     url = "https://registry.npmjs.org/babel-plugin-jsx-dom-expressions/-/babel-plugin-jsx-dom-expressions-0.40.14.tgz";
@@ -1619,9 +1619,9 @@
     url = "https://registry.npmjs.org/lucide-react/-/lucide-react-1.94.0.tgz";
     hash = "sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==";
   };
-  "magic-string@1.5.1" = fetchurl {
-    url = "https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz";
-    hash = "sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==";
+  "magic-string@1.5.3" = fetchurl {
+    url = "https://registry.npmjs.org/magic-string/-/magic-string-1.5.3.tgz";
+    hash = "sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==";
   };
   "matcher@3.0.0" = fetchurl {
     url = "https://registry.npmjs.org/matcher/-/matcher-3.0.0.tgz";
@@ -1643,9 +1643,9 @@
     url = "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz";
     hash = "sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw==";
   };
-  "minimatch@11.0.21" = fetchurl {
-    url = "https://registry.npmjs.org/minimatch/-/minimatch-11.0.21.tgz";
-    hash = "sha512-MhIDAXkYLC3dd86HJ0tXjjwa1f0KqNG9God8K4clEF1RoSPN2ewMH9qbglXX2r/ik/S1ihBgFUWYVre2jwTpVg==";
+  "minimatch@11.0.22" = fetchurl {
+    url = "https://registry.npmjs.org/minimatch/-/minimatch-11.0.22.tgz";
+    hash = "sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA==";
   };
   "minipass@7.1.3" = fetchurl {
     url = "https://registry.npmjs.org/minipass/-/minipass-7.1.3.tgz";

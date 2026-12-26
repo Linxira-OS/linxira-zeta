@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.42] - 2026-12-26
+
 - No user-visible changes.
-
-## [1.5.41] - 2026-12-25
-
-### Added
-
-- `Host.hostCommand` forwards a host query (`q` with `host`/`rail.toggle`) to a native Terminal host; the plain terminal renderer returns false. Hosted chat shells can suppress the TUI header when the host advertises `host-chrome`.
 
 ## [19.3.0] - 2026-11-28
 
@@ -157,6 +153,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.41] - 2026-12-25
+
+### Added
+
+- `Host.hostCommand` forwards a host query (`q` with `host`/`rail.toggle`) to a native Terminal host; the plain terminal renderer returns false. Hosted chat shells can suppress the TUI header when the host advertises `host-chrome`.
 
 ## [1.5.40] - 2026-12-24
 
