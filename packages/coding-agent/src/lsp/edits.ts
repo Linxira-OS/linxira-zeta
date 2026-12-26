@@ -171,10 +171,22 @@ export async function applyTextEdits(filePath: string, edits: TextEdit[]): Promi
 export interface RenameReferenceEdit {
 	filePath: string;
 	edits: TextEdit[];
+	/**
+	 * The disk text the language server computed `edits` against. When set, the
+	 * whole batch is refused if the file no longer holds it: the server's ranges
+	 * address lines that moved, so applying them would corrupt unrelated text.
+	 */
+	expectedText?: string;
 }
 
 /**
  * Apply a rename's reference edits and then move `source` → `dest` as one unit.
+ *
+ * Every reference file is read, validated, and checked against its
+ * {@link RenameReferenceEdit.expectedText} before the first write. A file that
+ * changed on disk after the server computed the rename aborts the operation
+ * with a {@link ToolError} and leaves the workspace untouched, so stale ranges
+ * never land on content that moved underneath them (#23553).
  *
  * The reference edits (import/usage rewrites in other files) must be written
  * before the move so their positions match the pre-move file contents, but a
@@ -183,23 +195,35 @@ export interface RenameReferenceEdit {
  * before the error propagates. A failed move therefore leaves the source,
  * destination, and every reference file exactly as they were.
  *
- * @throws the original `mkdir`/`rename` error, after rolling back the edits.
+ * @throws a {@link ToolError} when a reference file no longer holds the text its
+ *   edits were computed against, or the original `mkdir`/`rename` error, after
+ *   rolling back the edits.
  */
 export async function applyEditsThenRename(
 	references: RenameReferenceEdit[],
 	source: string,
 	dest: string,
 ): Promise<void> {
-	const backups: Array<{ filePath: string; original: string }> = [];
-	for (const { filePath, edits } of references) {
-		backups.push({ filePath, original: await readTextFromDisk(filePath) });
-		await applyTextEdits(filePath, edits);
+	const plans: Array<{ filePath: string; original: string; updated: string }> = [];
+	for (const { filePath, edits, expectedText } of references) {
+		const original = await readTextFromDisk(filePath);
+		if (expectedText !== undefined && original !== expectedText) {
+			throw new ToolError(
+				`rename aborted: ${filePath} changed on disk after the language server computed its edits; no files were modified`,
+			);
+		}
+		// Validate and apply in memory before writing anything, so an invalid edit
+		// later in the list cannot leave earlier files half-applied.
+		plans.push({ filePath, original, updated: applyTextEditsToString(original, edits) });
+	}
+	for (const plan of plans) {
+		await Bun.write(plan.filePath, plan.updated);
 	}
 	try {
 		await fs.mkdir(path.dirname(dest), { recursive: true });
 		await fs.rename(source, dest);
 	} catch (err) {
-		await Promise.all(backups.map(({ filePath, original }) => Bun.write(filePath, original)));
+		await Promise.all(plans.map(({ filePath, original }) => Bun.write(filePath, original)));
 		throw err;
 	}
 }

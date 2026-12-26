@@ -109,6 +109,7 @@ import {
 	formatWorkspaceEdit,
 	mergeCodeActions,
 	parseSymbolSpec,
+	readTextFromDisk,
 	resolveDiagnosticTargets,
 	resolveSymbolColumn,
 	sortDiagnostics,
@@ -777,6 +778,9 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 			const servers = allLspServers.filter(([name]) => relevantNames.has(name));
 			const respondingServers = new Set<string>();
 			const perServerEdits: Array<{ serverName: string; edit: WorkspaceEdit }> = [];
+			// The client each response came from: its open documents are the text the
+			// server computed those edit ranges against.
+			const responseClients = new Map<string, LspClient>();
 			const serverNotes: string[] = [];
 			// Servers that support workspace/willRenameFiles (i.e. did not reply
 			// method-not-found) but failed the request. Their semantic edits are
@@ -824,12 +828,28 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 				try {
 					// Edits are computed against the server's documents: sync any changed on disk first.
 					await reconcileOpenFilesFromDisk(client, signal, undefined, "throw");
-					const result = (await sendRequest(
+					let result = (await sendRequest(
 						client,
 						"workspace/willRenameFiles",
 						lspParams,
 						signal,
 					)) as WorkspaceEdit | null;
+					// A server may answer for files it indexed but the client never opened
+					// from its own index, which can lag an edit made outside OMP. Opening
+					// every edited file syncs its disk text into the server; re-request
+					// until a pass opens nothing new, so each range targets the text the
+					// edit is applied to (#23553). A checkout the server never loaded is a
+					// hard failure instead: the rename will not be applied.
+					if (folderError === undefined) {
+						while (result && (await openEditedDocuments(client, result, signal))) {
+							result = (await sendRequest(
+								client,
+								"workspace/willRenameFiles",
+								lspParams,
+								signal,
+							)) as WorkspaceEdit | null;
+						}
+					}
 					respondingServers.add(serverName);
 					if (folderError !== undefined) {
 						// Its edits leave out the checkout it never loaded; method-not-found
@@ -839,6 +859,7 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 						hardFailures.push(serverName);
 					} else if (result && (result.changes || result.documentChanges)) {
 						perServerEdits.push({ serverName, edit: result });
+						responseClients.set(serverName, client);
 					}
 				} catch (err) {
 					if (err instanceof ToolAbortError || signal?.aborted) {
@@ -994,10 +1015,49 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 				sortAndValidateTextEdits(bucket.edits);
 			}
 
+			// A server's ranges only address the exact text it holds. Opening every
+			// edited file above syncs disk text into the server, but the file can still
+			// change afterwards; verify each server's document still hashes to the text
+			// on disk before writing any range, and abort the whole rename when it does
+			// not, so a stale edit never lands on lines that moved (#23553).
+			const expectedTextByUri = new Map<string, string>();
+			const staleReferences: string[] = [];
+			const checkedEditUris = new Set<string>();
+			for (const { serverName, edit } of perServerEdits) {
+				const client = responseClients.get(serverName);
+				for (const uri of flattenWorkspaceTextEdits(edit).keys()) {
+					if (!acceptedByUri.has(uri) || checkedEditUris.has(uri) || !uri.startsWith("file://")) continue;
+					checkedEditUris.add(uri);
+					const filePath = uriToFile(uri);
+					const text = await readTextFromDisk(filePath);
+					const openFile = client?.openFiles.get(uri) ?? client?.openFiles.get(fileToUri(filePath));
+					if (openFile?.syncedHash === Bun.hash(text)) expectedTextByUri.set(uri, text);
+					else staleReferences.push(formatPathRelativeToCwd(filePath, this.session.cwd));
+				}
+			}
+			if (staleReferences.length > 0) {
+				const lines: string[] = [
+					`Error: aborted rename; ${staleReferences.join(", ")} changed on disk after the language server computed the rename, so its edits would land on the wrong lines. No files were moved.`,
+				];
+				if (serverNotes.length > 0) {
+					lines.push("  Server notes:");
+					lines.push(...serverNotes);
+				}
+				return {
+					content: [{ type: "text", text: lines.join("\n") }],
+					details: {
+						action,
+						serverName: Array.from(respondingServers).join(", "),
+						success: false,
+						request: params,
+					},
+				};
+			}
+
 			const referenceEdits: RenameReferenceEdit[] = [];
 			for (const [uri, bucket] of acceptedByUri) {
 				const filePath = uriToFile(uri);
-				referenceEdits.push({ filePath, edits: bucket.edits });
+				referenceEdits.push({ filePath, edits: bucket.edits, expectedText: expectedTextByUri.get(uri) });
 				const rel = formatPathRelativeToCwd(filePath, this.session.cwd);
 				summary.push(`  ${bucket.primaryServer}: applied ${bucket.edits.length} edit(s) to ${rel}`);
 				if (bucket.discarded > 0) {
