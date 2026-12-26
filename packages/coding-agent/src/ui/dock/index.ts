@@ -1,3 +1,4 @@
+export * from "./bottom-hud";
 export * from "./deferred";
 export * from "./model-cycle";
 export * from "./pending-shell";

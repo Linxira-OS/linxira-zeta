@@ -8,7 +8,8 @@
  * preview; a preview row under it (`└ grep: pattern`, the tool muted while
  * live, dim with its ✔/✘ once done, `· 6.2s` in warning past five seconds);
  * then the dim expander. Every row is cut to the width. Clicks on an agent's
- * rows send `subagents.focus=<id>`, on the expander `subagents.toggle`.
+ * rows send `agents.agent.open:<id>`, on the title `agents.hub.open`, on the
+ * expander `hud.subagents.toggle`.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
@@ -18,6 +19,7 @@ import { formatDuration } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
 import { FEED_MODEL_BADGE_WIDTH, previewLine } from "../../../utils/render-utils";
 import { keyLabel } from "../../keys/hints";
+import { AGENTS_HUB_OPEN, agentOpenAction, HUD_SUBAGENTS_TOGGLE } from "../../components/actions";
 import { type SubagentCall, type SubagentEntry, type SubagentHudModel, subagentLayout } from "../../dock/subagents";
 import { termOf } from "../messages/fill";
 import { styledModelBadge } from "../tools/agent-common";
@@ -104,7 +106,7 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 	const hits: Hit[] = [];
 	// The existing "Subagents · N running" header is the page entry: no extra
 	// button, just a hit on the words that are already drawn.
-	if (model.onHub) hits.push({ row: 1, col: 0, width: cx.width, height: 1, node, act: "subagents.hub" });
+	if (model.onHub) hits.push({ row: 1, col: 0, width: cx.width, height: 1, node, act: AGENTS_HUB_OPEN });
 	const shown = entries.slice(0, layout.items);
 	const live = preview && shown.some(entry => entry.call?.live && entry.call.startedAt !== undefined);
 	const now = live ? cx.now() : 0;
@@ -114,7 +116,7 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 	const band = (row: string, act: string): string =>
 		hoveredAct === act ? `${pad} ${theme.bgFill("selectedBg", row.slice(pad.length + 1))}` : row;
 	shown.forEach((entry, index) => {
-		const act = `subagents.focus=${entry.id}`;
+		const act = agentOpenAction(entry.id);
 		const last = index === shown.length - 1;
 		const top = rows.length;
 		const branch = `${dim(symbols.symbol(last ? "tree.last" : "tree.branch"))} `;
@@ -131,7 +133,7 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 			width: cx.width,
 			height: rows.length - top,
 			node,
-			act: `subagents.focus=${entry.id}`,
+			act,
 		});
 	});
 	if (layout.toggle) {
@@ -142,9 +144,9 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 			width: cx.width,
 			height: 1,
 			node,
-			act: "subagents.toggle",
+			act: HUD_SUBAGENTS_TOGGLE,
 		});
-		rows.push(band(`${pad}${truncate(` ${dim(label)}`, content, "")}`, "subagents.toggle"));
+		rows.push(band(`${pad}${truncate(` ${dim(label)}`, content, "")}`, HUD_SUBAGENTS_TOGGLE));
 	}
 	return { rows, hits };
 }

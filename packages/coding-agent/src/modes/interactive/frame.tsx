@@ -35,6 +35,7 @@ import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
 import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
+	BottomHud,
 	DeferredCommand,
 	DeferredCommandModel,
 	EditorGap,
@@ -51,9 +52,7 @@ import {
 	QueueModel,
 	StatusHud,
 	StatusHudModel,
-	SubagentHud,
 	SubagentHudModel,
-	TodoHud,
 	TodoHudModel,
 	Tray,
 	TrayModel,
@@ -867,14 +866,16 @@ export class AppFrame {
 		const hud = this.hud;
 		dock.slot("pendingShell").set(() => <PendingShellRuns runs={this.pendingShellRuns} />);
 		dock.slot("pendingMessages").set(() => <QueuedMessages model={hud.queue} />);
-		// The side rail owns todos while it is on screen; closing it (the corner
-		// toggle) returns the always-mounted todo HUD to the dock instead of
-		// making the plan disappear with the rail. The start screen still keeps
+		// One composite HUD for the closed rail: the plan on the left, running
+		// agents on the right, both on the same row. The rail owning the plan
+		// hides both halves while it is on screen, and the start screen keeps
 		// the dock HUDs out rather than stacking them over the first screen.
-		const todoHud = <TodoHud model={hud.todo} />;
-		dock.slot("todo").set(() => () => (this.sidebarVisible() || this.startScreen.active() ? undefined : todoHud));
-		const subagentHud = <SubagentHud model={hud.subagents} />;
-		dock.slot("subagents").set(() => () => (this.#railShown() ? undefined : subagentHud));
+		// The agents half must never depend on `#railShown()`: a configured but
+		// session-collapsed rail is exactly when this HUD appears.
+		const bottomHud = <BottomHud todo={hud.todo} agents={hud.subagents} />;
+		dock
+			.slot("bottomHud")
+			.set(() => () => (this.sidebarVisible() || this.startScreen.active() ? undefined : bottomHud));
 		dock.slot("modelCycle").set(() => <ModelCycleTrack model={hud.modelCycle} />);
 		dock.slot("deferredCommand").set(() => <DeferredCommand model={hud.deferred} />);
 		dock.slot("progress").set(() => <ProgressHud model={hud.progress} />);

@@ -24,6 +24,7 @@ import { settings } from "../../config/settings";
 import { type TodoPhase } from "../../tools/details/todo";
 import type { ObservableSession } from "../../task/session-observer-registry";
 import { subagentEntries, type SubagentEntry } from "../../ui/dock/subagents";
+import { AGENTS_HUB_OPEN, agentOpenAction } from "../../ui/components/actions";
 import { todoTreeNodes, todoWindow } from "../../ui/dock/todo";
 import type { SegmentContext } from "../view-model/status-line/types";
 import { cfgTuiSidebarWidgets } from "../settings";
@@ -92,17 +93,22 @@ const TODOS_TOGGLE_ACTION = "sidebar.todos.toggle";
 const GIT_COMMIT_ACTION = "sidebar.git.commit";
 
 /** A one-line panel row: native truncation handles the width. */
-function row(text: string, tone: TspTone, role: string, open?: () => void): UiNode {
+function row(
+	text: string,
+	tone: TspTone,
+	role: string,
+	click?: { readonly act: string; readonly run: () => void },
+): UiNode {
 	return new UiNode("text", {
 		text,
 		tone,
 		role,
 		truncate: "end",
-		...(open
+		...(click
 			? {
-					actions: { click: "open" },
+					actions: { click: click.act },
 					onAction: (act: string) => {
-						if (act === "open") open();
+						if (act === click.act) click.run();
 					},
 				}
 			: {}),
@@ -302,7 +308,12 @@ function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): 
 				return new UiNode("col", {
 					role: "zeta.sidebar.subagents",
 					children: [
-						row(panel.header, "muted", "zeta.sidebar.subagents.header", sources.openSubagents),
+						row(
+							panel.header,
+							"muted",
+							"zeta.sidebar.subagents.header",
+							sources.openSubagents ? { act: AGENTS_HUB_OPEN, run: sources.openSubagents } : undefined,
+						),
 						...panel.rows.map(entry => {
 							const call = entry.call;
 							return new UiNode("agent", {
@@ -329,9 +340,9 @@ function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): 
 								...(entry.completionPercent === undefined
 									? {}
 									: { stats: { done: entry.completionPercent / 100 } }),
-								actions: sources.openSubagentActivity ? { click: "activity" } : undefined,
+								actions: sources.openSubagentActivity ? { click: agentOpenAction(entry.id) } : undefined,
 								onAction: (act: string) => {
-									if (act === "activity") sources.openSubagentActivity?.(entry.id);
+									if (act === agentOpenAction(entry.id)) sources.openSubagentActivity?.(entry.id);
 								},
 							});
 						}),

@@ -10,7 +10,7 @@
  * of their tiles. On a host that draws the tray the row is hidden: the tray
  * shows running work.
  *
- * A click sends `agents.open` (the agent hub) or `jobs.open` (the jobs
+ * A click sends `agents.hub.open` (the Agent Hub) or `jobs.open` (the jobs
  * sheet). A text terminal draws nothing here (the status line counts agents
  * and jobs; the subagents HUD lists agents).
  */
@@ -24,6 +24,7 @@ import {
 } from "../../tools/details/job-widget";
 import "../styles/dock";
 import { type JobTile, JobTiles, jobWidgetGlance, plainLine, toneColor } from "../tools/jobs/widget";
+import { AGENTS_HUB_OPEN } from "../components/actions";
 import { formatTooltipDoubleTap } from "../keys/hints";
 
 /** What the counter shows; the controller feeds it from the agent registry and the job manager. */
@@ -181,7 +182,7 @@ function AgentsSegment(props: { readonly running: number; readonly inSession: nu
 				align="center"
 				title={`${label}  ${shortcut}`}
 				aria={label}
-				actions={{ click: "agents.open" }}
+				actions={{ click: AGENTS_HUB_OPEN }}
 			>
 				<icon key="icon" name="users" tone="muted" />
 			</row>
@@ -196,7 +197,7 @@ function AgentsSegment(props: { readonly running: number; readonly inSession: nu
 			align="center"
 			title={`${label}  ${shortcut}`}
 			aria={label}
-			actions={{ click: "agents.open" }}
+			actions={{ click: AGENTS_HUB_OPEN }}
 		>
 			<icon key="icon" name="users" tone="accent" />
 			<text key="count" spans={[{ t: String(props.running), s: "num" }]} wrap="none" />
@@ -247,7 +248,7 @@ export function HudPills(props: { readonly model: HudPillsModel }): JSXNode {
 		model.jobsRunning() > 0 ? { running: model.jobsRunning(), entries: model.jobWidgets() } : undefined,
 	);
 	const onAction = (act: string): void => {
-		if (act === "agents.open") model.onOpenAgents?.();
+		if (act === AGENTS_HUB_OPEN) model.onOpenAgents?.();
 		else if (act === "jobs.open") model.onOpenJobs?.();
 	};
 	return () => {

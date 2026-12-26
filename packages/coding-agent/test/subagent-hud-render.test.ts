@@ -153,7 +153,7 @@ function clickTargets(model: SubagentHudModel, columns = 120): { rows: string[];
 		const rows = term.screen();
 		const targets = rows.map((_, row) => {
 			let target: string | undefined;
-			model.onFocus = id => {
+			model.onOpenAgent = id => {
 				target = id;
 			};
 			model.onToggle = () => {

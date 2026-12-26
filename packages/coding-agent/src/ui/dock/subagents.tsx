@@ -13,8 +13,10 @@
  * the one being written, else the last one marked with how it ended; an
  * elapsed marker joins a call that ran over five seconds.
  *
- * A click on an agent's rows focuses that agent (`onFocus`); one on the
- * expander toggles the list (`onToggle`). Terminal look:
+ * A click on an agent's rows opens that agent in the Agent Hub
+ * (`agents.agent.open:<id>`, `onOpenAgent`); the title sends
+ * `agents.hub.open` (`onHub`), and the expander toggles the list
+ * (`hud.subagents.toggle`, `onToggle`). Terminal look:
  * `src/ui/styles/dock/subagents.ts`.
  */
 import { type JSXNode, nativeRendering, signal } from "@linxiraos/pi-tui";
@@ -25,6 +27,7 @@ import { M } from "../../i18n";
 import type { ObservableSession } from "../../task/session-observer-registry";
 import { formatTaskId, isWaitingOnOwnWork, labelEchoesHandle } from "../../task/task-details";
 import { shortenEmbeddedPaths, shortenToolArgumentPaths } from "../../utils/render-utils";
+import { AGENTS_HUB_OPEN, agentOpenAction, HUD_SUBAGENTS_TOGGLE, parseAgentAction } from "../components/actions";
 import "../styles/dock";
 
 /** The tool call a live-preview row shows. */
@@ -75,11 +78,9 @@ export class SubagentHudModel {
 	readonly livePreview = signal(false);
 	/** The agent hub's key, shown right of the header. */
 	readonly hubKey = signal<string | undefined>(undefined);
-	/** A click on an agent's rows. */
-	onFocus: ((id: string) => void) | undefined;
-	/** Open the activity page from a native row. */
-	onActivity: ((id: string) => void) | undefined;
-	/** Open the subagent page from the existing Subagents title. */
+	/** A click on an agent's rows: open its activity in the Agent Hub. */
+	onOpenAgent: ((id: string) => void) | undefined;
+	/** Open the agent hub from the existing Subagents title. */
 	onHub: (() => void) | undefined;
 	/** A click on the expander row. */
 	onToggle: (() => void) | undefined;
@@ -192,18 +193,19 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 				role="zeta.hud.subagents"
 				term={{ subagents: model }}
 				onAction={act => {
-					if (act === "subagents.toggle") model.onToggle?.();
-					else if (act === "subagents.hub") model.onHub?.();
-					else if (act.startsWith("subagents.focus=")) model.onFocus?.(act.slice("subagents.focus=".length));
-					else if (act.startsWith("subagents.activity="))
-						model.onActivity?.(act.slice("subagents.activity=".length));
+					if (act === HUD_SUBAGENTS_TOGGLE) model.onToggle?.();
+					else if (act === AGENTS_HUB_OPEN) model.onHub?.();
+					else {
+						const target = parseAgentAction(act);
+						if (target && "agentId" in target) model.onOpenAgent?.(target.agentId);
+					}
 				}}
 			>
 				{layout && (
 					<text
 						tone="muted"
 						text={`${M.sidebarSubagents} · ${entries.length} ${M.sidebarRunning}`}
-						actions={{ click: "subagents.hub" }}
+						actions={{ click: AGENTS_HUB_OPEN }}
 					/>
 				)}
 				{layout &&
@@ -219,7 +221,8 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 								stats={
 									entry.completionPercent === undefined ? undefined : { done: entry.completionPercent / 100 }
 								}
-								actions={{ click: `subagents.activity=${entry.id}` }}
+								actions={{ click: agentOpenAction(entry.id) }}
+								aria={`Open ${entry.displayId}`}
 							/>
 						))}
 				{layout?.toggle && (
@@ -229,7 +232,7 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 								? M.sidebarMoreAgentsFmt(entries.length - layout.items)
 								: M.sidebarFewerAgents
 						}
-						actions={{ click: "subagents.toggle" }}
+						actions={{ click: HUD_SUBAGENTS_TOGGLE }}
 					/>
 				)}
 			</col>
