@@ -122,18 +122,18 @@ describe("inline click-to-focus geometry", () => {
 		expect(prompt).not.toHaveBeenCalled();
 	});
 
-	it("focuses the agent whose live task row is clicked in the transcript", async () => {
+	it("opens Agent Hub for the agent whose live task row is clicked in the transcript", async () => {
 		cfgTuiMouse.set(mode.settings, true);
 		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
-		const focus = vi.spyOn(mode, "focusAgentSession").mockResolvedValue();
+		const focus = vi.spyOn(mode, "showAgentHub").mockImplementation(() => {});
 		await showLiveTask("ClickWorker");
 
 		const row = term.screen().findIndex(line => line.includes("ClickWorker"));
 		term.mouse({ x: 5, y: row });
 		await term.waitFor(() => focus.mock.calls.length > 0);
-		expect(focus.mock.calls).toEqual([["ClickWorker"]]);
+		expect(focus.mock.calls).toEqual([[{ activityAgentId: "ClickWorker" }]]);
 
 		// The status line names no agent.
 		focus.mockClear();
@@ -204,16 +204,16 @@ describe("inline click-to-focus geometry", () => {
 		};
 
 		// Collapsed by default: three rows plus the expander.
-		await term.waitFor(() => term.screen().some(row => row.includes("more — expand")));
+		await term.waitFor(() => term.screen().some(row => row.includes("Show 2 more")));
 		expect(term.screen().some(row => row.includes("ToggleAgent3"))).toBe(false);
 
 		// Clicking the expander paints the slotted window with a collapse row.
-		await clickRow("more — expand");
-		await term.waitFor(() => term.screen().some(row => row.includes("show less")));
+		await clickRow("Show 2 more");
+		await term.waitFor(() => term.screen().some(row => row.includes("Show fewer")));
 		expect(term.screen().some(row => row.includes("ToggleAgent4"))).toBe(true);
 		// Clicking it again collapses back to a few rows.
-		await clickRow("show less");
-		await term.waitFor(() => term.screen().some(row => row.includes("more — expand")));
+		await clickRow("Show fewer");
+		await term.waitFor(() => term.screen().some(row => row.includes("Show 2 more")));
 		expect(term.screen().some(row => row.includes("ToggleAgent3"))).toBe(false);
 	});
 
