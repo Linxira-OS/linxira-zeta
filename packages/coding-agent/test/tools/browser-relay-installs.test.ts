@@ -175,6 +175,19 @@ async function connectExtension(
 	return { reloaded: reload.promise };
 }
 
+/** Resolves true when the relay upgrades this extension id's `/ext` link, false when it refuses it. */
+async function extensionLinkAccepted(port: number, extensionId: string): Promise<boolean> {
+	const ws = new WebSocket(`ws://127.0.0.1:${port}/ext`, {
+		headers: { Origin: `chrome-extension://${extensionId}` },
+	});
+	sockets.push(ws);
+	const { promise, resolve } = Promise.withResolvers<boolean>();
+	ws.addEventListener("open", () => resolve(true), { once: true });
+	ws.addEventListener("close", () => resolve(false), { once: true });
+	ws.addEventListener("error", () => resolve(false), { once: true });
+	return promise;
+}
+
 describe("outdated extension reload", () => {
 	it("publishes every registered stale install before reloading a registered folder's extension, without downgrading newer files", async () => {
 		const first = await installRelayExtension(home.join("work install"), {
@@ -205,13 +218,12 @@ describe("outdated extension reload", () => {
 		expect(await installedRelayExtensionVersion(newer)).toBe(NEWER);
 	});
 
-	it("rewrites nothing and stays connected for an extension whose ID is no registered folder's", async () => {
+	it("refuses an extension whose ID is no registered folder's, leaving its files and the bridge untouched", async () => {
 		const dir = await installRelayExtension(home.join("registered"), {
 			registryFile,
 		});
 		await writeRelayExtension(dir, OLD);
 		const port = await findFreeCdpPort();
-		const stopped = Promise.withResolvers<void>();
 		const logs: string[] = [];
 		relay = startRelayServer({
 			port,
@@ -219,15 +231,14 @@ describe("outdated extension reload", () => {
 			installRegistryFile: registryFile,
 			log(message) {
 				logs.push(message);
-				if (message === "extension update stopped") stopped.resolve();
 			},
 		});
 
-		await connectExtension(port, extensionIdForPath(home.join("someone else's folder")));
-		await stopped.promise;
+		const foreign = extensionIdForPath(home.join("someone else's folder"));
+		expect(await extensionLinkAccepted(port, foreign)).toBe(false);
+		expect(relay.bridge.ready).toBe(false);
 		expect(logs).not.toContain("extension reloading into update");
 		expect(await installedRelayExtensionVersion(dir)).toBe(OLD);
-		expect(relay.bridge.ready).toBe(true);
 	});
 
 	it("reloads a registered extension running another build than its folder holds, without rewriting the folder", async () => {

@@ -183,6 +183,17 @@ export async function registeredRelayExtensionIds(options: RelayInstallLocations
 	return registry.installs.map(row => extensionIdForPath(row.dir));
 }
 
+/**
+ * Whether Chrome's `extensionId` is one of the extensions this zetacode registered: the only `chrome-extension://`
+ * origins a relay admits at `/ext`, and the only folders an extension may ask the relay to rewrite.
+ */
+export async function isRegisteredRelayExtension(
+	extensionId: string,
+	options: RelayInstallLocations = {},
+): Promise<boolean> {
+	return (await registeredRelayExtensionIds(options)).includes(extensionId);
+}
+
 /** Install the requested copy, recording its real directory and preserving any existing default installation. */
 export async function installRelayExtension(dir: string, options: RelayInstallLocations = {}): Promise<string> {
 	const { registryFile, defaultDir } = resolveLocations(options);

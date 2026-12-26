@@ -9,7 +9,8 @@
  * - `GET /json` / `/json/list` → attachable page targets (debugging aid).
  * - `WS /cdp` → downstream CDP clients (puppeteer); an zetacode tab worker adds `?claim=<targetId>` for the tab it drives.
  * - `WS /ext` → extension links of other browsers, forwarded by their own native hosts (`native-host.ts`); the
- *   browser whose host runs this server links in-process through {@link RelayServer.bridge}.
+ *   browser whose host runs this server links in-process through {@link RelayServer.bridge}. A `chrome-extension://`
+ *   origin links only when it names an install this zetacode registered.
  * - `POST /zeta/extensions/recheck`, `POST /zeta/relay/restart` → install-sync and upgrade hooks for the zetacode CLI.
  *
  * Binds loopback only: anything that can reach this port can drive the
@@ -20,7 +21,7 @@ import { parseFlag } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
 import { RelayBridge } from "./bridge";
 import { extensionIdForPath, installedRelayExtensionStamp } from "./extension-files";
-import { readRelayInstalls, registeredRelayExtensionIds, syncRelayInstalls } from "./installs";
+import { isRegisteredRelayExtension, readRelayInstalls, syncRelayInstalls } from "./installs";
 import { RELAY_RECHECK_PATH, RELAY_RESTART_PATH } from "./protocol";
 
 /** Options for {@link startRelayServer}. */
@@ -109,10 +110,7 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 		async updateExtension(extensionId) {
 			if (opts.chatOnly) return false;
 			// Only a folder zetacode manages can be rewritten; Chrome named it by its path, so its id says which.
-			const ours = await registeredRelayExtensionIds({
-				registryFile: opts.installRegistryFile,
-			});
-			if (!ours.includes(extensionId)) {
+			if (!(await isRegisteredRelayExtension(extensionId, { registryFile: opts.installRegistryFile }))) {
 				log("connected extension is not a registered install; not updating it", { extensionId });
 				return false;
 			}
@@ -135,6 +133,18 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 	});
 	const sockets = new Set<RelayWebSocket>();
 	const instance = crypto.randomUUID();
+	/**
+	 * Whether a `/ext` origin names an extension this zetacode registered. An unreadable registry vouches for none, so
+	 * a broken install record cannot open the relay to every locally installed extension.
+	 */
+	async function admitsExtensionOrigin(extensionId: string): Promise<boolean> {
+		try {
+			return await isRegisteredRelayExtension(extensionId, { registryFile: opts.installRegistryFile });
+		} catch (error) {
+			log("cannot read the relay install registry; refusing the extension link", { error: String(error) });
+			return false;
+		}
+	}
 	// Only macOS can hand the front app back; elsewhere the relay never reads it.
 	if (process.platform === "darwin" && parseFlag(process.env.PI_BROWSER_RELAY_KEEP_FRONT, true)) {
 		bridge.keepFrontAppWith(macOSFrontApp);
@@ -143,7 +153,7 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: opts.port,
-		fetch(req, srv): Response | undefined {
+		fetch: async (req, srv): Promise<Response | undefined> => {
 			const fallback = `127.0.0.1:${opts.port}`;
 			const rawHost = req.headers.get("host")?.trim();
 			const host = rawHost && isWsAuthority(rawHost) ? rawHost : fallback;
@@ -167,13 +177,17 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 				return new Response("websocket upgrade required", { status: 426 });
 			}
 			if (path === "/ext" && !opts.chatOnly) {
+				// A browser always names its origin on a websocket upgrade. Only an install this zetacode registered may
+				// drive the relay; another local extension must not. A missing Origin is a non-browser client (the relay
+				// binds loopback) and keeps linking as native hosts and older tunnels do.
 				const origin = req.headers.get("origin");
-				if (origin && !origin.startsWith("chrome-extension://")) {
+				const extensionId = origin === null ? undefined : origin.match(EXTENSION_ORIGIN)?.[1];
+				if (origin !== null && (extensionId === undefined || !(await admitsExtensionOrigin(extensionId)))) {
 					return new Response("Forbidden", { status: 403 });
 				}
 				const data: SocketData = {
 					role: "ext",
-					extensionId: origin?.match(EXTENSION_ORIGIN)?.[1],
+					extensionId,
 				};
 				if (srv.upgrade(req, { data })) return undefined;
 				return new Response("websocket upgrade required", { status: 426 });

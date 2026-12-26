@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { unpackedExtensionId, writeRelayExtension } from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import { unpackedExtensionId } from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import { installRelayExtension } from "@linxiraos/zeta/tools/browser/relay/installs";
 import { writeRelayNativeHost } from "@linxiraos/zeta/tools/browser/relay/native-host-manifest";
 import { NATIVE_HOST } from "@linxiraos/zeta/tools/browser/relay/protocol";
-import { VERSION } from "@linxiraos/pi-utils/dirs";
 import { $ } from "bun";
 
 export interface FixtureRelayExtension {
@@ -16,7 +16,9 @@ export interface FixtureRelayExtension {
 /** A real unpacked extension and stdio host, paired only with one another. `root` belongs to the test. */
 export async function prepareRelayExtension(root: string, port: number): Promise<FixtureRelayExtension> {
 	const dir = path.join(root, "extension");
-	await writeRelayExtension(dir, VERSION);
+	// Registered the way zetacode installs the extension: a relay admits `/ext` only for registered install ids, and
+	// the relay fixtures pass `root/omp/installs.json` as their `installRegistryFile`.
+	await installRelayExtension(dir, { registryFile: path.join(root, "omp", "installs.json") });
 	const id = await unpackedExtensionId(dir);
 	if (!id) throw new Error("Missing relay extension directory");
 	const [manifest] = await writeRelayNativeHost([id], {

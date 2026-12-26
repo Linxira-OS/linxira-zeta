@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
+import { TempDir } from "@linxiraos/pi-utils";
 import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
+import { extensionIdForPath } from "@linxiraos/zeta/tools/browser/relay/extension-files";
 import { relayCdpClientsOf } from "@linxiraos/zeta/tools/browser/relay/probe";
 import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
 
@@ -66,6 +69,58 @@ function parseVersion(response: string): Record<string, string> {
 		string,
 		string
 	>;
+}
+
+/**
+ * Status of a raw `/ext` websocket upgrade. Only the response head is read: a 101 leaves the socket open, so the
+ * request closes its own end as soon as the head arrived.
+ */
+async function extensionUpgradeStatus(port: number, origin: string): Promise<number> {
+	const { promise, resolve, reject } = Promise.withResolvers<number>();
+	const request = [
+		"GET /ext HTTP/1.1",
+		`Host: 127.0.0.1:${port}`,
+		"Upgrade: websocket",
+		"Connection: Upgrade",
+		"Sec-WebSocket-Version: 13",
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+		`Origin: ${origin}`,
+		"",
+		"",
+	].join("\r\n");
+	let head = "";
+	let settled = false;
+	const finish = (end: () => void) => {
+		if (settled) return;
+		settled = true;
+		end();
+		const boundary = head.indexOf("\r\n\r\n");
+		const status = /^HTTP\/1\.[01] (\d{3})/.exec(boundary === -1 ? head : head.slice(0, boundary));
+		if (status) resolve(Number(status[1]));
+		else reject(new Error(`Invalid HTTP response: ${JSON.stringify(head.slice(0, 100))}`));
+	};
+	await Bun.connect({
+		hostname: "127.0.0.1",
+		port,
+		socket: {
+			open(socket) {
+				socket.write(request);
+			},
+			data(socket, chunk) {
+				head += chunk.toString("latin1");
+				if (head.includes("\r\n\r\n")) finish(() => socket.end());
+			},
+			error(_socket, error) {
+				if (settled) return;
+				settled = true;
+				reject(error);
+			},
+			close() {
+				finish(() => {});
+			},
+		},
+	});
+	return promise;
 }
 
 async function connectExtension(port: number): Promise<WebSocket> {
@@ -166,5 +221,58 @@ describe("browser relay discovery endpoint", () => {
 		let after = await discovery();
 		while (after.clients !== 0 && Date.now() < deadline) after = await discovery();
 		expect(after).toEqual({ status: 200, clients: 0 });
+	});
+});
+
+describe("browser relay extension admission", () => {
+	let home: TempDir | undefined;
+	let relay: RelayServer | undefined;
+
+	afterEach(async () => {
+		relay?.stop();
+		relay = undefined;
+		await home?.remove();
+		home = undefined;
+	});
+
+	/** A relay whose install registry names exactly one extension folder. */
+	async function startRelayWithRegisteredInstall(): Promise<{
+		port: number;
+		registeredId: string;
+		unregisteredId: string;
+	}> {
+		const dir = await TempDir.create("@omp-relay-admission-");
+		home = dir;
+		const installDir = dir.join("extension");
+		await fs.mkdir(installDir, { recursive: true });
+		const registryFile = dir.join("state", "installs.json");
+		await fs.mkdir(dir.join("state"), { recursive: true });
+		await Bun.write(
+			registryFile,
+			JSON.stringify({ installs: [{ dir: installDir, ompVersion: null, writtenAt: Date.now() }] }),
+		);
+		const port = await findFreeCdpPort();
+		relay = startRelayServer({ port, group: false, installRegistryFile: registryFile });
+		return {
+			port,
+			registeredId: extensionIdForPath(installDir),
+			unregisteredId: extensionIdForPath(dir.join("someone else's extension")),
+		};
+	}
+
+	it("refuses a chrome-extension upgrade from an extension zetacode never registered", async () => {
+		const { port, registeredId, unregisteredId } = await startRelayWithRegisteredInstall();
+		expect(unregisteredId).not.toBe(registeredId);
+		expect(await extensionUpgradeStatus(port, `chrome-extension://${unregisteredId}`)).toBe(403);
+	});
+
+	it("upgrades a chrome-extension origin that names a registered install", async () => {
+		const { port, registeredId } = await startRelayWithRegisteredInstall();
+		expect(await extensionUpgradeStatus(port, `chrome-extension://${registeredId}`)).toBe(101);
+	});
+
+	it("refuses an origin that is not an extension at all", async () => {
+		const { port } = await startRelayWithRegisteredInstall();
+		expect(await extensionUpgradeStatus(port, "https://evil.example")).toBe(403);
 	});
 });
