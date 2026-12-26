@@ -3,6 +3,17 @@
 ### Changed
 
 - The composer's prompt field paints the theme's `selectedBg` in the status-band, Claude Code, Pi, borderless, and top-rule shapes; the filled `field` and `rail` shapes use the same gray. The rounded box keeps its framed surface. The input no longer blends into an arbitrary terminal background.
+- Hosted TUI chrome now owns the sidebar title row and close/reopen affordances, and figure painters use the same `zetacode.figure.*` roles as the figure emitter.
+
+### Fixed
+
+- Marketplace plugins pinned to a branch, tag, or plain ref now resolve to an exact commit before recording the installed revision; a moving branch can no longer silently change an approved plugin.
+- The browser relay answers extension CORS requests from the loopback origin it actually serves instead of a fixed origin, so `/ext` registration reaches the relay from the served page.
+- LSP rename refuses to apply edits whose target lines changed since `textDocument/rename`, reporting the stale range instead of corrupting the file.
+- A partially invalid `models.yml` keeps every valid provider instead of discarding the whole file; the invalid entries are reported and the valid providers stay available.
+- Compaction failures keep their `errorId` in the persisted error status, so the error remains traceable after the failed turn.
+- DeepSeek web search accepts queries up to 10,000 characters, matching the documented provider limit.
+- The hosted TUI sidebar keeps its screenshot rail, open/close controls, and title row when the host supplies its own chrome.
 
 ### Removed
 

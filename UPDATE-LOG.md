@@ -6,6 +6,13 @@
 
 - 输入框背景：status band / Claude Code / Pi / borderless / top-rule 形状的 prompt 行统一铺主题 `selectedBg` 灰底，`field`/`rail` 同步；输入位置不再和终端背景混在一起。
 - 删除首屏独立的 context gauge（`1% / 1M`）与输入框上方的 composer 上下文条；首屏改用和正常会话同一个可配置 status band，不再有硬编码的 token 读数或布局跳变。下方重复遥测行（回合耗时、会话 token、缓存命中率）也一并删除；状态栏保留可配置的 context / cost / elapsed 段。
+- 市场插件固定精确 commit：分支/tag/普通 ref 在安装前解析成不可移动的 commit，避免安装后上游分支移动。
+- 浏览器中继按实际 loopback origin 返回 CORS，`/ext` 扩展注册在托管页面里可用。
+- LSP rename 拒绝应用到已变化的目标行，返回 stale range 而不是写坏文件。
+- `models.yml` 局部无效不再丢整份配置：保留全部有效 provider，并报告无效条目。
+- compaction 失败保留 `errorId`，失败回合之后仍可追踪。
+- DeepSeek web search 查询上限提升到 10,000 字符，与文档一致。
+- 右侧侧栏在宿主自绘 chrome 时保留截图栏、开关和标题行；figure painter 与 emitter 统一使用 `zetacode.figure.*` role。
 
 ### Zeta 1.5.41
 

@@ -800,11 +800,25 @@ pub async fn clone(
 
 	if let Some(sha) = &options.sha {
 		let requested = sha.to_ascii_lowercase();
-		// `^{commit}` keeps checkout on revision parsing: the bare SHA would
-		// match a same-named local branch first and detach at its tip.
+		// A branch or tag named like the SHA shadows the object in revision
+		// parsing even with `^{commit}`. Fetch the object explicitly into
+		// FETCH_HEAD and detach there so the pin is the object, not a ref.
+		let fetch = run_checked(
+			&absolute,
+			&["fetch".to_owned(), url.to_owned(), requested.clone()],
+			&RunOptions { timeout: Some(options.timeout.unwrap_or(NETWORK_TIMEOUT)), cancel: cancel.clone(), ..RunOptions::default() },
+		)
+		.await;
+		if fetch.is_err() {
+			let _ = tokio::fs::remove_dir_all(&absolute).await;
+			return Err(Error::backend(
+				"git clone",
+				format!("failed to fetch SHA {sha} in cloned repository {url}"),
+			));
+		}
 		let checkout = run_checked(
 			&absolute,
-			&["checkout".to_owned(), "--detach".to_owned(), format!("{requested}^{{commit}}")],
+			&["checkout".to_owned(), "--detach".to_owned(), "FETCH_HEAD".to_owned()],
 			&RunOptions { cancel: cancel.clone(), ..RunOptions::default() },
 		)
 		.await;
@@ -816,9 +830,8 @@ pub async fn clone(
 			));
 		}
 
-		// `<sha>^{commit}` bypasses the branch DWIM, but revision parsing can
-		// still fall back to a same-named ref when the object is absent; only
-		// HEAD equality proves the pin was honored.
+		// Only HEAD equality proves the pin was honored; the fetch above keeps
+		// the exact object reachable even when a same-named ref exists.
 		let head = match run_checked(
 			&absolute,
 			&["rev-parse".to_owned(), "--verify".to_owned(), "HEAD".to_owned()],

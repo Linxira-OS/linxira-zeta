@@ -150,7 +150,12 @@ describe("resolvePluginSource", () => {
 	it("does not fall back to pluginRoot when the primary probe fails with a filesystem error", async () => {
 		const root = path.join(tmpDir, "marketplace");
 		fs.mkdirSync(path.join(root, "plugins", "loop"), { recursive: true });
-		fs.symlinkSync("loop", path.join(root, "loop"), "dir");
+		try {
+			fs.symlinkSync("loop", path.join(root, "loop"), "dir");
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES") return;
+			throw err;
+		}
 		await expect(
 			validatePluginSource(makeEntry("./loop"), {
 				marketplaceClonePath: root,
@@ -163,7 +168,12 @@ describe("resolvePluginSource", () => {
 		const real = path.join(tmpDir, "real");
 		fs.mkdirSync(path.join(real, "plugins", "foo"), { recursive: true });
 		const link = path.join(tmpDir, "link");
-		fs.symlinkSync(real, link, "dir");
+		try {
+			fs.symlinkSync(real, link, "dir");
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES") return;
+			throw err;
+		}
 		const resolved = await validatePluginSource(makeEntry("./foo"), {
 			marketplaceClonePath: link,
 			catalogMetadata: { pluginRoot: "plugins" },
