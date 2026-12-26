@@ -50,6 +50,18 @@ export function getSearchProviderLabel(id: SearchProviderId): string {
 	return SEARCH_PROVIDER_LABELS[id] ?? id;
 }
 
+/** One image a provider returned alongside (or instead of) page results. */
+export interface SearchSourceImage {
+	/** Full-size image URL, when the provider returns one. */
+	url?: string;
+	/** Provider thumbnail URL. */
+	thumbnailUrl?: string;
+	/** Alt text supplied by the source page. */
+	alt?: string;
+	/** The page the image was found on. */
+	originUrl?: string;
+}
+
 /** Source returned by search (all providers) */
 export interface SearchSource {
 	title: string;
@@ -60,6 +72,8 @@ export interface SearchSource {
 	/** Age in seconds for consistent formatting */
 	ageSeconds?: number;
 	author?: string;
+	/** Image result (DeepSeek image search); absent for text results. */
+	image?: SearchSourceImage;
 }
 
 /** Citation with text reference (LLM-mediated providers) */

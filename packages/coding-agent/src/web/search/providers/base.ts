@@ -54,6 +54,22 @@ export interface SearchParams {
 	maxOutputTokens?: number;
 	numSearchResults?: number;
 	temperature?: number;
+	/**
+	 * Image search request. Only providers that advertise
+	 * {@link SearchProvider.supportsImageSearch} read it; the tool rejects the
+	 * request for every other provider instead of silently downgrading it.
+	 */
+	imageSearch?: {
+		type: "text_to_image" | "image_to_image";
+		image?: {
+			/** http(s) URL of the source image. */
+			url?: string;
+			/** Base64 image bytes (no data: prefix). */
+			base64?: string;
+			/** Crop region in source-image pixels. */
+			region?: { x_min: number; y_min: number; x_max: number; y_max: number };
+		};
+	};
 	googleSearch?: Record<string, unknown>;
 	codeExecution?: Record<string, unknown>;
 	urlContext?: Record<string, unknown>;
@@ -85,6 +101,13 @@ export interface SearchParams {
 export abstract class SearchProvider {
 	abstract readonly id: SearchProviderId;
 	abstract readonly label: string;
+
+	/**
+	 * Whether {@link SearchParams.imageSearch} is honored. Absent/`false` means
+	 * no; the tool refuses an image request on a provider that does not
+	 * advertise it rather than dropping the image and running a text search.
+	 */
+	readonly supportsImageSearch?: boolean;
 
 	/**
 	 * Indicates whether this provider has the credentials/config it needs to

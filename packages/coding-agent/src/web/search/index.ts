@@ -54,9 +54,24 @@ export const webSearchSchema = type({
 	max_tokens: "number?",
 	temperature: "number?",
 	num_search_results: "number?",
+	/** Ask for pictures instead of pages (image search providers only). */
+	images: "boolean?",
+	/** http(s) image URL for an image-to-image search (image search providers only). */
+	image: "string?",
 });
 
 export type SearchToolParams = typeof webSearchSchema.infer;
+
+/**
+ * Project the tool's image inputs onto a provider request. `image` seeds an
+ * image-to-image search; `images` alone asks for text-to-image. A URL that is
+ * not http(s) is rejected by the provider.
+ */
+export function imageSearchParams(params: Pick<SearchToolParams, "images" | "image">): SearchParams["imageSearch"] {
+	if (params.image) return { type: "image_to_image", image: { url: params.image } };
+	if (params.images === true) return { type: "text_to_image" };
+	return undefined;
+}
 
 export interface SearchQueryParams extends SearchToolParams {
 	model?: string;
@@ -85,6 +100,12 @@ function formatForLLM(response: SearchResponse, notes: readonly string[] = []): 
 		parts.push(`[${i + 1}] ${src.title}${agePart}\n    ${src.url}`);
 		if (src.snippet) {
 			parts.push(`    ${truncate(src.snippet, 240)}`);
+		}
+		if (src.image) {
+			const imageUrl = src.image.url ?? src.image.thumbnailUrl;
+			if (imageUrl) parts.push(`    Image: ${imageUrl}`);
+			if (src.image.alt) parts.push(`    Image alt: ${truncate(src.image.alt, 160)}`);
+			if (src.image.originUrl) parts.push(`    Image source: ${src.image.originUrl}`);
 		}
 	}
 
@@ -313,6 +334,8 @@ async function executeSearch(
 	let lastProvider: { id: string; label: string } | undefined;
 	let failedResponseProvider: SearchResponse["provider"] = "none";
 	const scope = parsedQuery.hasConstraints ? scopeConstraints(parsedQuery) : undefined;
+	/** Image request for this search; only providers that advertise it may answer. */
+	const imageSearch = imageSearchParams(params);
 	/** Engines that answered, but with nothing inside the query's scope directives. */
 	const scopeMisses: { id: SearchResponse["provider"]; label: string }[] = [];
 	// The tool result holds the text; this is the only place a search's tokens reach session totals.
@@ -377,6 +400,16 @@ async function executeSearch(
 			availableProviderCount++;
 			lastProvider = provider;
 
+			// An image request only runs on a provider that advertises image
+			// search: skipping is silent in the auto chain, loud when the caller
+			// pinned the provider itself.
+			if (imageSearch && !provider.supportsImageSearch) {
+				const message = `${provider.label} does not support image search.`;
+				if (candidate.explicit) throw new SearchProviderError(provider.id, message, 400);
+				failures.push({ provider: candidateMeta, error: new Error(message) });
+				continue;
+			}
+
 			const sentAt = Date.now();
 			const searchParams: SearchParams = {
 				query: params.query,
@@ -387,6 +420,7 @@ async function executeSearch(
 				maxOutputTokens: params.max_tokens,
 				numSearchResults: params.num_search_results,
 				temperature: params.temperature,
+				imageSearch,
 				signal,
 				timeoutMs,
 				authStorage,

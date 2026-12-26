@@ -39,11 +39,20 @@ interface DeepSeekSearchResult {
 	snippet?: unknown;
 	summary?: unknown;
 	date?: unknown;
+	image?: {
+		originurl?: unknown;
+		image_alt?: unknown;
+		url?: unknown;
+		thumbnail_url?: unknown;
+	};
 }
 
 interface DeepSeekSearchResponse {
 	results?: DeepSeekSearchResult[];
 }
+
+/** Request cap from the Search API docs: 48 MiB body, 32 MiB per image. */
+const MAX_IMAGE_BASE64_CHARS = Math.ceil((32 * 1024 * 1024 * 4) / 3);
 
 /**
  * Rebuild the query in DeepSeek's operator set: quoted phrases, `-term`,
@@ -81,6 +90,13 @@ async function callDeepSeekSearch(
 	params: SearchParamsWithFetch,
 ): Promise<DeepSeekSearchResponse> {
 	const fetchImpl = params.fetch ?? fetch;
+	const body: Record<string, unknown> = { query, count };
+	const imageSearch = params.imageSearch;
+	if (imageSearch) {
+		// `type` defaults to text on the API; only image requests send it.
+		body.type = imageSearch.type;
+		if (imageSearch.image) body.image = imageSearch.image;
+	}
 	const response = await fetchImpl(DEEPSEEK_SEARCH_URL, {
 		method: "POST",
 		headers: {
@@ -88,7 +104,7 @@ async function callDeepSeekSearch(
 			"Content-Type": "application/json",
 			Authorization: `Bearer ${apiKey}`,
 		},
-		body: JSON.stringify({ query, count }),
+		body: JSON.stringify(body),
 		signal: withHardTimeout(params.signal, params.timeoutMs),
 	});
 
@@ -116,8 +132,37 @@ export async function searchDeepSeek(params: SearchParamsWithFetch): Promise<Sea
 	const count = Math.floor(
 		clampNumResults(params.numSearchResults ?? params.limit, DEFAULT_NUM_RESULTS, MAX_NUM_RESULTS),
 	);
+	const imageSearch = params.imageSearch;
+	if (imageSearch) {
+		const image = imageSearch.image;
+		if (imageSearch.type === "text_to_image" && image !== undefined) {
+			throw new SearchProviderError(
+				"deepseek",
+				"DeepSeek text-to-image search does not accept an input image; use image_to_image or omit the image.",
+				400,
+			);
+		}
+		if (imageSearch.type === "image_to_image" && image === undefined) {
+			throw new SearchProviderError(
+				"deepseek",
+				"DeepSeek image-to-image search requires an image URL or base64 payload.",
+				400,
+			);
+		}
+		if (image?.url !== undefined && normalizeHttpUrl(image.url) === undefined) {
+			throw new SearchProviderError("deepseek", "DeepSeek image search requires an http(s) image URL.", 400);
+		}
+		if (image?.base64 !== undefined && image.base64.length > MAX_IMAGE_BASE64_CHARS) {
+			throw new SearchProviderError("deepseek", "DeepSeek image payload exceeds the 32 MiB image limit.", 400);
+		}
+	}
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const query = buildDeepSeekQuery(parsed, params.recency);
+	// Image-to-image allows an empty query; text searches still need one.
+	const queryRequired = imageSearch?.type !== "image_to_image";
+	if (queryRequired && query.length === 0) {
+		throw new SearchProviderError("deepseek", "DeepSeek search requires a non-empty query.", 400);
+	}
 	if ([...query].length > MAX_QUERY_CHARACTERS) {
 		throw new SearchProviderError(
 			"deepseek",
@@ -136,16 +181,33 @@ export async function searchDeepSeek(params: SearchParamsWithFetch): Promise<Sea
 	const sources: SearchSource[] = [];
 	for (const result of Array.isArray(data.results) ? data.results : []) {
 		if (typeof result !== "object" || result === null) continue;
-		const url = normalizeHttpUrl(result.url);
+		const imageResult = typeof result.image === "object" && result.image !== null ? result.image : undefined;
+		const imageUrl = normalizeHttpUrl(imageResult?.url);
+		const thumbnailUrl = normalizeHttpUrl(imageResult?.thumbnail_url);
+		const originUrl = normalizeHttpUrl(imageResult?.originurl);
+		// An image result may carry no page URL: the image itself is the result.
+		const url = normalizeHttpUrl(result.url) ?? imageUrl;
 		if (!url) continue;
 		const publishedDate = typeof result.date === "string" && result.date ? result.date : undefined;
 		sources.push({
-			title: normalizeSearchText(result.title) ?? url,
+			title: normalizeSearchText(result.title) ?? normalizeSearchText(imageResult?.image_alt) ?? url,
 			url,
 			// `summary` is the long, model-oriented excerpt; `snippet` is the short UI blurb.
 			snippet: normalizeSearchText(result.summary) ?? normalizeSearchText(result.snippet),
 			publishedDate,
 			ageSeconds: dateToAgeSeconds(publishedDate),
+			...(imageResult
+				? {
+						image: {
+							...(imageUrl ? { url: imageUrl } : {}),
+							...(thumbnailUrl ? { thumbnailUrl } : {}),
+							...(normalizeSearchText(imageResult.image_alt)
+								? { alt: normalizeSearchText(imageResult.image_alt) }
+								: {}),
+							...(originUrl ? { originUrl } : {}),
+						},
+					}
+				: {}),
 		});
 	}
 
@@ -160,6 +222,7 @@ export async function searchDeepSeek(params: SearchParamsWithFetch): Promise<Sea
 export class DeepSeekProvider extends SearchProvider {
 	readonly id = "deepseek";
 	readonly label = "DeepSeek";
+	override readonly supportsImageSearch = true;
 
 	isAvailable(authStorage: AuthStorage): boolean {
 		return authStorage.keys.source("deepseek") !== undefined || !!getEnvApiKey("deepseek");
