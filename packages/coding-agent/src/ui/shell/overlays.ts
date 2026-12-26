@@ -7,6 +7,7 @@
  */
 import { type Accessor, createRoot, type JSXNode, structuralEffect, type UiNode, untrack } from "@linxiraos/pi-tui";
 import type { MouseTracking } from "@linxiraos/pi-tui/driver/io";
+import { OVERLAY_CLOSE_ACTION } from "../components/actions";
 import { mountNode, type ViewEntry, ViewList } from "./views";
 
 /** Options of {@link Overlays.open}. */
@@ -91,6 +92,18 @@ export class Overlays {
 				if (held) this.#focus.focus(previous && !previous.disposed ? previous : this.#focus.fallback());
 				options?.onClose?.();
 			},
+		};
+		// One close route for every overlay (ADR-0207 D9): the page's top-right
+		// control, its sheet's `closeAction`, and a host-forwarded dismiss all
+		// name `overlay.close`; the stack closes the handle however the action
+		// reaches the root. A page may still handle it closer to the control.
+		const pageAction = view.node.handlers.onAction;
+		view.node.handlers.onAction = (act, event) => {
+			if (act === OVERLAY_CLOSE_ACTION) {
+				handle.close();
+				return;
+			}
+			pageAction?.(act, event);
 		};
 		const entry: OverlayEntry = { ...view, handle, mouse: options?.mouse };
 		this.#list.push(entry);

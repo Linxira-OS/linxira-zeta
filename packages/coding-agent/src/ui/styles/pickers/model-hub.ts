@@ -10,6 +10,7 @@
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type { UiNode } from "@linxiraos/pi-tui";
 import { defineRolePainter, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { withPickerClose } from "@linxiraos/pi-tui/term/painters/picker";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
@@ -485,7 +486,7 @@ function paintHub(node: UiNode, cx: PaintContext) {
 	return { rows: out, hits };
 }
 
-defineRolePainter("picker", "zeta.model-hub", paintHub);
+defineRolePainter("picker", "zeta.model-hub", (node, cx) => withPickerClose(node, cx, paintHub(node, cx)));
 
 defineRoleWidget("picker", "zeta.model-hub", {
 	mouse(node, mouse, at, _cx, hit) {

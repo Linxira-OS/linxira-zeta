@@ -19,6 +19,7 @@ import type { MCPConnectionHealth, MCPRuntimeCatalogItem } from "../../../extens
 import { snapshotMcpRuntime } from "../../../extensibility/inventory/mcp-runtime";
 import { type Extension, isShadowedExtension } from "../../../extensibility/inventory/types";
 import { shortenPath } from "../../../utils/render-utils";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import "../../styles/panels/extensions";
 import { stableKey } from "../pickers/format";
 import type { ExtensionInspectorModel } from "./extension-inspector-model";
@@ -473,13 +474,15 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 				] satisfies TspPickerAction[];
 			}}
 			focus="list"
+			closeAction={OVERLAY_CLOSE_ACTION}
 			onKey={key => {
 				model.key(key.id, key.text);
 				return true;
 			}}
 			onEvent={event => {
 				if (event.type === "select" || event.type === "activate") model.event(event.type, event.item);
-				else if (event.type === "action") model.event("action", event.value, event.act);
+				else if (event.type === "action")
+					model.event("action", event.value, event.act === OVERLAY_CLOSE_ACTION ? "close" : event.act);
 			}}
 		>
 			{() => {

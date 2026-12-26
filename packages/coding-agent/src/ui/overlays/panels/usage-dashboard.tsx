@@ -22,8 +22,9 @@ import {
 	summarizeUsageResetCredits,
 } from "../../../session/usage-display";
 import "../../styles/panels/usage-dashboard";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { rowsRole } from "../sheet";
-import { ActionButton, segmentedVariant } from "./common";
+import { ActionButton, ActionRow, EscCloseButton, segmentedVariant } from "./common";
 import {
 	type ActivityFigures,
 	absoluteAmount,
@@ -201,6 +202,7 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 					keys={["r"]}
 				/>
 			)}
+			<EscCloseButton act={OVERLAY_CLOSE_ACTION} />
 		</row>
 	);
 }
@@ -939,7 +941,7 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 					onKey={key => model.key(key.id)}
 					onAction={act => {
 						if (act === "refresh") void model.refresh();
-						else if (act === "close") model.close();
+						else if (act === "close" || act === OVERLAY_CLOSE_ACTION) model.close();
 						else if (act === "detail") model.setView("detail");
 						else if (act === "overview") model.setView("overview");
 						else if (act === "back") model.back();
@@ -958,8 +960,7 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 					<col key={view} role="zeta.usage.body" gap="lg">
 						{view === "detail" ? <Details model={model} /> : <Overview model={model} />}
 					</col>
-					<row key="actions" role="zeta.actions" align="center" gap="sm">
-						<spacer grow={1} />
+					<ActionRow nodeKey="actions" variant="split">
 						{view === "overview" ? (
 							<ActionButton
 								id="close"
@@ -970,7 +971,7 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 						) : (
 							<ActionButton id="close" label={M.adCloseItem} />
 						)}
-					</row>
+					</ActionRow>
 				</col>
 			);
 		});

@@ -41,6 +41,7 @@ import {
 	type SubmenuOption,
 } from "../../../config/settings-defs";
 import { sanitizeDisplayLineField, sanitizeDisplaySingleLine } from "../../../extensibility/inventory/display-text";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { M } from "../../../i18n";
 import type { PluginSettingsHost } from "../../../modes/view-model/overlays/plugin-settings";
 import { fuzzyRank } from "../../../utils/fuzzy";
@@ -1096,7 +1097,9 @@ export function SettingsWindow(props: {
 		if (page) {
 			const window =
 				(event.type === "action" &&
-					(event.act === "page" || (event.act === "close" && event.value === undefined))) ||
+					(event.act === "page" ||
+						event.act === OVERLAY_CLOSE_ACTION ||
+						(event.act === "close" && event.value === undefined))) ||
 				event.key === "tabs";
 			if (!window) {
 				page.event(event);
@@ -1116,7 +1119,8 @@ export function SettingsWindow(props: {
 		}
 		switch (event.type) {
 			case "action": {
-				if (event.act === "page" && event.value) showPage(event.value);
+				if (event.act === OVERLAY_CLOSE_ACTION) callbacks.onCancel();
+				else if (event.act === "page" && event.value) showPage(event.value);
 				else if (event.act === "close") {
 					if (event.value === undefined) callbacks.onCancel();
 					else if (editing()?.row === event.value) cancelEditor();
@@ -1519,7 +1523,7 @@ export function SettingsWindow(props: {
 	return (
 		<prefs
 			title={() => M.settingsTitle}
-			closeAction="close"
+			closeAction={OVERLAY_CLOSE_ACTION}
 			pages={pages}
 			page={() => (searching() ? preSearchTab() : tab())}
 			lead={() => {

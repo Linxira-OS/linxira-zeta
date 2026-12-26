@@ -1705,6 +1705,9 @@ export class ExtensionUiController {
 						{
 							focus: root => (node && node !== root ? node : (root.children()[0] ?? root)),
 							mouse: options.mouse,
+							// The sheet's own close (Escape, its top-right control, a host dismiss)
+							// settles the extension's promise through the same path.
+							onClose: () => done(undefined as T),
 						},
 					);
 					options.onHandle?.({

@@ -29,6 +29,7 @@ import type {
 	ViewerOutcome,
 } from "./agent-transcript-viewer-model";
 import { localDateTime } from "../pickers/agent-hub-model";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { applyEdit, EscCloseButton, Hints, type KeyHint } from "./common";
 import { actionKbd } from "../../keys/hints";
 
@@ -259,10 +260,11 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 				{ s: "dim", t: ` ${SEP} ` },
 				{ s: "accent", t: id },
 			]}
+			closeAction={OVERLAY_CLOSE_ACTION}
 			term={() => ({ model, rev: model.rev() })}
 			onKey={key => model.key(key.id, key.text)}
 			onAction={act => {
-				if (act === "close") model.escape();
+				if (act === "close" || act === OVERLAY_CLOSE_ACTION) model.escape();
 				else if (act === "back") model.back();
 				else if (act === "expand") model.toggleExpanded();
 				else if (act === "send") model.submit();
@@ -289,7 +291,7 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 						) : (
 							<spacer grow={1} />
 						)}
-						<EscCloseButton />
+						<EscCloseButton act={OVERLAY_CLOSE_ACTION} />
 					</row>
 				);
 			})}

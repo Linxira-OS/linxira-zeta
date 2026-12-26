@@ -582,6 +582,33 @@ export function paintPickerSheet(node: UiNode, cx: PaintContext): Block {
 
 const looks = new Map<string, Painter>();
 
+/**
+ * The top-right close of a picker sheet (`closeAction`): its cells replace the
+ * frame's last four columns so the title never runs under it. Hover bands the
+ * glyph, a press inverts it, and the hit sends the page's own cancel action —
+ * the same action its Escape handler runs (ADR-0207 D9).
+ */
+export function withPickerClose(node: UiNode, cx: PaintContext, block: Block): Block {
+	const props = node.props();
+	if (!("closeAction" in props)) return block;
+	const closeAction = props.closeAction;
+	if (typeof closeAction !== "string" || closeAction.length === 0 || cx.width < 8 || block.rows.length === 0)
+		return block;
+	const theme = cx.theme;
+	const mark = theme.symbols.icon("x") || "×";
+	const hovered = cx.hovered(node) !== undefined;
+	const glyph = hovered ? theme.bgFill("selectedBg", theme.fg("accent", mark)) : theme.fg("muted", mark);
+	const cell = ` ${cx.pressed(node) ? theme.style("inverse", glyph) : glyph} `;
+	const room = Math.max(0, cx.width - 4);
+	const rows = [...block.rows];
+	rows[0] = `${padTo(truncate(rows[0]!, room, ""), room)}${cell}${theme.fg("border", theme.symbols.box.topRight)}`;
+	return {
+		...block,
+		rows,
+		hits: [...(block.hits ?? []), { row: 0, col: room, width: 3, height: 1, node, act: closeAction }],
+	};
+}
+
 /** Register a screen look for pickers whose `term.look` is `look`. */
 export function definePickerLook(look: string, painter: Painter): void {
 	looks.set(look, painter);
@@ -590,5 +617,6 @@ export function definePickerLook(look: string, painter: Painter): void {
 definePainter("picker", (node, cx) => {
 	const look = pickerTerm(node).look;
 	const painter = look ? looks.get(look) : undefined;
-	return painter ? painter(node, cx) : paintPickerSheet(node, cx);
+	const block = painter ? painter(node, cx) : paintPickerSheet(node, cx);
+	return withPickerClose(node, cx, block);
 });

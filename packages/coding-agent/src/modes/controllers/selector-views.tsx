@@ -3,6 +3,7 @@
 import type { JSXNode, KeyEvent, PageProps, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { M } from "../../i18n";
+import { OVERLAY_CLOSE_ACTION } from "../../ui/components/actions";
 import "../../ui/styles/apps/screen/look";
 
 /** A page Tern styles as the session it belongs to. */
@@ -22,7 +23,7 @@ export function fullscreenMenuView(
 	page: PageProps = SESSION_PAGE,
 ): JSXNode {
 	return (
-		<overlay key={key} size="full" role="zeta.app.screen" page={page} onKey={onKey}>
+		<overlay key={key} size="full" role="zeta.app.screen" page={page} closeAction={OVERLAY_CLOSE_ACTION} onKey={onKey}>
 			{content}
 		</overlay>
 	);
@@ -39,6 +40,7 @@ export function usageDashboardView(native: boolean, content: JSXNode, onKey: (ke
 			size="lg"
 			modal
 			head={M.ccUsageTitle}
+			closeAction={OVERLAY_CLOSE_ACTION}
 			onKey={onKey}
 		>
 			{content}

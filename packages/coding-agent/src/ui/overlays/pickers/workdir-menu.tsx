@@ -12,7 +12,8 @@ import {
 	type WorkdirMenuData,
 	type WorkdirMenuRow,
 } from "../../../modes/view-model/overlays/workdir-menu";
-import { ActionButton, applyEdit, type LineValue } from "../panels/common";
+import { ActionButton, ActionRow, applyEdit, type LineValue } from "../panels/common";
+import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import { cancelKbd, confirmKbd, formatKeyHint } from "../../keys/hints";
 
 const MAX_VISIBLE_ROWS = 14;
@@ -180,7 +181,7 @@ export function WorkdirMenuOverlay(props: WorkdirMenuOverlayProps): JSXNode {
 		if (act === "copy") model.activate(rows().findIndex(row => row.id === "copy"));
 		else if (act === "reveal") model.activate(rows().findIndex(row => row.id === "reveal"));
 		else if (act === "switch") model.activate(rows().findIndex(row => row.id === "switch"));
-		else if (act === "cancel") model.cancel();
+		else if (act === "cancel" || act === OVERLAY_CLOSE_ACTION) model.cancel();
 	};
 	return (
 		<overlay
@@ -188,7 +189,7 @@ export function WorkdirMenuOverlay(props: WorkdirMenuOverlayProps): JSXNode {
 			head={tuiText("workdirMenuTitle", "Working directory")}
 			anchor="center"
 			size="md"
-			closeAction="cancel"
+			closeAction={OVERLAY_CLOSE_ACTION}
 			onKey={onKey}
 			onPaste={onPaste}
 			onAction={onAction}
@@ -263,7 +264,7 @@ export function WorkdirMenuOverlay(props: WorkdirMenuOverlayProps): JSXNode {
 					wrap="none"
 				/>
 			</row>
-			<row key="actions" role="zeta.actions" align="center" gap="sm">
+			<ActionRow nodeKey="actions" variant="split">
 				<ActionButton
 					id="copy"
 					label={tuiText("workdirCopyAction", "Copy")}
@@ -276,14 +277,13 @@ export function WorkdirMenuOverlay(props: WorkdirMenuOverlayProps): JSXNode {
 					keys={confirmKbd()}
 					tone="accent"
 				/>
-				<spacer grow={1} />
 				<ActionButton
 					id="cancel"
 					label={tuiText("workdirCancelAction", "Cancel")}
 					title={`${tuiText("workdirCancelAction", "Cancel")}  ${formatKeyHint("escape")}`}
 					keys={cancelKbd()}
 				/>
-			</row>
+			</ActionRow>
 		</overlay>
 	);
 }

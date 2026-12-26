@@ -70,10 +70,17 @@ async function waitForClose(ui: Ui): Promise<void> {
 	}
 }
 
-/** The active tab's panel: the top-level main child that is neither the strip nor hidden. */
+/** The active tab's panel: the top-level main child that is neither the header nor hidden. */
 function activePanel(ui: Ui, page: NativeSurface): NativeNode | undefined {
 	const wrapper = page.main[0]!;
-	return wrapper.c.map(id => ui.get(id)).find(node => node.p.role !== "zeta.inspect.tabs" && node.p.hidden !== true);
+	return wrapper.c
+		.map(id => ui.get(id))
+		.find(
+			node =>
+				node.p.role !== "zeta.inspect.tabs" &&
+				node.p.role !== "zeta.inspect.head" &&
+				node.p.hidden !== true,
+		);
 }
 
 describe("Session history page in Tern", () => {
