@@ -21,7 +21,7 @@ import (
 func (rc *renderContext) textView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text")
-	base := styleFor(n, baseTextStyle)
+	base := rc.styleFor(n, baseTextStyle)
 
 	switch asString(props["wrap"]) {
 	case "none":
@@ -76,6 +76,10 @@ func normalizeSpans(v any) []textSpan {
 func (rc *renderContext) markdownOptions(n *Node) *markdown.Options {
 	opts := &markdown.Options{
 		Extensions: parser.Default | parser.ExtDollarMath,
+		// Relative image paths resolve against the pane's working directory,
+		// as the TUI's own markdown view does. Without LoadImage markdown
+		// images never load and only their alt text shows.
+		LoadImage: rc.loadImage,
 		// MyGo beta.15 OnLink reports whether the app handled the click:
 		// in-page anchors stay with the view's built-in scrolling and
 		// unsupported schemes stay ignored.
@@ -99,6 +103,50 @@ func (rc *renderContext) markdownOptions(n *Node) *markdown.Options {
 		opts.PreserveLineBreaks = true
 	}
 	return opts
+}
+
+// loadImage loads a markdown/el image relative to the surface's base
+// directory, caching the decoded source on the renderer's local store so a
+// document revision stream does not re-read the same file. The markdown view
+// calls it from its own goroutine.
+func (rc *renderContext) loadImage(url string) (ui.ImageSource, error) {
+	if url == "" {
+		return nil, nil
+	}
+	key := rc.opts.BaseDir + "\x00" + url
+	if rc.loc != nil {
+		if cached, ok := rc.loc.images.Load(key); ok {
+			return cached.(ui.ImageSource), nil
+		}
+	}
+	src, err := markdown.FileImages(rc.opts.BaseDir)(url)
+	if err != nil || src == nil {
+		return src, err
+	}
+	if rc.loc != nil {
+		rc.loc.images.Store(key, src)
+	}
+	return src, nil
+}
+
+// elImageSource resolves an `el` image's `src`: a blob content address, the
+// builtin mark, or a file relative to the base directory.
+func (rc *renderContext) elImageSource(raw string) ui.ImageSource {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if raw == "zeta" {
+		return zetaMark
+	}
+	id := strings.TrimPrefix(raw, "blob:")
+	if src, ok := rc.blobImage(id); ok {
+		return src
+	}
+	if src, err := rc.loadImage(raw); err == nil {
+		return src
+	}
+	return nil
 }
 
 func (rc *renderContext) mermaidBlock(b *markdown.CodeBlockView) {
@@ -143,7 +191,7 @@ func (rc *renderContext) mdView(n *Node) {
 	} else {
 		viewEl = markdown.View(text, opts).Element
 	}
-	viewEl = viewEl.Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
+	viewEl = viewEl.Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
 	viewEl = rc.applyNodeMeta(n, viewEl, firstString(props["aria"], props["title"]), true)
 	_ = viewEl
 }
@@ -173,7 +221,7 @@ func (rc *renderContext) docView(n *Node) {
 		}
 		rc.emit(Event{Ev: "editing", ID: n.ID, On: new(false), Fields: map[string]any{"id": n.ID, "on": false}})
 	}
-	root := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM))))
+	root := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM))))
 	root = rc.applyNodeMeta(n, root, firstString(props["title"], "document"), true)
 	root.Children(func() {
 		ui.Show(editing, func() {
@@ -259,7 +307,7 @@ func (rc *renderContext) mathView(n *Node) {
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 0, 0, 3), s.BorderColor(s.Palette.Accent),
 	)
-	el := ui.Column().Style(styleFor(n, style))
+	el := ui.Column().Style(rc.styleFor(n, style))
 	el = rc.applyNodeMeta(n, el, firstString(text, props["aria"], "math"), true)
 	el.Children(func() {
 		ui.Text("TeX").Style(smallMutedStyle)
@@ -435,7 +483,7 @@ func (rc *renderContext) codeView(n *Node) {
 	clipped := previewLines >= 0 && previewLines < lineCount
 	expanded := rc.loc.Bool("code-expanded:"+n.ID, false)
 
-	codeEl := ui.Column().Style(styleFor(n, s.Of(
+	codeEl := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
 	)))
@@ -592,7 +640,7 @@ func (rc *renderContext) diffView(n *Node) {
 			rows = append(rows, diffRow{kind: rowKind(line), text: line})
 		}
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
 	)))
@@ -626,14 +674,14 @@ func (rc *renderContext) ansiView(n *Node) {
 	props := n.Props
 	text := asString(props["text"])
 	spans := ansiSpans(text)
-	box := ui.Column().Style(styleFor(n, s.Of(
+	box := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
 		s.Overflow(s.ScrollBoth),
 	)))
-	if h, ok := extentValue(props["height"]); ok {
+	if h, ok := rc.extentValue(props["height"]); ok {
 		box = box.Style(s.MaxHeight(h))
-	} else if h, ok := extentValue(props["maxHeight"]); ok {
+	} else if h, ok := rc.extentValue(props["maxHeight"]); ok {
 		box = box.Style(s.MaxHeight(h))
 	} else if asBoolOr(props["follow"], false) {
 		box = box.Style(s.MaxHeight(320))
@@ -655,7 +703,7 @@ func (rc *renderContext) rowsView(n *Node) {
 		lines = strings.Split(asString(props["text"]), "\n")
 	}
 	spans := ansiSpans(strings.Join(lines, "\n"))
-	box := ui.Column().Style(styleFor(n, s.Of(
+	box := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
 		s.Overflow(s.ScrollBoth),
@@ -673,13 +721,13 @@ func (rc *renderContext) kvView(n *Node, depth int) {
 	items := asArray(props["items"])
 	inline := asString(props["layout"]) == "inline"
 	if len(items) == 0 {
-		ui.Column().Style(styleFor(n, s.Gap(spaceXS))).Children(func() {
+		ui.Column().Style(rc.styleFor(n, s.Gap(spaceXS))).Children(func() {
 			rc.children(n, depth)
 		})
 		return
 	}
 	if inline {
-		row := ui.Row().Style(styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Wrap(true))))
+		row := ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Wrap(true))))
 		row = rc.applyNodeMeta(n, row, firstString(props["aria"], props["title"], "details"), true)
 		row.Children(func() {
 			for _, raw := range items {
@@ -695,7 +743,7 @@ func (rc *renderContext) kvView(n *Node, depth int) {
 		})
 		return
 	}
-	col := ui.Column().Style(styleFor(n, s.Of(
+	col := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM, spaceMD), s.Radius(radiusMD), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -728,7 +776,7 @@ func (rc *renderContext) jsonView(n *Node) {
 	if open < 0 {
 		open = 0
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
 	)))
@@ -798,7 +846,7 @@ func (rc *renderContext) traceView(n *Node, depth int) {
 	props := n.Props
 	title := firstString(props["title"], props["summary"])
 	status := asString(props["status"])
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM, spaceMD), s.Radius(radiusMD), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -855,7 +903,7 @@ func (rc *renderContext) stacktraceView(n *Node) {
 	} else if errType == "" {
 		head = errMsg
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Padding(spaceSM, spaceMD),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)))
@@ -947,7 +995,7 @@ func (rc *renderContext) attachmentView(n *Node) {
 			target = safeHref(u)
 		}
 	}
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusMD),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -972,7 +1020,7 @@ func (rc *renderContext) segView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text", "label")
 	icon := asString(props["icon"])
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
 		s.Padding(1, 6), s.Radius(radiusSM), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(fontSM),
@@ -993,7 +1041,7 @@ func (rc *renderContext) badgeView(n *Node) {
 		text = "badge"
 	}
 	tone := toneOf(props["tone"])
-	el := ui.Row().Style(styleFor(n, badgeStyle(tone)))
+	el := ui.Row().Style(rc.styleFor(n, badgeStyle(tone)))
 	el = rc.applyNodeMeta(n, el, plainText(text), true)
 	el.Children(func() {
 		rc.richText(text, s.Of(s.FontSize(fontXS), s.TextColor(toneText(tone))))
@@ -1086,6 +1134,10 @@ var iconGlyphs = map[string]string{
 	"web":               "◱",
 	"close":             "×",
 	"more":              "…",
+	"retry":             "↻",
+	"rewind":            "↶",
+	"fork":              "⑂",
+	"branch":            "⑂",
 }
 
 func iconGlyphFor(name string) string {
@@ -1156,7 +1208,7 @@ func (rc *renderContext) iconView(n *Node) {
 	name := asString(props["name"])
 	label := firstString(props["aria"], props["title"], name)
 	if svg := widgets.NamedIcon(name); svg != nil {
-		el := ui.Icon(svg).Style(styleFor(n, s.Of(iconStyle, s.Width(iconSize), s.Height(iconSize))))
+		el := ui.Icon(svg).Style(rc.styleFor(n, s.Of(iconStyle, s.Width(iconSize), s.Height(iconSize))))
 		if label != "" {
 			el = el.Label(label)
 		}
@@ -1168,7 +1220,7 @@ func (rc *renderContext) iconView(n *Node) {
 	if glyph == "" {
 		glyph = label
 	}
-	el := ui.Text(glyph).Style(styleFor(n, iconStyle))
+	el := ui.Text(glyph).Style(rc.styleFor(n, iconStyle))
 	if label != "" {
 		el = el.Label(label)
 	}
@@ -1192,7 +1244,7 @@ func (rc *renderContext) shellView(n *Node) {
 	if message == nil {
 		message = textProp(props, "message")
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM), s.Radius(radiusMD), s.Background(codeBg),
 		s.BorderWidth(1), s.BorderColor(codeBorder),

@@ -992,6 +992,11 @@ func (a *App) newTerminalTransport(block *wavesrv.Block, dark bool) (*tsp.Host, 
 			vt, _ := host.Accept(raw)
 			return vt
 		},
+		OnCellSize: func(cols, rows, cellW, cellH int) {
+			// A font change keeps the grid but changes the cells; report it
+			// even when OnResize does not fire.
+			host.Resize(cols, tsp.CellSize{W: float64(cellW), H: float64(cellH)})
+		},
 		OnCwd: func(cwd string) {
 			local := localConn
 			if snap := a.currentSnapshot(); snap != nil {
@@ -1073,7 +1078,15 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 				return // a replaced terminal's view still reports its last grid
 			}
 			a.rememberTermSize(block.OID, cols, rows)
-			host.Resize(cols)
+			// Forward the view's real cell size: TSP resolves `ch`
+			// extents and figure rasters through it, and the guest
+			// gets it in hello/resize. Before this the surface assumed
+			// 8×16 even when the font made cells 9×18.
+			var cell []tsp.CellSize
+			if w, h := conn.CellSize(); w > 0 && h > 0 {
+				cell = append(cell, tsp.CellSize{W: float64(w), H: float64(h)})
+			}
+			host.Resize(cols, cell...)
 		},
 	})
 	if err != nil {

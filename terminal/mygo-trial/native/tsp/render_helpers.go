@@ -342,7 +342,7 @@ func spanAttr(tokenList string) s.Attr {
 
 // withCommonStyle adds the wire's common layout props (grow, shrink, basis,
 // min, max) over base.
-func withCommonStyle(props map[string]any, base s.Attr) s.Attr {
+func (rc *renderContext) withCommonStyle(props map[string]any, base s.Attr) s.Attr {
 	attrs := []s.Attr{}
 	if base != (s.Attr{}) {
 		attrs = append(attrs, base)
@@ -355,33 +355,33 @@ func withCommonStyle(props map[string]any, base s.Attr) s.Attr {
 	}
 	switch b := props["basis"].(type) {
 	case float64:
-		attrs = append(attrs, basisAttr(b))
+		attrs = append(attrs, rc.basisAttr(b))
 	case float32:
-		attrs = append(attrs, basisAttr(float64(b)))
+		attrs = append(attrs, rc.basisAttr(float64(b)))
 	case int:
-		attrs = append(attrs, basisAttr(float64(b)))
+		attrs = append(attrs, rc.basisAttr(float64(b)))
 	case string:
 		if b == "auto" || b == "content" {
 			attrs = append(attrs, s.Basis(s.Auto))
 		} else if b != "" {
-			if l, ok := parseExtent(b); ok {
+			if l, ok := rc.parseExtent(b); ok {
 				attrs = append(attrs, s.Basis(l))
 			}
 		}
 	}
 	if min := asRecord(props["min"]); min != nil {
-		if l, ok := extentValue(min["w"]); ok {
+		if l, ok := rc.extentValue(min["w"]); ok {
 			attrs = append(attrs, s.MinWidth(l))
 		}
-		if l, ok := extentValue(min["h"]); ok {
+		if l, ok := rc.extentValue(min["h"]); ok {
 			attrs = append(attrs, s.MinHeight(l))
 		}
 	}
 	if max := asRecord(props["max"]); max != nil {
-		if l, ok := extentValue(max["w"]); ok {
+		if l, ok := rc.extentValue(max["w"]); ok {
 			attrs = append(attrs, s.MaxWidth(l))
 		}
-		if l, ok := extentValue(max["h"]); ok {
+		if l, ok := rc.extentValue(max["h"]); ok {
 			attrs = append(attrs, s.MaxHeight(l))
 		}
 	}
@@ -391,25 +391,42 @@ func withCommonStyle(props map[string]any, base s.Attr) s.Attr {
 	return s.Of(attrs...)
 }
 
-func basisAttr(amount float64) s.Attr {
+// basisAttr resolves a numeric basis. Outside the side rail a value at or
+// below 1 is a fraction of the available extent; a value above 1 is a count
+// of terminal cells, as the TS renderer reads it. Inside the side rail every
+// numeric basis counts cells, so the one-cell divider stays one column wide.
+func (rc *renderContext) basisAttr(amount float64) s.Attr {
 	amount = math.Max(0, amount)
-	if amount > 1 {
-		return s.Of(s.Width(float32(amount*8)), s.NoShrink(true), s.MaxWidth(s.Percent(100)))
+	if amount > 1 || rc.sideCells {
+		return s.Of(s.Width(rc.cells(amount)), s.NoShrink(true), s.MaxWidth(s.Percent(100)))
 	}
 	return s.Basis(s.Percent(float32(amount * 100)))
 }
 
-func extentValue(v any) (s.Length, bool) {
+// cells converts a count of terminal cells to DIPs at the renderer's cell
+// size.
+func (rc *renderContext) cells(count float64) float32 {
+	return float32(math.Max(0, count)) * rc.cellW
+}
+
+func (rc *renderContext) extentValue(v any) (s.Length, bool) {
 	if f, ok := asNumber(v); ok {
 		return s.Percent(float32(math.Max(0, f) * 100)), true
 	}
 	if str, ok := v.(string); ok {
-		return parseExtent(str)
+		return rc.parseExtent(str)
 	}
 	return 0, false
 }
 
-func parseExtent(str string) (s.Length, bool) {
+func (rc *renderContext) parseExtent(str string) (s.Length, bool) {
+	return parseExtentWithCell(str, rc.cellW)
+}
+
+// parseExtentWithCell parses a wire extent string. `ch` resolves at the real
+// terminal cell width, `lines` at the theme's body line height, and the
+// remaining CSS-like units at the theme font size.
+func parseExtentWithCell(str string, cellW float32) (s.Length, bool) {
 	str = strings.TrimSpace(str)
 	if str == "" {
 		return 0, false
@@ -420,7 +437,7 @@ func parseExtent(str string) (s.Length, bool) {
 		}
 	} else if strings.HasSuffix(str, "ch") {
 		if f, err := strconv.ParseFloat(strings.TrimSuffix(str, "ch"), 64); err == nil {
-			return s.Px(float32(math.Max(0, f) * 8)), true
+			return s.Px(float32(math.Max(0, f)) * maxCellWidth(cellW)), true
 		}
 	} else if strings.HasSuffix(str, "px") {
 		if f, err := strconv.ParseFloat(strings.TrimSuffix(str, "px"), 64); err == nil {
@@ -440,6 +457,14 @@ func parseExtent(str string) (s.Length, bool) {
 		}
 	}
 	return 0, false
+}
+
+// maxCellWidth keeps a zero or negative cell from collapsing `ch` extents.
+func maxCellWidth(cellW float32) float32 {
+	if cellW > 0 {
+		return cellW
+	}
+	return 8
 }
 
 func gapValue(v any, def float32) float32 {

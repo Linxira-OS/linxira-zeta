@@ -1146,7 +1146,13 @@ func TestSendEventConPTYAstralAndC1Escaping(t *testing.T) {
 
 func TestResizeCellSize(t *testing.T) {
 	host, sent, _ := testHost(t, nil)
+	if got := host.Snapshot().Cell; got != (CellSize{W: 8, H: 16}) {
+		t.Fatalf("default snapshot cell = %+v", got)
+	}
 	host.Resize(120, CellSize{W: 9, H: 18})
+	if got := host.Snapshot().Cell; got != (CellSize{W: 9, H: 18}) {
+		t.Fatalf("snapshot cell = %+v, want 9x18", got)
+	}
 	hello(host)
 	if !containsObject(sentObjects(t, *sent), map[string]any{"r": "hello", "cols": 120, "cell": map[string]any{"w": 9, "h": 18}}) {
 		t.Fatalf("hello cell = %#v", sentObjects(t, *sent))
@@ -1160,6 +1166,9 @@ func TestResizeCellSize(t *testing.T) {
 	objects := sentObjects(t, *sent)
 	if len(objects) != 1 || !objectMatches(objects[0], map[string]any{"ev": "resize", "cols": 120, "cell": map[string]any{"w": 10, "h": 20}}) {
 		t.Fatalf("cell change resize = %#v", objects)
+	}
+	if got := host.Snapshot().Cell; got != (CellSize{W: 10, H: 20}) {
+		t.Fatalf("snapshot cell after resize = %+v, want 10x20", got)
 	}
 }
 

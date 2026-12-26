@@ -395,6 +395,15 @@ func isValidCell(cell CellSize) bool {
 		!math.IsInf(cell.W, 0) && !math.IsInf(cell.H, 0)
 }
 
+// cellValue returns the cell size advertised to the guest. The 8×16 default
+// matches the value hello reported before the shell forwarded real metrics.
+func (h *Host) cellValue() CellSize {
+	if h.cell != nil && isValidCell(*h.cell) {
+		return *h.cell
+	}
+	return CellSize{W: 8, H: 16}
+}
+
 // SetTheme reports the terminal's light/dark appearance.
 func (h *Host) SetTheme(dark bool) {
 	h.mu.Lock()
@@ -728,6 +737,7 @@ func (h *Host) buildSnapshotLocked() HostSnapshot {
 		Detached:        detached,
 		Surfaces:        surfaces,
 		Cols:            h.cols,
+		Cell:            h.cellValue(),
 		Dark:            h.dark,
 		ReduceMotion:    h.reduceMotion,
 		Visible:         h.visible,
@@ -832,10 +842,7 @@ func (h *Host) onQueryLocked(body string) []emitRecord {
 				}
 			}
 		}
-		cell := CellSize{W: 8, H: 16}
-		if h.cell != nil {
-			cell = *h.cell
-		}
+		cell := h.cellValue()
 		reply := helloReply{
 			R:            "hello",
 			V:            sdk.ProtocolVersion,

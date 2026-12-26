@@ -429,22 +429,29 @@ func TestTSPHostRendererPreservesDisclosureAcrossFrames(t *testing.T) {
 	if err := tt.Click("Details"); err != nil {
 		t.Fatalf("expand card: %v", err)
 	}
-	tt.Frame()
-	if !tt.HasText("Disclosure body") {
-		t.Fatalf("card did not expand: %v", tt.Texts())
-	}
-
+	// The card carries `collapsed`, so the guest owns it: the click only
+	// asks for the toggle, and the answer arrives as a fresh prop value.
 	acceptTSPFrame(t, host, "page", 2,
+		[]any{"set", "card", map[string]any{"collapsed": false}},
 		[]any{"add", "next", "page", nil, map[string]any{
 			"id": "next", "k": "text", "p": map[string]any{"text": "Second frame"},
 		}},
 	)
 	tt.Frame()
 	if !tt.HasText("Disclosure body") {
-		t.Fatalf("streamed frame reset disclosure state: %v", tt.Texts())
+		t.Fatalf("controlled card did not expand after the guest echoed collapsed=false: %v", tt.Texts())
 	}
 	if !tt.HasText("Second frame") {
 		t.Fatalf("streamed frame content missing: %v", tt.Texts())
+	}
+	// The reverse is the defect the fix targets: a later frame that folds
+	// the card must take effect after the first paint.
+	acceptTSPFrame(t, host, "page", 3,
+		[]any{"set", "card", map[string]any{"collapsed": true}},
+	)
+	tt.Frame()
+	if tt.HasText("Disclosure body") {
+		t.Fatalf("controlled card ignored a later collapsed=true: %v", tt.Texts())
 	}
 }
 
@@ -509,6 +516,9 @@ func TestTSPPageRendererStateIndependentFromTerminal(t *testing.T) {
 	if err := tt.Click("Page details"); err != nil {
 		t.Fatalf("expand page card: %v", err)
 	}
+	acceptTSPFrame(t, host, "page", 2,
+		[]any{"set", "card", map[string]any{"collapsed": false}},
+	)
 	tt.Frame()
 	if !tt.HasText("Page secret") || tt.HasText("Terminal secret") {
 		t.Fatalf("page disclosure not independent: %v", tt.Texts())
@@ -517,6 +527,9 @@ func TestTSPPageRendererStateIndependentFromTerminal(t *testing.T) {
 	if err := tt.Click("Terminal details"); err != nil {
 		t.Fatalf("expand terminal card: %v", err)
 	}
+	acceptTSPFrame(t, host, "term-page", 2,
+		[]any{"set", "card", map[string]any{"collapsed": false}},
+	)
 	tt.Frame()
 	if !tt.HasText("Page secret") || !tt.HasText("Terminal secret") {
 		t.Fatalf("both disclosures should be open: %v", tt.Texts())
@@ -525,6 +538,9 @@ func TestTSPPageRendererStateIndependentFromTerminal(t *testing.T) {
 	if err := tt.Click("Page details"); err != nil {
 		t.Fatalf("collapse page card: %v", err)
 	}
+	acceptTSPFrame(t, host, "page", 3,
+		[]any{"set", "card", map[string]any{"collapsed": true}},
+	)
 	tt.Frame()
 	if tt.HasText("Page secret") || !tt.HasText("Terminal secret") {
 		t.Fatalf("collapsing page card affected terminal card: %v", tt.Texts())

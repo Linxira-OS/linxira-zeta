@@ -39,6 +39,12 @@ func TestSharedIconsParseAndCoverTSPNames(t *testing.T) {
 			t.Errorf("NamedIcon(%q) not from shared set: %p", name, got)
 		}
 	}
+	for _, name := range []string{"retry", "rewind", "fork", "branch"} {
+		got := NamedIcon(name)
+		if got == nil || !slices.Contains(icons, got) {
+			t.Errorf("NamedIcon(%q) not from shared set: %p", name, got)
+		}
+	}
 	if NamedIcon("not-a-shared-icon") != nil {
 		t.Fatal("unknown icon name must return nil")
 	}

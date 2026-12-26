@@ -73,6 +73,7 @@ type iconSet struct {
 	List         *ui.SVG
 	Keyboard     *ui.SVG
 	Commit       *ui.SVG
+	Fork         *ui.SVG
 	CornerDown   *ui.SVG
 	Sidebar      *ui.SVG
 	Minimize     *ui.SVG
@@ -135,6 +136,7 @@ var Icons = iconSet{
 	List:         icon(`<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>`),
 	Keyboard:     icon(`<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M7 16h10"/>`),
 	Commit:       icon(`<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>`),
+	Fork:         icon(`<circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="M6 7v3a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7"/><path d="M12 14v3"/>`),
 	CornerDown:   icon(`<path d="M6 5v8a4 4 0 0 0 4 4h8"/><path d="M15 14l3 3-3 3"/>`),
 	Sidebar:      icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`),
 	Minimize:     icon(`<path d="M5 12h14"/>`),
@@ -181,6 +183,12 @@ func NamedIcon(name string) *ui.SVG {
 		return Icons.ChevronLeft
 	case "chevron-right", "chev-r":
 		return Icons.ChevronRight
+	case "retry", "reload", "refresh":
+		return Icons.Reload
+	case "rewind":
+		return Icons.History
+	case "fork", "branch":
+		return Icons.Fork
 	case "cpu":
 		return Icons.CPU
 	case "users":
@@ -250,12 +258,13 @@ func allIcons() []*ui.SVG {
 		icons.Close, icons.Plus, icons.Minus, icons.Check,
 		icons.ChevronLeft, icons.ChevronRight, icons.ChevronUp, icons.ChevronDown,
 		icons.ArrowLeft, icons.ArrowRight, icons.ArrowUp, icons.ArrowDown,
-		icons.Reload, icons.Stop, icons.Terminal, icons.Globe, icons.Workspace,
-		icons.Folder, icons.FolderOpen, icons.File, icons.Settings, icons.Eye,
+		icons.Reload, icons.History, icons.Stop, icons.Terminal, icons.Globe, icons.Workspace,
+		icons.Folder, icons.FolderOpen, icons.File, icons.Settings, icons.Eye, icons.Clear,
+		icons.Expand, icons.Move,
 		icons.Warning, icons.Info, icons.Error, icons.Clock, icons.Play, icons.Pause,
 		icons.Send, icons.Search, icons.Copy, icons.Link, icons.Lock, icons.Image,
 		icons.Sparkle, icons.More, icons.CPU, icons.Users, icons.List, icons.Keyboard,
-		icons.Commit, icons.CornerDown, icons.Sidebar,
+		icons.Commit, icons.Fork, icons.CornerDown, icons.Sidebar,
 		icons.Bell, icons.Command, icons.Database,
 		icons.Minimize, icons.Maximize, icons.Restore,
 		icons.SplitLeft, icons.SplitUp, icons.SplitRight, icons.SplitDown,

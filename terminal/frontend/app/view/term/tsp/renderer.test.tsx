@@ -129,6 +129,23 @@ describe("TspSurface turn footer", () => {
 		expect(markup).toContain('aria-label="Copy answer"');
 	});
 
+	it("draws the retry, rewind and fork turn actions as glyphs", () => {
+		const markup = render([
+			node("row", "row", { gap: "xs" }, [
+				node("retry", "icon", { name: "retry", aria: "Retry" }),
+				node("rewind", "icon", { name: "rewind", aria: "Rewind" }),
+				node("fork", "icon", { name: "branch", aria: "Fork" }),
+				node("fork2", "icon", { name: "fork" }),
+			]),
+		]);
+		expect(markup).toContain('data-icon="retry"');
+		expect(markup).toContain('data-icon="rewind"');
+		expect(markup).toContain('data-icon="branch"');
+		expect(markup).toContain("↻");
+		expect(markup).toContain("↶");
+		expect(markup).toContain("⑂");
+	});
+
 	it("renders a quiet footer (Copy only) when both metric settings are off", () => {
 		const markup = render([
 			node("footer", "row", { role: "zeta.turn.usage", gap: "xs", align: "center", title: "This turn: 6,060 tokens (6,000 in · 60 out) · 3 steps" }, [

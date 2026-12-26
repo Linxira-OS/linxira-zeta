@@ -280,9 +280,88 @@ func TestSideRailResolvesItsCellWidth(t *testing.T) {
 	if !ok {
 		t.Fatalf("rail text missing: %v", tt.Texts())
 	}
-	// The surface pads 8px and the rail has a 1px border: 900 - 8 - 36*8 + 1 = 605.
+	// The surface pads 8px, the rail is 36 cells plus its 1px edge border,
+	// and the content starts one border pixel in: 900 - 8 - (288+1) + 1 = 604.
 	// The old 280px default started the rail at 613 and clipped its last column.
 	if rail.X < 600 || rail.X >= 610 {
-		t.Fatalf("rail starts at %v, want the 36-cell position 605", rail.X)
+		t.Fatalf("rail starts at %v, want the 36-cell position 604", rail.X)
+	}
+	// A real 9×18 cell resolves the same request to 324px, proving the rail
+	// no longer assumes the old 8px cell: 900 - 8 - (324+1) + 1 = 568.
+	wide := renderTester(t, doc, RenderOptions{Cell: CellSize{W: 9, H: 18}}, 900, 200)
+	defer wide.Close()
+	rail9, ok := wide.Find("RAIL-36")
+	if !ok {
+		t.Fatalf("9x18 rail text missing: %v", wide.Texts())
+	}
+	if rail9.X < 565 || rail9.X >= 571 {
+		t.Fatalf("rail starts at %v with a 9px cell, want 568", rail9.X)
+	}
+}
+
+// TestSideRailClampsToThePane covers the missing max-width clamp: a wide
+// rail request on a narrow pane leaves the transcript room and the rail's
+// text stays inside the window instead of being clipped.
+func TestSideRailClampsToThePane(t *testing.T) {
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("main", "col", nil, tnode("main-text", "text", map[string]any{"text": "transcript"})),
+		tnode("side", "col", nil,
+			tnode("rail", "col", map[string]any{"role": "zeta.sidebar.rail", "basis": 36},
+				tnode("rail-text", "text", map[string]any{"text": "RAIL-36"}),
+			),
+		),
+	))
+	tt := renderTester(t, doc, RenderOptions{}, 400, 200)
+	defer tt.Close()
+	rail, ok := tt.Find("RAIL-36")
+	if !ok {
+		t.Fatalf("rail text missing: %v", tt.Texts())
+	}
+	if rail.X < 200 {
+		t.Fatalf("rail starts at %v on a 400px pane, the 42%% clamp did not apply", rail.X)
+	}
+	if rail.X+rail.W > 400 {
+		t.Fatalf("rail text ends at %v, clipped by the pane", rail.X+rail.W)
+	}
+}
+
+// TestSidebarDividerUsesOneCell covers the hosted rail's one-cell divider:
+// with `basis: 1` inside the side region it must take a single cell, not a
+// full-width basis that pushes the body out of the rail.
+func TestSidebarDividerUsesOneCell(t *testing.T) {
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("main", "col", nil, tnode("main-text", "text", map[string]any{"text": "transcript"})),
+		tnode("side", "col", nil,
+			tnode("rail", "row", map[string]any{"role": "zeta.sidebar.rail", "basis": 36},
+				tnode("divider", "col", map[string]any{"role": "zeta.sidebar.divider", "basis": 1}),
+				tnode("body", "col", map[string]any{"grow": 1},
+					tnode("rail-text", "text", map[string]any{"text": "RAIL-36"}),
+				),
+			),
+		),
+	))
+	tt := renderTester(t, doc, RenderOptions{Cell: CellSize{W: 9, H: 18}}, 900, 200)
+	defer tt.Close()
+	rail, ok := tt.Find("RAIL-36")
+	if !ok {
+		t.Fatalf("rail text missing: %v", tt.Texts())
+	}
+	// Region content starts at 568; the divider takes one 9px cell, so the
+	// body text starts at 577.
+	if rail.X < 575 || rail.X >= 581 {
+		t.Fatalf("rail body starts at %v, want 577 after a one-cell divider", rail.X)
+	}
+	// The divider paints a border-coloured column over its whole height
+	// instead of staying transparent.
+	img := tt.Image()
+	x := int(rail.X) - 4
+	y0 := int(rail.Y) + 1
+	y1 := int(rail.Y+rail.H) - 2
+	divider := img.RGBAAt(x, y0)
+	if bottom := img.RGBAAt(x, y1); bottom != divider {
+		t.Fatalf("divider column is not uniform: %v vs %v", divider, bottom)
+	}
+	if body := img.RGBAAt(int(rail.X+rail.W)+20, y0); body == divider {
+		t.Fatalf("divider column is indistinguishable from the rail body: %v", divider)
 	}
 }

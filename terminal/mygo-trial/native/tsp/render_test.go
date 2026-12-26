@@ -7,12 +7,17 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
 )
 
 func tnode(id, kind string, props map[string]any, children ...*Node) *Node {
@@ -615,6 +620,305 @@ func TestEditorChangeEmitsEvents(t *testing.T) {
 		return ev.Ev == "edit" && ev.ID == "ed" && ev.Text == "!" && ev.Cursor != nil && *ev.Cursor == 4
 	}) {
 		t.Errorf("missing editor edit event: %+v", *events)
+	}
+}
+
+// disclosureDoc builds one tool, card and section whose `collapsed` prop is
+// either present or absent, for the controlled/uncontrolled disclosure tests.
+func disclosureDoc(collapsed bool, withProp bool) *Document {
+	props := func(head string) map[string]any {
+		p := map[string]any{"head": head, "collapsible": true}
+		if withProp {
+			p["collapsed"] = collapsed
+		}
+		return p
+	}
+	toolProps := map[string]any{"title": "Tool head", "name": "tool", "status": "done", "collapsible": true}
+	if withProp {
+		toolProps["collapsed"] = collapsed
+	}
+	return tdoc(tnode("root", "col", nil,
+		tnode("tool", "tool", toolProps,
+			tnode("tool-body", "text", map[string]any{"text": "tool body line"})),
+		tnode("card", "card", props("Card head"),
+			tnode("card-body", "text", map[string]any{"text": "card body line"})),
+		tnode("section", "section", props("Section head"),
+			tnode("section-body", "text", map[string]any{"text": "section body line"})),
+	))
+}
+
+// TestCollapsedPropIsControlled pins the disclosure contract: when the wire
+// carries `collapsed`, the prop wins over any local state, so Ctrl+O,
+// default-expanded writers and whole-turn folding take effect after the
+// first paint. Clicking still reports the new collapsed state to the guest.
+func TestCollapsedPropIsControlled(t *testing.T) {
+	opts, events := collectEvents()
+	r := NewRenderer(disclosureDoc(true, true), opts)
+	tt := ui.NewTester(func() { r.Mount() }, 640, 520)
+	defer tt.Close()
+
+	for _, body := range []string{"tool body line", "card body line", "section body line"} {
+		if tt.HasText(body) {
+			t.Fatalf("%q visible while collapsed=true: %v", body, tt.Texts())
+		}
+	}
+	r.SetDocument(disclosureDoc(false, true))
+	tt.Frame()
+	for _, body := range []string{"tool body line", "card body line", "section body line"} {
+		if !tt.HasText(body) {
+			t.Fatalf("%q hidden after collapsed=false: %v", body, tt.Texts())
+		}
+	}
+	// Folding again through the document hides the bodies once more.
+	r.SetDocument(disclosureDoc(true, true))
+	tt.Frame()
+	if tt.HasText("card body line") {
+		t.Fatalf("card body stayed visible after the prop folded again: %v", tt.Texts())
+	}
+	// A controlled header click asks the guest to fold; local state must not
+	// pretend the document changed.
+	r.SetDocument(disclosureDoc(false, true))
+	tt.Frame()
+	if err := tt.Click("Card head"); err != nil {
+		t.Fatalf("click controlled card head: %v", err)
+	}
+	if !hasEvent(*events, func(ev Event) bool {
+		ev2 := ev
+		return ev2.Ev == "toggle" && ev2.ID == "card" && ev2.Fields["collapsed"] == true
+	}) {
+		t.Fatalf("controlled toggle event = %+v", *events)
+	}
+}
+
+// TestCollapsibleWithoutPropKeepsLocalToggle covers the uncontrolled form:
+// without `collapsed` the renderer owns the state and toggles repaint in place.
+func TestCollapsibleWithoutPropKeepsLocalToggle(t *testing.T) {
+	opts, events := collectEvents()
+	doc := tdoc(tnode("card", "card", map[string]any{"head": "Local head", "collapsible": true},
+		tnode("body", "text", map[string]any{"text": "local body"})))
+	tt := renderTester(t, doc, opts, 480, 320)
+	defer tt.Close()
+	if !tt.HasText("local body") {
+		t.Fatalf("local card starts open: %v", tt.Texts())
+	}
+	if err := tt.Click("Local head"); err != nil {
+		t.Fatalf("click local head: %v", err)
+	}
+	if tt.HasText("local body") {
+		t.Fatalf("local card did not fold in place: %v", tt.Texts())
+	}
+	if !hasEvent(*events, func(ev Event) bool {
+		return ev.Ev == "toggle" && ev.ID == "card" && ev.Fields["collapsed"] == true
+	}) {
+		t.Fatalf("local toggle event = %+v", *events)
+	}
+}
+
+// TestFoldedComposerHidesChrome covers `col.folded`: a folded composer keeps
+// its compact line row (and therefore the editor) while the context, chips
+// and status bar stay out, and unfolds when the prop clears.
+func TestFoldedComposerHidesChrome(t *testing.T) {
+	opts, _ := collectEvents()
+	doc := func(folded bool) *Document {
+		return tdoc(tnode("composer", "col", map[string]any{
+			"role": "zeta.editor", "folded": folded,
+		},
+			tnode("context", "text", map[string]any{"text": "context slot"}),
+			tnode("chips", "text", map[string]any{"text": "chips slot"}),
+			tnode("line", "row", map[string]any{"role": "zeta.composer.line"},
+				tnode("editor", "editor", map[string]any{"text": "draft", "cursor": 5, "aria": "Prompt"})),
+			tnode("bar", "row", map[string]any{"role": "zeta.composer.bar"},
+				tnode("bar-text", "text", map[string]any{"text": "bar slot"})),
+			tnode("info", "text", map[string]any{"text": "info slot"}),
+		))
+	}
+	r := NewRenderer(doc(true), opts)
+	tt := ui.NewTester(func() { r.Mount() }, 560, 320)
+	defer tt.Close()
+	for _, hidden := range []string{"context slot", "chips slot", "bar slot", "info slot"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("folded composer kept %q: %v", hidden, tt.Texts())
+		}
+	}
+	if err := tt.Focus("Prompt"); err != nil {
+		t.Fatalf("folded composer lost its editor: %v", err)
+	}
+	r.SetDocument(doc(false))
+	tt.Frame()
+	for _, shown := range []string{"context slot", "chips slot", "bar slot", "info slot"} {
+		if !tt.HasText(shown) {
+			t.Fatalf("unfolded composer missing %q: %v", shown, tt.Texts())
+		}
+	}
+}
+
+// pixelsDifferIn reports whether the two frames differ inside r.
+func pixelsDifferIn(a, b *image.RGBA, r ui.Rect) bool {
+	x0, y0 := int(r.X), int(r.Y)
+	x1, y1 := int(r.X+r.W), int(r.Y+r.H)
+	bounds := a.Bounds()
+	x0 = max(x0, bounds.Min.X)
+	y0 = max(y0, bounds.Min.Y)
+	x1 = min(x1, bounds.Max.X)
+	y1 = min(y1, bounds.Max.Y)
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestCollapsibleHeadersReactToHover pins the hover reaction of folded
+// tool/card/section headers, which previously only the tool-group header had.
+func TestCollapsibleHeadersReactToHover(t *testing.T) {
+	doc := disclosureDoc(true, true)
+	tt := renderTester(t, doc, RenderOptions{}, 640, 520)
+	defer tt.Close()
+	for _, label := range []string{"Card head", "Section head", "Tool head"} {
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
+		before := tt.Image()
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("header %q not found: %v", label, tt.Texts())
+		}
+		if err := tt.Hover(label); err != nil {
+			t.Fatalf("hover %q: %v", label, err)
+		}
+		after := tt.Image()
+		if !pixelsDifferIn(before, after, rect) {
+			t.Fatalf("header %q did not react to hover", label)
+		}
+	}
+}
+
+// TestTurnActionIconsResolve covers the retry/rewind/fork icon names the
+// restored turn footer sends: they must draw a glyph, never their literal
+// name.
+func TestTurnActionIconsResolve(t *testing.T) {
+	for _, name := range []string{"retry", "rewind", "fork", "branch"} {
+		if widgets.NamedIcon(name) == nil {
+			t.Fatalf("NamedIcon(%q) is nil", name)
+		}
+	}
+	doc := tdoc(tnode("row", "row", nil,
+		tnode("retry", "icon", map[string]any{"name": "retry", "aria": "Retry"}),
+		tnode("rewind", "icon", map[string]any{"name": "rewind", "aria": "Rewind"}),
+		tnode("branch", "icon", map[string]any{"name": "branch", "aria": "Fork"}),
+	))
+	tt := renderTester(t, doc, RenderOptions{}, 360, 120)
+	defer tt.Close()
+	for _, literal := range []string{"retry", "rewind", "branch"} {
+		if tt.HasText(literal) {
+			t.Fatalf("icon name %q drawn as text: %v", literal, tt.Texts())
+		}
+	}
+}
+
+// TestColCloseAction covers closeAction on a col root (Ask, Approval and
+// html-form subpages): a visible top-right close sends the addressed action.
+func TestColCloseAction(t *testing.T) {
+	opts, events := collectEvents()
+	doc := tdoc(tnode("ask", "col", map[string]any{
+		"role": "zeta.ask.card", "closeAction": "cancel", "gap": "md",
+	}, tnode("body", "text", map[string]any{"text": "question body"})))
+	tt := renderTester(t, doc, opts, 520, 360)
+	defer tt.Close()
+	if !tt.HasText("question body") {
+		t.Fatalf("ask body missing: %v", tt.Texts())
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("click col close: %v", err)
+	}
+	if !hasEvent(*events, func(ev Event) bool { return ev.Ev == "action" && ev.ID == "ask" && ev.Act == "cancel" }) {
+		t.Fatalf("missing col close action: %+v", *events)
+	}
+}
+
+// waitForPixel waits for fn to hold while pumping frames (markdown images
+// load on a goroutine and post their result to the view context).
+func waitForPixel(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s: %v", what, tt.Texts())
+}
+
+// imageHasColor reports whether img shows a pixel close to c.
+func imageHasColor(img *image.RGBA, c color.RGBA) bool {
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			p := img.RGBAAt(x, y)
+			if absDiff(p.R, c.R) < 12 && absDiff(p.G, c.G) < 12 && absDiff(p.B, c.B) < 12 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
+// TestMarkdownImagesLoad covers the missing `LoadImage`: a relative markdown
+// image resolves against the base directory and replaces its alt text, while
+// a missing file keeps the alt fallback visible.
+func TestMarkdownImagesLoad(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), tinyPNG(t), 0o600); err != nil {
+		t.Fatalf("write image: %v", err)
+	}
+	doc := tdoc(tnode("md", "md", map[string]any{"text": "![shot](pic.png)\n\n![gone](missing.png)"}))
+	tt := renderTester(t, doc, RenderOptions{BaseDir: dir}, 420, 300)
+	defer tt.Close()
+	blue := color.RGBA{R: 40, G: 120, B: 220, A: 255}
+	waitForPixel(t, tt, "loaded markdown image", func() bool { return imageHasColor(tt.Image(), blue) })
+	if !tt.HasText("gone") {
+		t.Fatalf("missing markdown image lost its alt fallback: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("shot"); !ok {
+		t.Fatalf("loaded markdown image has no accessible label: %v", tt.Texts())
+	}
+}
+
+// TestElImagesAndFigures covers the el allowlist extension: figure and
+// figcaption keep their content, an img draws its file, and a missing src
+// keeps the alt text visible.
+func TestElImagesAndFigures(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "diagram.png"), tinyPNG(t), 0o600); err != nil {
+		t.Fatalf("write image: %v", err)
+	}
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("fig", "el", map[string]any{"tag": "figure"},
+			tnode("pic", "el", map[string]any{"tag": "img", "attrs": map[string]any{"src": "diagram.png", "alt": "diagram"}}),
+			tnode("cap", "el", map[string]any{"tag": "figcaption", "text": "Figure 1 · diagram"}),
+		),
+		tnode("missing", "el", map[string]any{"tag": "img", "attrs": map[string]any{"src": "nope.png", "alt": "missing diagram"}}),
+	))
+	tt := renderTester(t, doc, RenderOptions{BaseDir: dir}, 460, 360)
+	defer tt.Close()
+	if !tt.HasText("Figure 1 · diagram") {
+		t.Fatalf("figcaption dropped: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("diagram"); !ok {
+		t.Fatalf("el img has no accessible label: %v", tt.Texts())
+	}
+	if !tt.HasText("missing diagram") {
+		t.Fatalf("unloadable el img lost its alt fallback: %v", tt.Texts())
 	}
 }
 

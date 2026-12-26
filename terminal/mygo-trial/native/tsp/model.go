@@ -142,8 +142,11 @@ type HostSnapshot struct {
 	Detached        map[string]string
 	Surfaces        []Surface
 	Cols            int
-	Dark            bool
-	ReduceMotion    bool
-	Visible         bool
-	Features        []string
+	// Cell is the terminal cell size the guest was told in hello/resize.
+	// It is 8×16 until the shell reports real metrics.
+	Cell         CellSize
+	Dark         bool
+	ReduceMotion bool
+	Visible      bool
+	Features     []string
 }

@@ -144,7 +144,7 @@ func (rc *renderContext) mediaFallback(n *Node, kind, glyph string) {
 	props := n.Props
 	caption := mediaCaption(props)
 	note := mediaNote(props)
-	el := ui.Row().Style(styleFor(n, s.Of(
+	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 		s.Padding(spaceSM, spaceMD), s.Radius(radiusMD),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -221,7 +221,7 @@ func (rc *renderContext) imageView(n *Node) {
 		rc.renderZetaLockup(n, alt)
 		return
 	}
-	fig := ui.Column().Style(styleFor(n, s.Of(
+	fig := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Start), s.Gap(spaceXS),
 		s.Padding(spaceXS), s.Radius(radiusMD), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -319,7 +319,7 @@ func (rc *renderContext) mediaView(n *Node) {
 		return
 	}
 	caption := mediaCaption(props)
-	fig := ui.Column().Style(styleFor(n, s.Of(
+	fig := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Start), s.Gap(spaceXS),
 		s.Padding(spaceXS), s.Radius(radiusMD), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -353,7 +353,7 @@ func (rc *renderContext) webView(n *Node) {
 	valid := safe != "" && (strings.HasPrefix(strings.ToLower(safe), "http://") ||
 		strings.HasPrefix(strings.ToLower(safe), "https://") ||
 		strings.HasPrefix(strings.ToLower(safe), "file:"))
-	el := ui.Column().Style(styleFor(n, s.Of(
+	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 		s.Padding(spaceSM, spaceMD), s.Radius(radiusLG),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -391,7 +391,7 @@ func (rc *renderContext) webView(n *Node) {
 func (rc *renderContext) spinnerView(n *Node) {
 	props := n.Props
 	label := textProp(props, "label")
-	el := ui.Row().Style(styleFor(n, rowCenterStyle))
+	el := ui.Row().Style(rc.styleFor(n, rowCenterStyle))
 	el = rc.applyNodeMeta(n, el, plainText(label), true)
 	el.Children(func() {
 		spinner := ui.Spinner().Style(s.Width(16), s.Height(16))
@@ -411,14 +411,14 @@ func (rc *renderContext) shimmerView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text")
 	if text == nil || plainText(text) == "" {
-		el := ui.Box().Style(styleFor(n, s.Of(
+		el := ui.Box().Style(rc.styleFor(n, s.Of(
 			s.Width(120), s.Height(12), s.Radius(radiusPill),
 			s.Background(s.Palette.Surface), s.Opacity(0.75),
 		))).Label(firstString(props["aria"], props["label"], "Loading"))
 		_ = el
 		return
 	}
-	el := rc.richText(text, styleFor(n, s.Of(mutedTextStyle, s.Opacity(0.85))))
+	el := rc.richText(text, rc.styleFor(n, s.Of(mutedTextStyle, s.Opacity(0.85))))
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["label"]), true)
 	_ = el
 }
@@ -427,7 +427,7 @@ func (rc *renderContext) skeletonView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text")
 	if text != nil && plainText(text) != "" {
-		el := rc.richText(text, styleFor(n, s.Of(mutedTextStyle, s.Opacity(0.8))))
+		el := rc.richText(text, rc.styleFor(n, s.Of(mutedTextStyle, s.Opacity(0.8))))
 		rc.applyNodeMeta(n, el, firstString(props["aria"], props["label"]), true)
 		return
 	}
@@ -438,7 +438,7 @@ func (rc *renderContext) skeletonView(n *Node) {
 	if lines > 12 {
 		lines = 12
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM)))).
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM)))).
 		Label(firstString(props["aria"], props["label"], "Loading"))
 	el.Children(func() {
 		for i := range lines {
@@ -464,7 +464,7 @@ func (rc *renderContext) elapsedView(n *Node) {
 		}).Style(monoStyle)
 	}
 	if stopped, ok := asNumber(props["stopped"]); ok {
-		el := ui.Text(formatDurationMs(stopped, format)).Style(styleFor(n, monoStyle))
+		el := ui.Text(formatDurationMs(stopped, format)).Style(rc.styleFor(n, monoStyle))
 		el = rc.applyNodeMeta(n, el, "elapsed", true)
 		_ = el
 		return
@@ -490,7 +490,7 @@ func (rc *renderContext) elapsedView(n *Node) {
 		}
 	})
 	_ = textEl
-	el := ui.Text(func() string { return formatDurationMs(sig.Get(), format) }).Style(styleFor(n, monoStyle))
+	el := ui.Text(func() string { return formatDurationMs(sig.Get(), format) }).Style(rc.styleFor(n, monoStyle))
 	el = rc.applyNodeMeta(n, el, "elapsed", true)
 	_ = el
 }
@@ -503,7 +503,7 @@ func (rc *renderContext) progressView(n *Node) {
 		val = math.Max(0, math.Min(1, raw))
 	}
 	label := textProp(props, "label")
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 	el = rc.applyNodeMeta(n, el, firstString(plainText(label), props["aria"], props["title"], "progress"), true)
 	el.Children(func() {
 		bar := ui.ProgressBar(val)
@@ -523,7 +523,7 @@ func (rc *renderContext) rateView(n *Node) {
 	props := n.Props
 	value, hasValue := asNumber(props["value"])
 	unit := asString(props["unit"])
-	el := ui.Row().Style(styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(3))))
+	el := ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(3))))
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "rate"), true)
 	el.Children(func() {
 		if hasValue {
@@ -624,7 +624,7 @@ func (rc *renderContext) renderMeter(n *Node) {
 		fillColor = s.Palette.Accent
 	}
 
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 	el = rc.applyNodeMeta(n, el, firstString(plainText(label), props["aria"], props["title"], "meter"), true)
 	el.Role(ui.RoleMeter)
 	el.Children(func() {
@@ -739,7 +739,7 @@ func (rc *renderContext) sliderView(n *Node) {
 		}
 		_ = ctl
 	}
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 	el.Children(func() {
 		if labelText := textProp(props, "label", "text"); labelText != nil && plainText(labelText) != "" {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM)).Children(func() {
@@ -767,7 +767,7 @@ func (rc *renderContext) effortView(n *Node) {
 		count = 0
 	}
 	label := firstString(plainText(textProp(props, "label", "text")), props["aria"], props["title"], level)
-	el := ui.Row().Style(styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.End), s.Gap(2))))
+	el := ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.End), s.Gap(2))))
 	el = rc.applyNodeMeta(n, el, label, true)
 	el.Role(ui.RoleImage)
 	el.Children(func() {
@@ -795,7 +795,7 @@ func (rc *renderContext) chartView(n *Node) {
 	}
 	size := asString(props["size"])
 	summary := textProp(props, "summary")
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
 	el = rc.applyNodeMeta(n, el, firstString(plainText(summary), props["aria"], props["title"], "chart"), true)
 	el.Role(ui.RoleImage)
 	el.Children(func() {
@@ -1042,8 +1042,7 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 	props := n.Props
 	status := firstString(props["status"], "done")
 	collapsible := asBoolOr(props["collapsible"], false)
-	collapsed := asBoolOr(props["collapsed"], false)
-	openSig := rc.loc.Bool("tool-open:"+n.ID, !collapsed)
+	open := rc.disclosure(n, "tool-open:"+n.ID)
 	inline := asString(props["frame"]) == "inline"
 	title := textProp(props, "title", "name")
 	target := textProp(props, "target", "activityTarget")
@@ -1079,16 +1078,15 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 	if ircMessage {
 		base = s.Of(base, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface))
 	}
-	el := ui.Column().Style(styleFor(n, base))
+	el := ui.Column().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, firstString(plainText(title), props["intent"], props["name"], "tool"), true)
 	el.Children(func() {
 		header := ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Width(s.Fill))
 		if collapsible {
-			header = header.Focusable().Role(ui.RoleButton).OnClick(func() {
-				next := !openSig.Peek()
-				openSig.Set(next)
-				rc.emitToggleCollapsed(n, !next)
-			})
+			header = header.Focusable().Role(ui.RoleButton).Style(
+				s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Cursor(s.CursorPointer), s.Radius(radiusSM),
+			).OnClick(open.toggle)
 		}
 		header.Children(func() {
 			dotColor := toneText(statusTone(status))
@@ -1177,10 +1175,10 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 				})
 			}
 			if collapsible {
-				disclosureElement(func() bool { return openSig.Get() })
+				disclosureElement(open.isOpen)
 			}
 		})
-		ui.Show(openSig, func() {
+		open.body(func() {
 			body := ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.PaddingTop(spaceXS))
 			body.Children(func() {
 				rc.children(n, depth)
@@ -1194,7 +1192,7 @@ func (rc *renderContext) checklistView(n *Node) {
 	props := n.Props
 	phases := asArray(props["phases"])
 	mode := firstString(props["mode"], "full")
-	el := ui.Column().Style(styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM))))
+	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM))))
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "checklist"), true)
 	el.Children(func() {
 		if note := textProp(props, "note"); note != nil && plainText(note) != "" {
@@ -1207,17 +1205,29 @@ func (rc *renderContext) checklistView(n *Node) {
 			}
 			phaseID := firstString(rec["id"], fmt.Sprint(pi))
 			items := asArray(rec["items"])
-			closed := rc.loc.Bool("checklist:"+n.ID+":"+phaseID, asBoolOr(rec["collapsed"], false))
+			collapsed, controlled := asBool(rec["collapsed"])
+			closed := rc.loc.Bool("checklist:"+n.ID+":"+phaseID, collapsed)
+			isClosed := func() bool {
+				if controlled {
+					return collapsed
+				}
+				return closed.Get()
+			}
+			toggle := func() {
+				nextOpen := closed.Peek()
+				if controlled {
+					nextOpen = collapsed
+				} else {
+					closed.Set(!nextOpen)
+				}
+				rc.emitToggleOpen(n, nextOpen, phaseID)
+			}
 			ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS)).Children(func() {
 				head := ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceXS), s.Padding(2, 4),
 					s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Radius(radiusSM)).
-					Focusable().Role(ui.RoleButton).OnClick(func() {
-					nextOpen := closed.Peek()
-					closed.Set(!nextOpen)
-					rc.emitToggleOpen(n, nextOpen, phaseID)
-				})
+					Focusable().Role(ui.RoleButton).OnClick(toggle)
 				head.Children(func() {
-					disclosureElement(func() bool { return !closed.Get() })
+					disclosureElement(func() bool { return !isClosed() })
 					if title := textProp(rec, "title", "label"); title != nil {
 						rc.richText(title, s.Of(strongTextStyle, s.Grow(1)))
 					} else {
@@ -1225,7 +1235,7 @@ func (rc *renderContext) checklistView(n *Node) {
 					}
 					ui.Text(fmt.Sprint(len(items))).Style(smallMutedStyle)
 				})
-				ui.Show(closed, nil, func() {
+				body := func() {
 					ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.PaddingLeft(spaceSM)).Children(func() {
 						for ii, rawItem := range items {
 							irec := asRecord(rawItem)
@@ -1260,7 +1270,14 @@ func (rc *renderContext) checklistView(n *Node) {
 							})
 						}
 					})
-				})
+				}
+				if controlled {
+					if !collapsed {
+						body()
+					}
+				} else {
+					ui.Show(closed, nil, body)
+				}
 			})
 		}
 	})
@@ -1270,8 +1287,7 @@ func (rc *renderContext) agentView(n *Node, depth int) {
 	props := n.Props
 	status := firstString(props["status"], "idle")
 	collapsible := asBoolOr(props["collapsible"], false)
-	collapsed := asBoolOr(props["collapsed"], false)
-	openSig := rc.loc.Bool("agent-open:"+n.ID, !collapsed)
+	open := rc.disclosure(n, "agent-open:"+n.ID)
 	name := firstString(props["name"], "Agent")
 	openAction := clickActionOf(props)
 	stats := asRecord(props["stats"])
@@ -1279,7 +1295,7 @@ func (rc *renderContext) agentView(n *Node, depth int) {
 	retry := asRecord(props["retry"])
 	badges := asArray(props["badges"])
 	nestDepth := intOr(props["depth"], 0)
-	base := styleFor(n, s.Of(cardStyle, s.Gap(spaceXS)))
+	base := rc.styleFor(n, s.Of(cardStyle, s.Gap(spaceXS)))
 	if nestDepth > 0 {
 		if nestDepth > 8 {
 			nestDepth = 8
@@ -1289,7 +1305,12 @@ func (rc *renderContext) agentView(n *Node, depth int) {
 	el := ui.Column().Style(base)
 	el = rc.applyNodeMeta(n, el, name, true)
 	el.Children(func() {
-		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Width(s.Fill)).Children(func() {
+		headStyle := s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Width(s.Fill))
+		if collapsible {
+			headStyle = s.Of(headStyle, s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Cursor(s.CursorPointer), s.Radius(radiusSM))
+		}
+		ui.Row().Style(headStyle).Children(func() {
 			dotElement(toneText(statusTone(status)))
 			if openAction != "" {
 				ui.Button("").Label(name).Style(buttonQuietStyle, s.Padding(0, 2), s.FontWeight(s.Semibold)).
@@ -1323,12 +1344,9 @@ func (rc *renderContext) agentView(n *Node, depth int) {
 				ui.Box().Style(s.Grow(1))
 			}
 			if collapsible {
-				ui.Button("").Label("toggle "+name).Style(buttonQuietStyle, s.Padding(0, 4)).OnClick(func() {
-					next := !openSig.Peek()
-					openSig.Set(next)
-					rc.emitToggleCollapsed(n, !next)
-				}).Children(func() {
-					disclosureElement(func() bool { return openSig.Get() })
+				ui.Button("").Label("toggle "+name).Style(buttonQuietStyle, s.Padding(0, 4)).
+					OnClick(open.toggle).Children(func() {
+					disclosureElement(open.isOpen)
 				})
 			}
 		})
@@ -1389,7 +1407,7 @@ func (rc *renderContext) agentView(n *Node, depth int) {
 				}
 			})
 		}
-		ui.Show(openSig, func() {
+		open.body(func() {
 			ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.PaddingTop(spaceXS)).Children(func() {
 				rc.children(n, depth)
 			})
@@ -1435,14 +1453,14 @@ func (rc *renderContext) avatarView(n *Node) {
 	if f, ok := asNumber(props["size"]); ok && f > 0 {
 		size = float32(f)
 	}
-	av := ui.Avatar(name, bitmap).Label(name).Style(styleFor(n, s.Of(s.Width(size), s.Height(size))))
+	av := ui.Avatar(name, bitmap).Label(name).Style(rc.styleFor(n, s.Of(s.Width(size), s.Height(size))))
 	av = rc.applyNodeMeta(n, av, name, true)
 	_ = av
 }
 
 func (rc *renderContext) avatarsView(n *Node) {
 	props := n.Props
-	el := ui.Row().Style(styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)))).Role(ui.RoleGroup)
+	el := ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)))).Role(ui.RoleGroup)
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "avatars"), true)
 	el.Children(func() {
 		items := asArray(props["items"])

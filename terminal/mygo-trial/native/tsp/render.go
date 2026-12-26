@@ -5,6 +5,7 @@ package tsp
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -42,6 +43,17 @@ type RenderOptions struct {
 	// Consecutive non-error tool cards in its `main` region are grouped under
 	// a collapsible summary, as the TS renderer does.
 	Conversation bool
+	// Cell is the terminal's real cell size in CSS pixels, as reported in the
+	// TSP hello/reply. Zero falls back to 8×16, the size the renderer assumed
+	// before the shell forwarded real metrics; every `ch` and numeric `basis`
+	// resolves through it.
+	Cell CellSize
+	// BaseDir roots relative markdown and `el` image paths (the pane's working
+	// directory). Empty means the process working directory.
+	BaseDir string
+	// Locale selects the native message catalog for the renderer's own chrome.
+	// Empty reads as English.
+	Locale string
 }
 
 // DocumentEqual compares two document snapshots by identity. The host
@@ -172,6 +184,11 @@ type localStore struct {
 	sizes   map[string]*ui.Signal[float32]
 	editors map[string]*editorModelEntry
 	scrolls map[string]*ui.ScrollState
+	// images caches decoded markdown/el image sources across document
+	// revisions, so a streaming reply does not re-read the same file for
+	// every frame. The key is the base directory and URL; loads happen on
+	// markdown's own goroutine, so the map is a sync.Map.
+	images sync.Map
 }
 
 func newLocalStore() *localStore {
@@ -266,7 +283,21 @@ type renderContext struct {
 	blobs    map[string]Blob
 	features map[string]bool
 	loc      *localStore
+	// cellW/cellH are the terminal's real cell size in DIPs; ch extents,
+	// numeric cell bases and the side rail resolve through them.
+	cellW float32
+	cellH float32
+	// sideCells marks a subtree inside the surface's `side` region, where a
+	// numeric basis counts terminal cells (including the one-cell divider).
+	sideCells bool
 }
+
+// defaultCellWidth and defaultCellHeight are the cell metrics the renderer
+// assumed before the shell forwarded the terminal's real size.
+const (
+	defaultCellWidth  = 8
+	defaultCellHeight = 16
+)
 
 func newRenderContext(doc *Document, opts RenderOptions, loc *localStore) *renderContext {
 	if loc == nil {
@@ -276,12 +307,20 @@ func newRenderContext(doc *Document, opts RenderOptions, loc *localStore) *rende
 	for _, f := range opts.Features {
 		feats[f] = true
 	}
+	cellW, cellH := float32(defaultCellWidth), float32(defaultCellHeight)
+	if opts.Cell.W > 0 && opts.Cell.H > 0 {
+		if w, h := float32(opts.Cell.W), float32(opts.Cell.H); w > 0 && h > 0 {
+			cellW, cellH = w, h
+		}
+	}
 	return &renderContext{
 		doc:      doc,
 		opts:     opts,
 		blobs:    opts.Blobs,
 		features: feats,
 		loc:      loc,
+		cellW:    cellW,
+		cellH:    cellH,
 	}
 }
 
@@ -787,13 +826,13 @@ func (rc *renderContext) textOr(v any, fallback string, base s.Attr) ui.Element 
 	return rc.richText(v, base)
 }
 
-// addChildSpacing returns a style bundle combining base with common layout
-// props from the node.
-func styleFor(n *Node, base s.Attr) s.Attr {
+// styleFor returns a style bundle combining base with common layout props
+// from the node, resolving cell extents at the renderer's real cell size.
+func (rc *renderContext) styleFor(n *Node, base s.Attr) s.Attr {
 	if n == nil {
 		return base
 	}
-	return withCommonStyle(n.Props, base)
+	return rc.withCommonStyle(n.Props, base)
 }
 
 // childText extracts a node's inline text props, if any.
