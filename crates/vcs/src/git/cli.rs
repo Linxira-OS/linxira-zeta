@@ -746,12 +746,25 @@ impl GitRepo {
 /// Shallow (`--depth 1 --single-branch`) unless a specific SHA is pinned:
 /// a shallow clone only fetches the tip, so checking out a non-tip commit
 /// would fail with "reference is not a tree".
+///
+/// A pinned SHA must be a full commit name and the clone ends detached at
+/// exactly that object: `git checkout <rev>` resolves refs before objects, so
+/// a branch or tag named like the SHA would otherwise be checked out instead.
 pub async fn clone(
 	url: &str,
 	target_dir: &Path,
 	options: &CloneOptions,
 	cancel: Option<CancellationToken>,
 ) -> Result<()> {
+	if let Some(sha) = &options.sha
+		&& !is_full_commit_sha(sha)
+	{
+		return Err(Error::backend(
+			"git clone",
+			format!("invalid SHA {sha:?}: expected a full 40- or 64-character commit SHA"),
+		));
+	}
+
 	let absolute = std::path::absolute(target_dir)?;
 	let parent = absolute
 		.parent()
@@ -786,10 +799,14 @@ pub async fn clone(
 	}
 
 	if let Some(sha) = &options.sha {
-		let checkout = run_checked(&absolute, &["checkout".to_owned(), sha.clone()], &RunOptions {
-			cancel,
-			..RunOptions::default()
-		})
+		let requested = sha.to_ascii_lowercase();
+		// `^{commit}` keeps checkout on revision parsing: the bare SHA would
+		// match a same-named local branch first and detach at its tip.
+		let checkout = run_checked(
+			&absolute,
+			&["checkout".to_owned(), "--detach".to_owned(), format!("{requested}^{{commit}}")],
+			&RunOptions { cancel: cancel.clone(), ..RunOptions::default() },
+		)
 		.await;
 		if checkout.is_err() {
 			let _ = tokio::fs::remove_dir_all(&absolute).await;
@@ -798,8 +815,46 @@ pub async fn clone(
 				format!("failed to checkout SHA {sha} in cloned repository {url}"),
 			));
 		}
+
+		// `<sha>^{commit}` bypasses the branch DWIM, but revision parsing can
+		// still fall back to a same-named ref when the object is absent; only
+		// HEAD equality proves the pin was honored.
+		let head = match run_checked(
+			&absolute,
+			&["rev-parse".to_owned(), "--verify".to_owned(), "HEAD".to_owned()],
+			&RunOptions { read_only: true, cancel, ..RunOptions::default() },
+		)
+		.await
+		{
+			Ok(head) => head.stdout.trim().to_ascii_lowercase(),
+			Err(err) => {
+				let _ = tokio::fs::remove_dir_all(&absolute).await;
+				return Err(Error::backend(
+					"git clone",
+					format!("failed to verify SHA {sha} in cloned repository {url}: {err}"),
+				));
+			},
+		};
+		if head != requested {
+			let _ = tokio::fs::remove_dir_all(&absolute).await;
+			return Err(Error::backend(
+				"git clone",
+				format!(
+					"failed to checkout SHA {sha} in cloned repository {url}: HEAD is {head}, not the \
+					 requested commit"
+				),
+			));
+		}
 	}
 	Ok(())
+}
+
+/// Whether `sha` is a full Git object name (SHA-1 or SHA-256 hex).
+///
+/// Abbreviated hashes are not pins: git expands them by prefix, and a branch
+/// or tag whose name collides with the pin shadows the commit at checkout.
+fn is_full_commit_sha(sha: &str) -> bool {
+	matches!(sha.len(), 40 | 64) && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
@@ -1057,6 +1112,97 @@ mod tests {
 			"environment probe failed:\n{}{}",
 			String::from_utf8_lossy(&child.stdout),
 			String::from_utf8_lossy(&child.stderr)
+		);
+	}
+
+	/// Run `git` in `cwd` with a fixed identity, returning trimmed stdout.
+	fn git_fixture(cwd: &Path, args: &[&str]) -> String {
+		let out = std::process::Command::new("git")
+			.args([
+				"-c",
+				"user.name=t",
+				"-c",
+				"user.email=t@example.com",
+				"-c",
+				"commit.gpgsign=false",
+			])
+			.args(args)
+			.current_dir(cwd)
+			.output()
+			.expect("spawn git");
+		assert!(
+			out.status.success(),
+			"git {args:?} failed: {}",
+			String::from_utf8_lossy(&out.stderr)
+		);
+		String::from_utf8_lossy(&out.stdout).trim().to_owned()
+	}
+
+	#[test]
+	fn full_commit_sha_requires_a_full_hex_object_name() {
+		assert!(is_full_commit_sha(&"a".repeat(40)));
+		assert!(is_full_commit_sha(&"A".repeat(64)));
+		for rejected in [
+			String::new(),
+			"abc1234".to_owned(),
+			"a".repeat(39),
+			"a".repeat(41),
+			"g".repeat(40),
+			"a".repeat(80),
+		] {
+			assert!(!is_full_commit_sha(&rejected), "{rejected:?} must be rejected");
+		}
+	}
+
+	#[tokio::test]
+	async fn clone_rejects_an_abbreviated_sha_before_touching_the_target() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let target = dir.path().join("clone");
+		let options = CloneOptions { sha: Some("abc1234".to_owned()), ..CloneOptions::default() };
+		let err = clone("file:///does/not/exist", &target, &options, None)
+			.await
+			.expect_err("abbreviated SHA must be rejected");
+		assert!(
+			err.to_string()
+				.contains("full 40- or 64-character commit SHA"),
+			"{err}"
+		);
+		assert!(!target.exists(), "rejected pin must not create the clone target");
+	}
+
+	#[tokio::test]
+	async fn clone_pins_the_commit_when_a_branch_is_named_like_the_sha() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let upstream = dir.path().join("upstream");
+		std::fs::create_dir_all(&upstream).expect("upstream");
+		git_fixture(&upstream, &["init", "-q", "-b", "main"]);
+		git_fixture(&upstream, &["commit", "-q", "--allow-empty", "-m", "first"]);
+		let pinned = git_fixture(&upstream, &["rev-parse", "HEAD"]);
+		git_fixture(&upstream, &["commit", "-q", "--allow-empty", "-m", "second"]);
+		let tip = git_fixture(&upstream, &["rev-parse", "HEAD"]);
+		// Branch and tag named like the pinned commit but pointing at another
+		// commit, and the remote default so the clone checks the branch out
+		// before the pin applies.
+		git_fixture(&upstream, &["branch", &pinned, &tip]);
+		git_fixture(&upstream, &["tag", &pinned, &tip]);
+		git_fixture(&upstream, &["symbolic-ref", "HEAD", &format!("refs/heads/{pinned}")]);
+
+		let target = dir.path().join("clone");
+		let options = CloneOptions { sha: Some(pinned.clone()), ..CloneOptions::default() };
+		clone(&upstream.to_string_lossy(), &target, &options, None)
+			.await
+			.expect("pinned clone must land on the commit");
+		assert_eq!(git_fixture(&target, &["rev-parse", "HEAD"]), pinned);
+
+		let symbolic = std::process::Command::new("git")
+			.args(["symbolic-ref", "-q", "HEAD"])
+			.current_dir(&target)
+			.output()
+			.expect("git symbolic-ref");
+		assert!(
+			!symbolic.status.success(),
+			"HEAD must be detached, not the same-named branch: {}",
+			String::from_utf8_lossy(&symbolic.stdout)
 		);
 	}
 }

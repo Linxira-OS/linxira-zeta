@@ -18,6 +18,7 @@ import { directoryExists, directoryIsMissing, pathIsWithin } from "@linxiraos/pi
 
 import {
 	isBarePluginSourceName,
+	isFullCommitSha,
 	type MarketplaceCatalogMetadata,
 	type MarketplacePluginEntry,
 	type PluginSource,
@@ -66,8 +67,10 @@ export async function validatePluginSource(
 	switch (source.source) {
 		case "url":
 		case "github":
+			requireFullCommitSha(source.sha);
 			return undefined;
 		case "git-subdir": {
+			requireFullCommitSha(source.sha);
 			const syntheticRoot = path.join(path.parse(process.cwd()).root, "omp-marketplace-validation");
 			const resolved = path.resolve(syntheticRoot, source.path);
 			if (!pathIsWithin(syntheticRoot, resolved)) {
@@ -146,6 +149,50 @@ async function resolveRelativeSourceDir(
 	throw new Error(`Plugin source directory does not exist: "${resolved}"`);
 }
 
+// ── Git clones ──────────────────────────────────────────────────────
+
+/**
+ * Clone `url` and, when `sha` is pinned, leave the checkout on exactly that commit.
+ *
+ * `git checkout <rev>` resolves refs before objects, so a branch or tag named
+ * like the pinned SHA can shadow the commit. The native clone now detaches and
+ * verifies HEAD itself; re-checking here keeps the guarantee for addon builds
+ * that predate that fix, and the clone is removed so a mismatched checkout is
+ * never installed.
+ */
+async function clonePinnedRepo(
+	url: string,
+	targetDir: string,
+	ref: string | undefined,
+	sha: string | undefined,
+): Promise<void> {
+	const pin = requireFullCommitSha(sha);
+	try {
+		await vcs.clone(url, targetDir, { refName: ref, sha: pin, timeoutMs: GIT_CLONE_TIMEOUT_MS });
+		if (pin) await assertCheckedOutPin(targetDir, pin);
+	} catch (err) {
+		await fs.rm(targetDir, { recursive: true, force: true });
+		throw err;
+	}
+}
+
+/** Validate an exact-commit pin and normalize it for comparison. */
+function requireFullCommitSha(sha: string | undefined): string | undefined {
+	if (sha === undefined) return undefined;
+	if (!isFullCommitSha(sha)) {
+		throw new Error(`Plugin source sha must be a full 40- or 64-character commit SHA — got: "${sha}"`);
+	}
+	return sha.toLowerCase();
+}
+
+/** Reject a clone whose HEAD is not the pinned commit (e.g. a same-named branch). */
+async function assertCheckedOutPin(dir: string, sha: string): Promise<void> {
+	const head = await vcs.git(dir)?.headSha();
+	if (head?.toLowerCase() !== sha) {
+		throw new Error(`Cloned repository HEAD ${head ?? "<unresolved>"} does not match pinned commit ${sha}`);
+	}
+}
+
 // ── Object source variants ──────────────────────────────────────────
 
 async function resolveObjectSource(
@@ -157,11 +204,7 @@ async function resolveObjectSource(
 			// { source: "url", url: "https://github.com/owner/repo.git" }
 			// Despite the name, this is typically a git clone URL
 			const targetDir = path.join(context.tmpDir, `plugin-${crypto.randomUUID()}`);
-			await vcs.clone(source.url, targetDir, {
-				refName: source.ref,
-				sha: source.sha,
-				timeoutMs: GIT_CLONE_TIMEOUT_MS,
-			});
+			await clonePinnedRepo(source.url, targetDir, source.ref, source.sha);
 			return { dir: targetDir, tempCloneRoot: targetDir };
 		}
 
@@ -169,11 +212,7 @@ async function resolveObjectSource(
 			// { source: "github", repo: "owner/repo" }
 			const url = `https://github.com/${source.repo}.git`;
 			const targetDir = path.join(context.tmpDir, `plugin-${crypto.randomUUID()}`);
-			await vcs.clone(url, targetDir, {
-				refName: source.ref,
-				sha: source.sha,
-				timeoutMs: GIT_CLONE_TIMEOUT_MS,
-			});
+			await clonePinnedRepo(url, targetDir, source.ref, source.sha);
 			return { dir: targetDir, tempCloneRoot: targetDir };
 		}
 
@@ -184,11 +223,7 @@ async function resolveObjectSource(
 					? source.url
 					: `https://github.com/${source.url}.git`;
 			const cloneDir = path.join(context.tmpDir, `plugin-repo-${crypto.randomUUID()}`);
-			await vcs.clone(url, cloneDir, {
-				refName: source.ref,
-				sha: source.sha,
-				timeoutMs: GIT_CLONE_TIMEOUT_MS,
-			});
+			await clonePinnedRepo(url, cloneDir, source.ref, source.sha);
 
 			const subdirPath = path.resolve(cloneDir, source.path);
 			if (!pathIsWithin(cloneDir, subdirPath, { throughMissing: true })) {

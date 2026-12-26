@@ -84,4 +84,26 @@ describe("git.clone with options.sha", () => {
 		await expect(vcs.clone(upstreamUrl, target, { sha: "0".repeat(40) })).rejects.toThrow(/failed to checkout SHA/);
 		await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
 	});
+
+	test("checks out the exact commit when a branch is named like the SHA", async () => {
+		const upstream = path.join(tmpRoot, "upstream-sha-named-branch");
+		await fs.mkdir(upstream, { recursive: true });
+		gitRun(upstream, ["init", "-q", "-b", "main"]);
+		gitRun(upstream, ["commit", "-q", "--allow-empty", "-m", "pinned"]);
+		const pinned = gitRun(upstream, ["rev-parse", "HEAD"]);
+		gitRun(upstream, ["commit", "-q", "--allow-empty", "-m", "tip"]);
+		const tip = gitRun(upstream, ["rev-parse", "HEAD"]);
+		// A branch and tag named like the pinned SHA, pointing at another
+		// commit, and the remote default so a plain clone checks that branch
+		// out first.
+		gitRun(upstream, ["branch", pinned, tip]);
+		gitRun(upstream, ["tag", pinned, tip]);
+		gitRun(upstream, ["symbolic-ref", "HEAD", `refs/heads/${pinned}`]);
+
+		const target = path.join(tmpRoot, "clone-sha-named-branch");
+		await vcs.clone(url.pathToFileURL(upstream).href, target, { sha: pinned });
+		expect(gitRun(target, ["rev-parse", "HEAD"])).toBe(pinned);
+		// The pin must detach at the commit instead of staying on the branch.
+		expect(() => gitRun(target, ["symbolic-ref", "-q", "HEAD"])).toThrow();
+	});
 });

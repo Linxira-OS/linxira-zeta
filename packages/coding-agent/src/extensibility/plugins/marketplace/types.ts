@@ -106,6 +106,20 @@ export interface MarketplacePluginEntry {
 
 // ── Plugin source variants ───────────────────────────────────────────
 
+/**
+ * Full Git object name: 40 hex (SHA-1) or 64 hex (SHA-256).
+ *
+ * A marketplace `sha` is only safe at full length: git resolves abbreviated
+ * names by prefix, and a branch or tag named like the pin shadows the commit
+ * during `git checkout`.
+ */
+const FULL_COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+
+/** True when `sha` is a full-length commit SHA usable as an exact pin. */
+export function isFullCommitSha(sha: string): boolean {
+	return FULL_COMMIT_SHA_RE.test(sha);
+}
+
 export type PluginSource =
 	| string // relative path "./plugins/foo", or bare name "foo" under metadata.pluginRoot
 	| PluginSourceGitHub
@@ -117,6 +131,7 @@ export interface PluginSourceGitHub {
 	source: "github";
 	repo: string;
 	ref?: string;
+	/** Exact commit pin: full 40- or 64-character hex SHA (short names are rejected). */
 	sha?: string;
 }
 
@@ -124,6 +139,7 @@ export interface PluginSourceUrl {
 	source: "url";
 	url: string;
 	ref?: string;
+	/** Exact commit pin: full 40- or 64-character hex SHA (short names are rejected). */
 	sha?: string;
 }
 
@@ -132,6 +148,7 @@ export interface PluginSourceGitSubdir {
 	url: string;
 	path: string;
 	ref?: string;
+	/** Exact commit pin: full 40- or 64-character hex SHA (short names are rejected). */
 	sha?: string;
 }
 
