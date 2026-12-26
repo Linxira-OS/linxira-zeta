@@ -2,7 +2,7 @@
  * Custom model/provider config file handle and validation.
  */
 
-import type { FluentType } from "@linxiraos/zeta-schema";
+import { OmpErrors, type FluentType } from "@linxiraos/zeta-schema";
 import type { Api, ModelSpec } from "@linxiraos/pi-ai/types";
 import { AXES } from "@linxiraos/pi-catalog/compat/axes";
 import { type ModelKind, servedKinds } from "@linxiraos/pi-catalog/types";
@@ -78,7 +78,9 @@ function normalizeModelInputModalities(
 /**
  * Normalize a parsed models.yml before schema validation: an input modality
  * the catalog cannot express is dropped with a warning instead of failing the
- * file (issue #16342).
+ * file (issue #16342), and a provider that fails the file schema or its
+ * runtime rules is skipped with a warning instead of discarding every other
+ * provider and model in the file.
  */
 export function normalizeModelsConfig(value: unknown, report: (message: string) => void): unknown {
 	if (!isRecord(value)) return value;
@@ -115,6 +117,22 @@ export function normalizeModelsConfig(value: unknown, report: (message: string) 
 					report,
 				);
 			}
+		}
+	}
+	// A provider the file schema or the runtime rules reject is dropped on its
+	// own: one bad entry must not take unrelated providers and their models
+	// down with it. The report names the skipped provider and what it got wrong.
+	// With no usable provider left there is nothing to salvage, so the file
+	// keeps its whole-file error instead of loading as empty.
+	const rejected: Array<{ providerName: string; reason: string }> = [];
+	for (const [providerName, providerConfig] of Object.entries(providers)) {
+		const reason = providerRejectionReason(providerName, providerConfig);
+		if (reason !== undefined) rejected.push({ providerName, reason });
+	}
+	if (rejected.length > 0 && rejected.length < Object.keys(providers).length) {
+		for (const { providerName, reason } of rejected) {
+			delete providers[providerName];
+			report(formatProviderSkipWarning(providerName, reason));
 		}
 	}
 	return value;
@@ -210,6 +228,59 @@ export function validateProviderConfiguration(
 		const api = override.api ?? (declared ? (declared.api ?? config.api) : undefined);
 		if (api !== undefined) checkKind(`modelOverrides.${modelId}`, override.kind, api);
 	}
+}
+
+type ModelsConfigProviders = NonNullable<ModelsConfig["providers"]>;
+
+/** The runtime validation view of one schema-checked provider. */
+function toProviderValidationConfig(providerConfig: ModelsConfigProviders[string]): ProviderValidationConfig {
+	return {
+		baseUrl: providerConfig.baseUrl,
+		headers: providerConfig.headers,
+		apiKey: providerConfig.apiKey,
+		api: providerConfig.api as Api | undefined,
+		auth: (providerConfig.auth ?? "apiKey") as ProviderAuthMode,
+		discovery: providerConfig.discovery as ProviderDiscovery | undefined,
+		compat: providerConfig.compat,
+		remoteCompaction: providerConfig.remoteCompaction,
+		disableStrictTools: providerConfig.disableStrictTools,
+		guardrailIdentifier: providerConfig.guardrailIdentifier,
+		requestMetadata: providerConfig.requestMetadata,
+		modelOverrides: providerConfig.modelOverrides,
+		models: (providerConfig.models ?? []) as ProviderValidationModel[],
+	};
+}
+
+/** First schema failure and how many others followed, as one line. */
+function formatProviderSchemaError(errors: OmpErrors): string {
+	const first = errors[0];
+	const path = first.path.length === 0 ? "root" : first.path.join(".");
+	const rest = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
+	return `${path}: ${first.problem}${rest}`;
+}
+
+/**
+ * Why one provider entry must be skipped, or undefined when it can load.
+ * Schema failures are reported by path; runtime rule failures by their message.
+ */
+function providerRejectionReason(providerName: string, raw: unknown): string | undefined {
+	const checked = getModelsConfigSchema()({ providers: { [providerName]: raw } });
+	if (checked instanceof OmpErrors) return formatProviderSchemaError(checked);
+	const providerConfig = checked.providers?.[providerName];
+	if (!providerConfig) return "no provider configuration was produced";
+	try {
+		validateProviderConfiguration(providerName, toProviderValidationConfig(providerConfig), "models-config");
+		return undefined;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+/** `Provider "name" skipped: <reason>`, without repeating the provider prefix. */
+function formatProviderSkipWarning(providerName: string, reason: string): string {
+	const prefix = `Provider ${providerName}`;
+	const detail = reason.startsWith(prefix) ? reason.slice(prefix.length).replace(/^[\s,:]+/, "") : reason;
+	return `Provider "${providerName}" skipped: ${detail}`;
 }
 
 function isObjectSchema(
@@ -352,27 +423,7 @@ export const ModelsConfigFile = new ConfigFile<ModelsConfig>("models", {
 })
 	.withNormalization("models", normalizeModelsConfig)
 	.withValidation("models", config => {
-		const providers = config.providers ?? {};
-		for (const providerName in providers) {
-			const providerConfig = providers[providerName];
-			validateProviderConfiguration(
-				providerName,
-				{
-					baseUrl: providerConfig.baseUrl,
-					headers: providerConfig.headers,
-					apiKey: providerConfig.apiKey,
-					api: providerConfig.api as Api | undefined,
-					auth: (providerConfig.auth ?? "apiKey") as ProviderAuthMode,
-					discovery: providerConfig.discovery as ProviderDiscovery | undefined,
-					compat: providerConfig.compat,
-					remoteCompaction: providerConfig.remoteCompaction,
-					disableStrictTools: providerConfig.disableStrictTools,
-					guardrailIdentifier: providerConfig.guardrailIdentifier,
-					requestMetadata: providerConfig.requestMetadata,
-					modelOverrides: providerConfig.modelOverrides,
-					models: (providerConfig.models ?? []) as ProviderValidationModel[],
-				},
-				"models-config",
-			);
+		for (const [providerName, providerConfig] of Object.entries(config.providers ?? {})) {
+			validateProviderConfiguration(providerName, toProviderValidationConfig(providerConfig), "models-config");
 		}
 	});
