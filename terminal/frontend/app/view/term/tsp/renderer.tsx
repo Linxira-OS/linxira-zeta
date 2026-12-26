@@ -41,6 +41,7 @@ import { appHandleKeyDown } from "@/store/keymodel";
 import { adaptFromReactOrNativeKeyEvent } from "@/util/keyutil";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
+import { tspComponent } from "./components";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
 import { MathTex } from "./math";
 import {
@@ -855,9 +856,17 @@ function DragGrip({ drag, label, hint }: { drag: PanelDrag; label: string; hint:
 	);
 }
 
+/** Whether `node` or a descendant draws the contract's own close (`zeta.ui.close`). */
+function drawsClose(node: TspNode): boolean {
+	if (node.props.role === "zeta.ui.close") return true;
+	return node.children.some(child => drawsClose(child));
+}
+
 function DialogClose({ node, ctx }: Pick<NodeProps, "node" | "ctx">) {
 	const act = asString(node.props.closeAction);
 	if (ctx.foreground?.id !== node.id || (!act && !ctx.onKeySequence)) return null;
+	// The page's own `zeta.ui.close` is the one close control: never inject a second.
+	if (drawsClose(node)) return null;
 	return (
 		<button
 			type="button"
@@ -1016,14 +1025,20 @@ function ColView({ node, ctx, depth }: NodeProps) {
 function RowView({ node, ctx, depth }: NodeProps) {
 	const dom = domAttrs(node, ctx, { cells: useContext(SideRegionContext) });
 	const props = node.props;
-	if (props.role === "zeta.btn") {
+	const component = tspComponent(props.role);
+	if (component?.kind === "button") {
 		const act = clickAction(props);
 		return (
 			<button
 				{...dom}
 				type="button"
-				role={undefined}
-				className={clsx("tsp-button", props.tone === "accent" && "tsp-button-primary", props.tone === "error" && "tsp-button-danger")}
+				role={component.ariaRole}
+				className={clsx(
+					"tsp-button",
+					component.className !== "tsp-button" && component.className,
+					props.tone === "accent" && "tsp-button-primary",
+					props.tone === "error" && "tsp-button-danger",
+				)}
 				disabled={!act}
 			>
 				{renderChildren(node, ctx, depth)}
@@ -3435,20 +3450,23 @@ function ButtonView({ node, ctx }: NodeProps) {
 	const disabled = props.disabled === true || disabledReason !== undefined;
 	const busy = props.busy === true;
 	const keys = asArray<unknown>(props.keys).filter((key): key is string => typeof key === "string");
+	const component = tspComponent(props.role);
 	return (
 		<button
 			{...dom}
 			type="button"
-			role={undefined}
+			role={component?.ariaRole}
 			className={clsx(
 				dom.className,
 				"tsp-button",
+				component !== undefined && component.className !== "tsp-button" && component.className,
 				`tsp-button-${props.variant ?? "default"}`,
 				props.size === "sm" && "tsp-button-sm",
 			)}
 			disabled={disabled || busy}
 			title={disabledReason ?? dom.title}
 			aria-pressed={typeof props.on === "boolean" ? props.on : undefined}
+			aria-busy={busy || undefined}
 			data-busy={busy || undefined}
 			onClick={event => {
 				event.stopPropagation();
@@ -3471,18 +3489,20 @@ function ButtonView({ node, ctx }: NodeProps) {
 function ButtonsView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.label) || undefined });
+	const component = tspComponent(props.role);
 	return (
 		<div
 			{...dom}
 			className={clsx(
 				dom.className,
 				"tsp-buttons",
+				component?.className,
 				props.variant === "joined" && "tsp-buttons-joined",
 				props.variant === "split" && "tsp-buttons-split",
 				props.variant === "toolbar" && "tsp-buttons-toolbar",
 				props.size === "sm" && "tsp-buttons-sm",
 			)}
-			role="group"
+			role={component?.ariaRole ?? "group"}
 		>
 			{renderChildren(node, ctx, depth)}
 		</div>

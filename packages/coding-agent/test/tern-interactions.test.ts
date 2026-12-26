@@ -230,7 +230,7 @@ test.skipIf(!available && Bun.env.OMP_REQUIRE_TERN !== "1")(
 			await visible(`${reviewList} .sf-item`, node => node.text?.includes(annotationNote) === true, "saved note");
 			await click(
 				await visible(
-					'[data-role="zeta.actions"] [data-role="zeta.btn"]',
+					'[data-role="zeta.actions"] [data-role="zeta.ui.button"]',
 					node => node.text === "Paste into prompt",
 					"paste annotations action",
 				),
