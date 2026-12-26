@@ -9,7 +9,7 @@
  * both halves must be on screen (the old `#railShown()` gate hid the agents).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createRoot, resolveChildren, signal, type UiNode } from "@linxiraos/pi-tui";
+import { createRoot, resolveChildren, setNativeRenderingForTest, signal, type UiNode } from "@linxiraos/pi-tui";
 import { type Block, paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
@@ -84,6 +84,7 @@ function todoHalf(root: UiNode): UiNode {
 let term: ModeTerminal | undefined;
 
 beforeEach(() => {
+	setNativeRenderingForTest(false);
 	initTheme({
 		dark: "dark",
 		light: "light",
@@ -210,6 +211,32 @@ describe("bottom HUD", () => {
 				dispose();
 			}
 		});
+	});
+
+	test("natively folds the plan until a click pins it and peeks it as a hover card", () => {
+		setNativeRenderingForTest(true);
+		try {
+			createRoot(dispose => {
+				try {
+					const root = resolveChildren(<BottomHud todo={todoModel()} agents={agentsModel()} />)()[0]!;
+					const half = todoHalf(root);
+					const treeNode = half.children().find(node => node.props().role === "zeta.hud.bottom.todo.tree");
+					expect(treeNode).toBeDefined();
+					expect(treeNode!.props().hidden).toBe(true);
+					expect(half.props().hovercard).toMatchObject({ k: "tree" });
+					root.handlers.onAction?.("hud.bottom.todo.toggle", {} as never);
+					const pinnedTree = todoHalf(root)
+						.children()
+						.find(node => node.props().role === "zeta.hud.bottom.todo.tree");
+					expect(pinnedTree).toBeDefined();
+					expect(pinnedTree!.props().hidden).toBeUndefined();
+				} finally {
+					dispose();
+				}
+			});
+		} finally {
+			setNativeRenderingForTest(false);
+		}
 	});
 
 	test("a collapsed sidebar shows both halves in the dock (regression)", async () => {
