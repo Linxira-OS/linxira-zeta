@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TempDir } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
-import { relayExtensionFiles } from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import { extensionIdForPath, relayExtensionFiles } from "@linxiraos/zeta/tools/browser/relay/extension-files";
 import { installRelayExtension } from "@linxiraos/zeta/tools/browser/relay/installs";
 import { serveRelayLink } from "@linxiraos/zeta/tools/browser/relay/native-relay";
 import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
@@ -77,7 +77,7 @@ class NativeHostPort {
  * Run an installed `background.js` as Chrome would, linked through the native host to the relay on `port`, with
  * `manifest` as what `chrome.runtime.getManifest()` returns. Returns a stop function that ends the worker's host links.
  */
-function runExtensionWorker(script: string, port: number, manifest: object): () => void {
+function runExtensionWorker(script: string, port: number, manifest: object, extensionId: string): () => void {
 	const hosts: NativeHostPort[] = [];
 	const event = { addListener() {}, removeListener() {} };
 	const known = {
@@ -106,7 +106,7 @@ function runExtensionWorker(script: string, port: number, manifest: object): () 
 			onClicked: event,
 		},
 		runtime: {
-			id: "abcdefghijklmnopabcdefghijklmnop",
+			id: extensionId,
 			getManifest: () => manifest,
 			connectNative: () => {
 				const host = new NativeHostPort(port);
@@ -169,6 +169,13 @@ describe("zetacode browser-relay install", () => {
 
 	it("reports the zetacode version that installed the running script when Chrome restarts onto a newer manifest", async () => {
 		// After reinstalling, a Chrome restart re-reads manifest.json but keeps running the old service worker.
+		// The worker's origin must name a registered install, as the native host that admits it would; its folder holds
+		// no manifest, so the relay's self-update check ends with the update stopped.
+		const extensionId = extensionIdForPath(dir.join("extension"));
+		await Bun.write(
+			dir.join("installs.json"),
+			JSON.stringify({ installs: [{ dir: dir.join("extension"), ompVersion: VERSION, writtenAt: Date.now() }] }),
+		);
 		const port = await findFreeCdpPort();
 		const settled = Promise.withResolvers<void>();
 		relay = startRelayServer({
@@ -176,15 +183,14 @@ describe("zetacode browser-relay install", () => {
 			group: false,
 			installRegistryFile: dir.join("installs.json"),
 			log: message => {
-				// The relay hides an outdated extension's version while it checks whether it may rewrite its files;
-				// this worker is no registered install, so the check ends with the update stopped.
+				// The relay hides an outdated extension's version while it checks whether it may rewrite its files.
 				if (message === "extension update stopped") settled.resolve();
 			},
 		});
 		const olderVersion = "1.4.0";
 		const runningScript = (await relayExtensionFiles(olderVersion))["background.js"]!;
 		const manifestOnDisk = JSON.parse((await relayExtensionFiles(VERSION))["manifest.json"]!);
-		stopWorker = runExtensionWorker(runningScript, port, manifestOnDisk);
+		stopWorker = runExtensionWorker(runningScript, port, manifestOnDisk, extensionId);
 		await settled.promise;
 		expect(await relayExtensionNotice(`http://127.0.0.1:${port}`)).toContain(
 			`installed by zetacode ${olderVersion}; this is zeta ${VERSION}`,
